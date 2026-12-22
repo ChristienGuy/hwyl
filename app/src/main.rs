@@ -1,0 +1,34 @@
+//! Helm: Caps Lock as Hyper + keyboard window management.
+//!
+//! Module ownership (one issue each, keeps parallel branches apart):
+//! - `tray` + `state`: menu-bar icon + menu, shared app state (HELM-4)
+//! - `hyper`: wiring platform's Hyper tap into the app (HELM-6)
+//! - `actions` + `config`: action loop, AX moves, config file (HELM-7)
+//! - `hud`: HUD panel (HELM-9)
+//! - `settings`: settings window (HELM-10)
+
+mod config;
+mod state;
+mod tray;
+
+use gpui_kit::{ActivationPolicy, App};
+
+use state::AppState;
+
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("helm=info")).init();
+    let _ = config::Config::default();
+
+    gpui_kit::application().run(|cx: &mut App| {
+        gpui_kit::init(cx);
+        // Menu-bar utility: no Dock icon, no app menu.
+        cx.set_activation_policy(ActivationPolicy::Accessory);
+        cx.set_global(AppState::default());
+
+        if let Err(err) = tray::init(cx) {
+            log::error!("menu bar item failed: {err:#}");
+            cx.quit();
+        }
+        log::info!("helm {} running", env!("CARGO_PKG_VERSION"));
+    });
+}

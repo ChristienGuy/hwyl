@@ -13,3 +13,17 @@ Native macOS menu-bar utility: Caps Lock as a Hyper key (⌃⌥⇧⌘) and keybo
 | Hyper [ / ] | Move window to display on left / right |
 
 Personal use. Tracked in Miniban project `helm`.
+
+## Build
+
+Needs Rust (stable) and [`just`](https://github.com/casey/just).
+
+```sh
+just cert          # once: self-signed "Helm Dev" code-signing identity in the login keychain
+just bundle        # release build -> signed target/Helm.app
+just run           # bundle + launch
+just install       # bundle + copy to ~/Applications/Helm.app
+just restore-caps  # clear the Caps Lock remap if Helm died mid-session
+```
+
+A stable signing identity keeps the code signature's designated requirement constant across rebuilds, so Accessibility / Input Monitoring grants survive `just bundle`. Menu-bar icon source: `scripts/make-icon.swift` (`just icon` regenerates `resources/tray*.png`).
