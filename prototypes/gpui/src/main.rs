@@ -420,6 +420,7 @@ fn main() {
     let val = |k: &str| args.iter().find_map(|a| a.strip_prefix(k).map(str::to_string));
 
     let hud_test = has("--hud-test");
+    let focus_log = has("--focus-log");
     let snapshot_dir = val("--snapshot=");
     let dock = has("--dock");
     let hud_hold = Duration::from_millis(val("--hud-hold=").and_then(|v| v.parse().ok()).unwrap_or(700));
@@ -478,6 +479,23 @@ fn main() {
 
         if !dock {
             cx.activate(true);
+        }
+
+        if focus_log {
+            // Focus-test probe: print Helm's own active/key-window state on every change.
+            cx.spawn(async move |cx| {
+                let t0 = std::time::Instant::now();
+                let mut last = String::new();
+                loop {
+                    let s = cx.update(|_| native::focus_state());
+                    if s != last {
+                        eprintln!("[focus] t+{:.2} {}", t0.elapsed().as_secs_f32(), s);
+                        last = s;
+                    }
+                    cx.background_executor().timer(Duration::from_millis(20)).await;
+                }
+            })
+            .detach();
         }
 
         if hud_test {

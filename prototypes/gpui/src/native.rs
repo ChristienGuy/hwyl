@@ -15,3 +15,11 @@ pub fn ignore_mouse(window: &Window) {
         }
     }
 }
+
+/// Focus-test probe: is Helm the active app, and what is its key window (title, level)?
+pub fn focus_state() -> String {
+    let Some(mtm) = objc2_foundation::MainThreadMarker::new() else { return "off-main".into() };
+    let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    let key = app.keyWindow().map(|w| format!("{:?}@{}", w.title().to_string(), w.level()));
+    format!("app_active={} key={}", app.isActive(), key.unwrap_or_else(|| "none".into()))
+}
