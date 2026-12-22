@@ -102,8 +102,11 @@ fn open(display: u32, cx: &mut App) {
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
+    dev::trace("open_window: start");
     let task = cx.open_window(options, |window, cx| {
+        dev::trace("open_window: build");
         native::configure(window);
+        dev::trace("open_window: configured");
         let content = cx
             .global::<Hud>()
             .queued
@@ -121,6 +124,7 @@ fn open(display: u32, cx: &mut App) {
                 return;
             }
         };
+        dev::trace("open_window: resolved");
         cx.update(|cx| {
             let hud = cx.global_mut::<Hud>();
             hud.window = Some(window);
@@ -141,7 +145,9 @@ fn present(window: WindowHandle<HudView>, content: Content, display: u32, cx: &m
         let hud = cx.global_mut::<Hud>();
         if !hud.visible {
             hud.visible = true;
+            dev::trace("order_front: before");
             native::order_front(win);
+            dev::trace("order_front: after");
         }
         hud.generation += 1;
         let generation = hud.generation;
@@ -161,7 +167,9 @@ fn present(window: WindowHandle<HudView>, content: Content, display: u32, cx: &m
                 return;
             }
             let _ = window.update(cx, |_, win, cx| {
+                dev::trace("order_out: before");
                 native::order_out(win);
+                dev::trace("order_out: after");
                 cx.global_mut::<Hud>().visible = false;
             });
         });

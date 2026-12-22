@@ -3,10 +3,12 @@
 //! - `--hud-demo`: fire a run of representative events ~1.2s apart, plus a
 //!   rapid pair to show update-in-place, then quit.
 //! - `--focus-log`: print Helm's active/key-window state on every change
-//!   (focus test: Helm must never become active or key).
+//!   (focus test: Helm must never become active or key), plus a `[hud]`
+//!   line per open / order-front / order-out, all on one clock.
 //! - `--hud-snapshot`: (needs `--features snapshot`) render HUD states
 //!   in light and dark to `app/screenshots/hud-*.png`, then quit.
 
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use geometry::{Action, Display, DisplayId, LastSnap, Rect, plan};
@@ -27,14 +29,29 @@ pub fn init(cx: &mut App) {
     }
 }
 
+static T0: OnceLock<Instant> = OnceLock::new();
+
+/// Seconds since the first dev-log call: one clock for every `[focus]`,
+/// `[hud-demo]` and `[hud]` line, so they line up.
+fn t() -> f32 {
+    T0.get_or_init(Instant::now).elapsed().as_secs_f32()
+}
+
+/// Logs a HUD lifecycle step with the shared clock, when `--focus-log` is on.
+pub(super) fn trace(step: &str) {
+    if T0.get().is_some() {
+        eprintln!("[hud] t+{:.3} {step} | {}", t(), native::focus_state());
+    }
+}
+
 fn focus_log(cx: &mut App) {
+    t();
     cx.spawn(async move |cx| {
-        let t0 = Instant::now();
         let mut last = String::new();
         loop {
             let state = cx.update(|_| native::focus_state());
             if state != last {
-                eprintln!("[focus] t+{:.2} {state}", t0.elapsed().as_secs_f32());
+                eprintln!("[focus] t+{:.3} {state}", t());
                 last = state;
             }
             cx.background_executor()
@@ -110,7 +127,12 @@ fn demo(cx: &mut App) {
             cx.background_executor()
                 .timer(Duration::from_millis(delay))
                 .await;
-            eprintln!("[hud-demo] {:?} {:?}", event.action, event.plan.region.kind);
+            eprintln!(
+                "[hud-demo] t+{:.3} {:?} {:?}",
+                t(),
+                event.action,
+                event.plan.region.kind
+            );
             cx.update(|cx| show(event, cx));
         }
         cx.background_executor()
