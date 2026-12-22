@@ -1,0 +1,145 @@
+//! Story pages for `crates/storybook`, written beside each component
+//! (`button/stories.rs`).
+//!
+//! ```ignore
+//! Page::new("Button", "One primary per view.")
+//!     .child(Story::new("Variants", example! {
+//!         Button::primary("save").child("Save"),
+//!         Button::outline("cancel").child("Cancel"),
+//!     }))
+//!     .child(States::new().row("Primary", |state| {
+//!         Button::primary("save").disabled(state.is_disabled()).child("Save")
+//!     }))
+//! ```
+
+mod example;
+mod states;
+
+pub use example::Example;
+pub(crate) use example::example;
+pub(crate) use states::is_forced;
+#[cfg(test)]
+pub(crate) use states::with_forced;
+pub use states::{State, States};
+
+use gpui::{AnyElement, App, Window};
+
+/// Every page, in sidebar order. Add new ones here.
+pub fn pages() -> Vec<Page> {
+    vec![crate::button::stories::page()]
+}
+
+type Render = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
+/// One component's page: a usage line, then its stories.
+pub struct Page {
+    name: &'static str,
+    usage: &'static str,
+    stories: Vec<Story>,
+}
+
+impl Page {
+    pub fn new(name: &'static str, usage: &'static str) -> Self {
+        Self {
+            name,
+            usage,
+            stories: Vec::new(),
+        }
+    }
+
+    pub fn child(mut self, story: impl Into<Story>) -> Self {
+        self.stories.push(story.into());
+        self
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// When to reach for the component.
+    pub fn usage(&self) -> &'static str {
+        self.usage
+    }
+
+    /// The name on the command line: `mini-screen`.
+    pub fn slug(&self) -> String {
+        slug(self.name)
+    }
+
+    pub fn stories(&self) -> &[Story] {
+        &self.stories
+    }
+}
+
+/// One titled drawing, with the code behind it when it comes from `example!`.
+pub struct Story {
+    name: &'static str,
+    code: Option<String>,
+    render: Render,
+}
+
+impl Story {
+    pub fn new(name: &'static str, example: Example) -> Self {
+        Self {
+            name,
+            code: Some(example.code()),
+            render: Box::new(move |window, cx| example.render(window, cx)),
+        }
+    }
+
+    /// A drawing with no code to show.
+    pub(crate) fn drawn(
+        name: &'static str,
+        render: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        Self {
+            name,
+            code: None,
+            render: Box::new(render),
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub fn slug(&self) -> String {
+        slug(self.name)
+    }
+
+    pub fn code(&self) -> Option<&str> {
+        self.code.as_deref()
+    }
+
+    pub fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement {
+        (self.render)(window, cx)
+    }
+}
+
+fn slug(name: &str) -> String {
+    name.to_lowercase().replace(' ', "-")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn slugs_are_unique() {
+        let mut seen = HashSet::new();
+        for page in pages() {
+            assert!(seen.insert(page.slug()), "page {}", page.name());
+            let mut stories = HashSet::new();
+            for story in page.stories() {
+                assert!(
+                    stories.insert(story.slug()),
+                    "{}: {}",
+                    page.name(),
+                    story.name()
+                );
+            }
+        }
+    }
+}

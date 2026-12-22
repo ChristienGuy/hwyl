@@ -4,6 +4,7 @@
 //! motion); every visual decision lives here, read from [`Theme`].
 
 mod button;
+mod interaction;
 mod keycap;
 mod mini_screen;
 mod row;
@@ -12,6 +13,8 @@ mod segmented;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
 mod status_dot;
+#[cfg(feature = "stories")]
+pub mod stories;
 pub mod theme;
 mod toggle;
 pub mod tooltip;
@@ -40,7 +43,3 @@ pub fn init(cx: &mut App) {
 pub(crate) fn focus_ring(color: Hsla) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(0.), color).spread_radius(px(3.))]
 }
-
-// Pulled in only to switch on the platform's test-support for the gallery's snapshots.
-#[cfg(feature = "snapshot")]
-use gpui_platform as _;

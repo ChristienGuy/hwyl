@@ -1,12 +1,15 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, StatefulInteractiveElement as _, Styled, Window, prelude::FluentBuilder as _, px,
+    AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, Pixels, RenderOnce, Styled,
+    Window, prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
-use crate::{ActiveTheme, focus_ring};
+use crate::{ActiveTheme, focus_ring, interaction::InteractionStyles as _};
+
+#[cfg(feature = "stories")]
+pub(crate) mod stories;
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -142,9 +145,9 @@ impl RenderOnce for Button {
             .text_size(text)
             .font_weight(gpui::FontWeight::MEDIUM)
             .cursor_pointer()
-            .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-            .active(|s| s.opacity(0.85))
-            .focus_visible(move |s| s.shadow(focus_ring(c.violet_soft)))
+            .hover_style(|s| s.bg(hover_bg).text_color(hover_fg))
+            .pressed_style(|s| s.opacity(0.85))
+            .focus_style(|s| s.shadow(focus_ring(c.violet_soft)))
             .styles(|s| s.disabled(|s| s.opacity(0.4)))
             .children(self.children)
     }

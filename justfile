@@ -34,6 +34,10 @@ install: bundle
 run: bundle
     open {{app}}
 
+# Kit storybook, optionally opened at a page: `just storybook button`
+storybook *args:
+    cargo run -p storybook -- {{args}}
+
 # Clear Caps Lock -> Hyper remapping (if Helm died while remapped)
 restore-caps:
     hidutil property --set '{"UserKeyMapping":[]}'
