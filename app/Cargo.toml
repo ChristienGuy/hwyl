@@ -24,9 +24,7 @@ notify = "9"
 objc2-foundation = { workspace = true, features = ["NSString", "NSDictionary", "NSValue", "NSGeometry"] }
 objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSGraphics"] }
 raw-window-handle = "0.6"
-# Only for snapshot mode: PNG encoding of `render_to_image` output.
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [features]
 # In-process HUD + settings snapshots (`--hud-snapshot`, `--settings-snapshot`) via gpui test-support.
-snapshot = ["gpui-kit/test-support", "kit/snapshot", "dep:image"]
+snapshot = ["gpui-kit/test-support", "kit/snapshot"]

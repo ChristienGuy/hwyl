@@ -11,14 +11,15 @@ gpui-base.workspace = true
 smallvec = "1"
 # Only for the gallery's snapshot mode: `render_to_image` needs the platform's test-support.
 gpui_platform = { workspace = true, optional = true }
+# Only for snapshot mode: PNG encoding of `render_to_image` output.
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [dev-dependencies]
 gpui_platform.workspace = true
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 [features]
 # In-process screenshots via `Window::render_to_image` (gpui test-support).
-snapshot = ["gpui/test-support", "gpui-base/test-support", "dep:gpui_platform", "gpui_platform/test-support"]
+snapshot = ["gpui/test-support", "gpui-base/test-support", "dep:gpui_platform", "gpui_platform/test-support", "dep:image"]
 
 [[example]]
 name = "gallery"

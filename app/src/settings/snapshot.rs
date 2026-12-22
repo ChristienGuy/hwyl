@@ -12,7 +12,7 @@
 use std::time::Duration;
 
 use geometry::Action;
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Entity};
 use kit::{Mode, Theme};
 use platform::hyper::HyperKey;
 use platform::login_item;
@@ -130,16 +130,5 @@ async fn shoot(handle: AnyWindowHandle, path: &str, cx: &mut AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(700))
         .await;
-    // Draw synchronously: an occluded window may not have produced a fresh frame.
-    let image = cx.update_window(handle, |_, window, cx| {
-        window.draw(cx).clear(cx);
-        window.render_to_image()
-    });
-    match image {
-        Ok(Ok(img)) => match img.save(path) {
-            Ok(()) => log::info!("[snapshot] wrote {path} ({}x{})", img.width(), img.height()),
-            Err(e) => log::error!("[snapshot] save {path}: {e}"),
-        },
-        Ok(Err(e)) | Err(e) => log::error!("[snapshot] render {path}: {e}"),
-    }
+    kit::snapshot::capture(handle, path, cx);
 }

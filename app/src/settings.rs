@@ -12,7 +12,6 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Global, TitlebarOptions, WindowBounds,
     WindowOptions, px, size,
 };
-use kit::Theme;
 
 pub use view::Settings;
 
@@ -42,10 +41,6 @@ pub fn open(cx: &mut App) {
             .is_ok()
     {
         return;
-    }
-
-    if !cx.has_global::<Theme>() {
-        cx.set_global(Theme::for_appearance(cx.window_appearance()));
     }
 
     let options = WindowOptions {

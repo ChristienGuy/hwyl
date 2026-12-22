@@ -3628,7 +3628,6 @@ dependencies = [
  "futures",
  "geometry",
  "gpui-kit",
- "image",
  "kit",
  "log",
  "muda",
