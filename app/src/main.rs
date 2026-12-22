@@ -27,6 +27,8 @@ fn main() {
 
     gpui_kit::application().run(|cx: &mut App| {
         gpui_kit::init(cx);
+        // Theme tokens for kit components (gpui_kit::init already ran gpui_base::init).
+        cx.set_global(kit::Theme::for_appearance(cx.window_appearance()));
         // Menu-bar utility: no Dock icon, no app menu.
         cx.set_activation_policy(ActivationPolicy::Accessory);
         cx.set_global(AppState::default());
@@ -41,6 +43,7 @@ fn main() {
         let on_chord = actions::chord_handler(cx);
         hyper::init(cx, on_chord);
         actions::run_cli(cx);
+        hud::dev::init(cx); // --hud-demo, --focus-log, --hud-snapshot
         log::info!("helm {} running", env!("CARGO_PKG_VERSION"));
     });
 }
