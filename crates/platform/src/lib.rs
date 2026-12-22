@@ -5,4 +5,5 @@ pub mod ax;
 pub mod displays;
 pub mod hidutil;
 pub mod hyper;
+pub mod login_item;
 pub mod permissions;

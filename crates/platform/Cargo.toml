@@ -19,3 +19,11 @@ objc2-core-foundation = { workspace = true, features = [
     "CFNumber",
 ] }
 objc2-core-graphics = { workspace = true, features = ["std", "CGEvent", "CGEventTypes"] }
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true, features = ["std", "NSError"] }
+objc2-service-management = { version = "0.3", default-features = false, features = [
+    "std",
+    "SMAppService",
+    "objc2",
+    "objc2-foundation",
+] }
