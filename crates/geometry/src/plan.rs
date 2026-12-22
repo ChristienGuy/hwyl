@@ -191,10 +191,13 @@ pub fn plan(
         }
     };
 
-    let target_frame = match state {
-        SnapState::Free => proportional(window_frame, &display.visible_frame, &target.visible_frame),
-        _ => layout(state, window_frame, &target.visible_frame, gap),
-    };
+    let target_frame = layout(
+        state,
+        window_frame,
+        &display.visible_frame,
+        &target.visible_frame,
+        gap,
+    );
     Some(Plan {
         target_frame,
         display: target.id,
@@ -239,9 +242,9 @@ fn restore(last: &LastSnap, displays: &[Display]) -> Option<Plan> {
     })
 }
 
-/// The frame for `state` within visible frame `v`. `window` supplies the size
-/// for layouts that keep it.
-fn layout(state: SnapState, window: Rect, v: &Rect, gap: f64) -> Rect {
+/// The frame for `state` within visible frame `v`. `window` (currently within
+/// visible frame `from`) supplies the size for layouts that keep it.
+fn layout(state: SnapState, window: Rect, from: &Rect, v: &Rect, gap: f64) -> Rect {
     let top = v.y + gap;
     let bottom = v.bottom() - gap;
     match state {
@@ -263,7 +266,6 @@ fn layout(state: SnapState, window: Rect, v: &Rect, gap: f64) -> Rect {
             let (cx, cy) = v.centre();
             Rect::from_edges_rounded(cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
         }
-        // Free windows only arise from display moves, which use `proportional`.
-        SnapState::Free => window,
+        SnapState::Free => proportional(window, from, v),
     }
 }
