@@ -15,6 +15,7 @@ mod tray;
 use gpui_kit::{ActivationPolicy, App, Global};
 
 use state::AppState;
+use std::time::Duration;
 
 /// Live Hyper tap; `None` if permissions are missing (settings window will surface it, HELM-10).
 struct HyperGlobal(Option<hyper::Hyper>);
@@ -44,14 +45,37 @@ fn main() {
 
 /// Start the Hyper tap and keep it in step with Pause. Chords are only logged until HELM-7.
 fn start_hyper(cx: &mut App) {
-    let tap = match hyper::start(|key| log::info!("hyper chord: {key:?}")) {
-        Ok(tap) => Some(tap),
-        Err(err) => {
-            log::warn!("hyper not started: {err}");
-            None
+    let mut tap = hyper::Hyper::new(|key| log::info!("hyper chord: {key:?}"));
+    if let Err(err) = tap.resume() {
+        log::warn!("hyper not started: {err}");
+    }
+    cx.set_global(HyperGlobal(Some(tap)));
+    // Start as soon as permissions are granted in System Settings, without a relaunch.
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let started = cx.update(|cx| {
+                if cx.global::<AppState>().paused {
+                    return false;
+                }
+                let Some(tap) = cx.global_mut::<HyperGlobal>().0.as_mut() else {
+                    return true; // --no-hyper: nothing to start
+                };
+                if !tap.is_paused() || !hyper::permissions_ready() {
+                    return false;
+                }
+                match tap.resume() {
+                    Ok(()) => log::info!("permissions granted: hyper started"),
+                    Err(err) => log::warn!("hyper start after grant failed: {err}"),
+                }
+                true
+            });
+            if started {
+                break;
+            }
         }
-    };
-    cx.set_global(HyperGlobal(tap));
+    })
+    .detach();
     cx.observe_global::<AppState>(|cx| {
         let paused = cx.global::<AppState>().paused;
         let Some(tap) = cx.global_mut::<HyperGlobal>().0.as_mut() else {

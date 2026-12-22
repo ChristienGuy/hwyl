@@ -50,16 +50,26 @@ impl std::error::Error for StartError {}
 
 /// Check permissions (prompting the first time), remap Caps Lock, start the tap.
 pub fn start(on_chord: impl Fn(HyperKey) + Send + Sync + 'static) -> Result<Hyper, StartError> {
-    install_signal_handlers();
-    let mut hyper = Hyper {
-        tap: None,
-        on_chord: Arc::new(on_chord),
-    };
+    let mut hyper = Hyper::new(on_chord);
     hyper.resume()?;
     Ok(hyper)
 }
 
+/// Both permissions granted, checked without prompting (safe to poll).
+pub fn permissions_ready() -> bool {
+    permissions::accessibility_trusted(false) && permissions::input_monitoring_granted()
+}
+
 impl Hyper {
+    /// Not yet running; call `resume` to request permissions and start the tap.
+    pub fn new(on_chord: impl Fn(HyperKey) + Send + Sync + 'static) -> Self {
+        install_signal_handlers();
+        Hyper {
+            tap: None,
+            on_chord: Arc::new(on_chord),
+        }
+    }
+
     pub fn is_paused(&self) -> bool {
         self.tap.is_none()
     }
@@ -79,10 +89,15 @@ impl Hyper {
         if self.tap.is_some() {
             return Ok(());
         }
-        if !permissions::accessibility_trusted(true) {
+        // Ask for both up front: macOS only lists an app under Input Monitoring
+        // once it has requested access, so don't bail before requesting it.
+        let accessibility = permissions::accessibility_trusted(true);
+        let input_monitoring =
+            permissions::input_monitoring_granted() || permissions::request_input_monitoring();
+        if !accessibility {
             return Err(StartError::Accessibility);
         }
-        if !permissions::input_monitoring_granted() && !permissions::request_input_monitoring() {
+        if !input_monitoring {
             return Err(StartError::InputMonitoring);
         }
         hidutil::apply().map_err(StartError::Hidutil)?;
