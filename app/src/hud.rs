@@ -139,26 +139,39 @@ fn present(window: WindowHandle<HudView>, content: Content, display: u32, cx: &m
     let updated = window.update(cx, |view, win, cx| {
         view.content = content;
         let timeline = view.restart();
-        // Re-place even when visible: the next event may target another display.
-        native::place(win, display, f64::from(BOTTOM_OFFSET - MARGIN));
         let hud = cx.global_mut::<Hud>();
-        if !hud.visible {
-            hud.visible = true;
-            dev::trace("order_front: before");
-            native::order_front(win);
-            dev::trace("order_front: after");
-        }
+        let order_front = !hud.visible;
+        hud.visible = true;
         hud.generation += 1;
         let generation = hud.generation;
         cx.notify();
-        (generation, timeline.total())
+        (
+            native::ns_window(win),
+            order_front,
+            generation,
+            timeline.total(),
+        )
     });
-    let Ok((generation, total)) = updated else {
+    let Ok((ns_window, order_front, generation, total)) = updated else {
         // Window gone (shouldn't happen: we never close it). Start over next time.
         cx.global_mut::<Hud>().window = None;
         cx.global_mut::<Hud>().visible = false;
         return;
     };
+    // AppKit placement runs on the next foreground tick, outside this `App`
+    // borrow, so GPUI's synchronous move callback can update the window.
+    if let Some(ns_window) = ns_window {
+        cx.spawn(async move |_| {
+            // Re-place even when visible: the next event may target another display.
+            native::place(&ns_window, display, f64::from(BOTTOM_OFFSET - MARGIN));
+            if order_front {
+                dev::trace("order_front: before");
+                native::order_front(&ns_window);
+                dev::trace("order_front: after");
+            }
+        })
+        .detach();
+    }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(total + HIDE_SETTLE).await;
         cx.update(|cx| {

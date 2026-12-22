@@ -10,7 +10,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSNumber, NSPoint, ns_string};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+pub fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(h) = handle.as_raw() else {
         return None;
@@ -40,8 +40,11 @@ pub fn configure(window: &Window) {
 /// Moves the panel to bottom-centre of the screen whose `NSScreenNumber` is
 /// `display` (a `CGDirectDisplayID`), `bottom_offset` points above the
 /// visible frame's bottom. Unknown display: the primary screen.
-pub fn place(window: &Window, display: u32, bottom_offset: f64) {
-    let (Some(w), Some(mtm)) = (ns_window(window), MainThreadMarker::new()) else {
+///
+/// Takes the bare `NSWindow` so it can run outside any GPUI `App` borrow:
+/// AppKit fires GPUI's move callback synchronously, which needs to borrow.
+pub fn place(w: &NSWindow, display: u32, bottom_offset: f64) {
+    let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
     let screens = NSScreen::screens(mtm);
@@ -67,10 +70,8 @@ fn screen_number(screen: &NSScreen) -> Option<u32> {
 }
 
 /// Shows the panel without activating Helm or making the panel key.
-pub fn order_front(window: &Window) {
-    if let Some(w) = ns_window(window) {
-        w.orderFrontRegardless();
-    }
+pub fn order_front(w: &NSWindow) {
+    w.orderFrontRegardless();
 }
 
 /// Hides the panel; it stays alive for the next event.
