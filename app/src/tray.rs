@@ -53,7 +53,12 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
         .with_autosave_name("me.chrisguy.helm.tray")
         .build()?;
 
-    cx.set_global(Tray { icon, pause_item, active, paused });
+    cx.set_global(Tray {
+        icon,
+        pause_item,
+        active,
+        paused,
+    });
 
     // Keep tray UI in sync with state, whoever changes it.
     cx.observe_global::<AppState>(sync).detach();
@@ -104,7 +109,12 @@ fn decode_png(bytes: &[u8]) -> anyhow::Result<(Vec<u8>, u32, u32)> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
     let mut reader = decoder.read_info()?;
-    let mut buf = vec![0; reader.output_buffer_size().ok_or_else(|| anyhow::anyhow!("png too large"))?];
+    let mut buf = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .ok_or_else(|| anyhow::anyhow!("png too large"))?
+    ];
     let info = reader.next_frame(&mut buf)?;
     anyhow::ensure!(
         info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight,

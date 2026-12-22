@@ -9,6 +9,9 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { gap: 0.0, hud_enabled: true }
+        Self {
+            gap: 0.0,
+            hud_enabled: true,
+        }
     }
 }
