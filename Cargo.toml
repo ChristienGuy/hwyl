@@ -17,6 +17,10 @@ gpui-base = "1.1.0"
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-app-kit = "0.3"
+# default-features off so members opt into only the frameworks they touch.
+objc2-core-foundation = { version = "0.3", default-features = false }
+objc2-core-graphics = { version = "0.3", default-features = false }
+signal-hook = "0.3"
 tray-icon = "0.28"
 muda = "0.22"
 png = "0.18"
