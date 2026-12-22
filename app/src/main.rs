@@ -8,6 +8,7 @@
 //! - `settings`: settings window (HELM-10)
 
 mod config;
+mod hyper;
 mod state;
 mod tray;
 
@@ -16,6 +17,9 @@ use gpui_kit::{ActivationPolicy, App};
 use state::AppState;
 
 fn main() {
+    if std::env::args().any(|a| a == hyper::RESTORE_CAPS_FLAG) {
+        hyper::restore_caps_and_exit();
+    }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("helm=info")).init();
     let _ = config::Config::default();
 
@@ -27,8 +31,10 @@ fn main() {
 
         if let Err(err) = tray::init(cx) {
             log::error!("menu bar item failed: {err:#}");
-            cx.quit();
+            cx.quit(); // async: don't remap Caps Lock on the way out
+            return;
         }
+        hyper::init(cx, |key| log::info!("hyper chord: {key:?}"));
         log::info!("helm {} running", env!("CARGO_PKG_VERSION"));
     });
 }
