@@ -8,7 +8,9 @@
 //! - `settings`: settings window (HELM-10)
 
 mod config;
+mod hud;
 mod hyper;
+mod settings;
 mod state;
 mod tray;
 
@@ -21,13 +23,13 @@ fn main() {
         hyper::restore_caps_and_exit();
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("helm=info")).init();
-    let _ = config::Config::default();
 
     gpui_kit::application().run(|cx: &mut App| {
         gpui_kit::init(cx);
         // Menu-bar utility: no Dock icon, no app menu.
         cx.set_activation_policy(ActivationPolicy::Accessory);
         cx.set_global(AppState::default());
+        cx.set_global(config::Config::default()); // HELM-7: load from file + watch
 
         if let Err(err) = tray::init(cx) {
             log::error!("menu bar item failed: {err:#}");

@@ -79,7 +79,7 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
 
 fn handle(event: MenuEvent, cx: &mut App) {
     match event.id().as_ref() {
-        ID_SETTINGS => log::info!("settings requested (window lands in HELM-10)"),
+        ID_SETTINGS => crate::settings::open(cx),
         ID_PAUSE => {
             let paused = !cx.global::<AppState>().paused;
             // `global_mut` notifies observers, which calls `sync`.
