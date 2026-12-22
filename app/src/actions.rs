@@ -53,7 +53,7 @@ pub fn chord_handler(cx: &mut App) -> impl Fn(HyperKey) + Send + Sync + 'static 
     cx.spawn(async move |cx| {
         while let Some(key) = rx.next().await {
             match cx.update(|cx| cx.global::<Config>().action_for(key)) {
-                Some(action) => _ = perform(action, cx),
+                Some(action) => perform(action, cx),
                 None => log::debug!("hyper {key:?}: unbound"),
             }
         }
@@ -66,7 +66,7 @@ pub fn chord_handler(cx: &mut App) -> impl Fn(HyperKey) + Send + Sync + 'static 
 
 /// What one action did.
 #[derive(Debug)]
-pub enum Outcome {
+enum Outcome {
     Paused,
     /// Nothing to do (e.g. Restore with no history, no display that way).
     NoOp {
@@ -80,30 +80,24 @@ pub enum Outcome {
 }
 
 /// Runs `action` on the focused window and logs the result.
-pub fn perform(action: Action, cx: &mut AsyncApp) -> Option<Outcome> {
+pub fn perform(action: Action, cx: &mut AsyncApp) {
     let name = config::action_name(action);
     match run(action, cx) {
-        Ok(outcome) => {
-            match &outcome {
-                Outcome::Paused => log::debug!("{name}: paused"),
-                Outcome::NoOp { frame } => log::info!("{name}: no-op at {}", fmt(frame)),
-                Outcome::Moved {
-                    before,
-                    target,
-                    after,
-                } => log::info!(
-                    "{name}: {} → {} (target {})",
-                    fmt(before),
-                    fmt(after),
-                    fmt(target)
-                ),
-            }
-            Some(outcome)
-        }
-        Err(err) => {
-            log::warn!("{name}: {err}");
-            None
-        }
+        Ok(outcome) => match outcome {
+            Outcome::Paused => log::debug!("{name}: paused"),
+            Outcome::NoOp { frame } => log::info!("{name}: no-op at {}", fmt(frame)),
+            Outcome::Moved {
+                before,
+                target,
+                after,
+            } => log::info!(
+                "{name}: {} → {} (target {})",
+                fmt(before),
+                fmt(after),
+                fmt(target)
+            ),
+        },
+        Err(err) => log::warn!("{name}: {err}"),
     }
 }
 
@@ -173,7 +167,7 @@ fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
     })
 }
 
-fn fmt(r: &Rect) -> String {
+fn fmt(r: Rect) -> String {
     // `+ 0.0` turns AX's -0 into 0.
     format!("({}, {}) {}×{}", r.x + 0.0, r.y + 0.0, r.w, r.h)
 }

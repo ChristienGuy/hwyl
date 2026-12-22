@@ -139,10 +139,6 @@ pub fn focused_window() -> Result<Window, Error> {
 }
 
 impl Window {
-    pub fn pid(&self) -> i32 {
-        self.pid
-    }
-
     pub fn key(&self) -> WindowKey {
         let mut wid = 0u32;
         // SAFETY: live element, valid out pointer.
