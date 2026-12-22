@@ -327,8 +327,14 @@ impl Render for Settings {
                     .mx(-t.space.margin)
                     .px(t.space.margin)
                     .pt(TITLEBAR)
-                    .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        window.start_window_move()
+                    // Owning the drag also stops AppKit's titlebar double-click
+                    // (zoom/minimise per System Settings), so forward it.
+                    .on_mouse_down(MouseButton::Left, |ev, window, _| {
+                        if ev.click_count == 2 {
+                            window.titlebar_double_click()
+                        } else {
+                            window.start_window_move()
+                        }
                     })
                     .child(self.header(cx)),
             )
