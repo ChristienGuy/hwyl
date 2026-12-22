@@ -6,9 +6,13 @@
 //! just storybook --mode=dark    # light | dark; follows the system by default
 //! # Draw a page to a PNG with no window (default 1040x760):
 //! cargo run -p storybook --features snapshot -- button --png=out.png --size=1040x1400
+//! just stories-check            # every story against its baseline
+//! just stories-accept           # keep the new renders
 //! ```
 
 mod shell;
+#[cfg(feature = "snapshot")]
+mod snapshots;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{
@@ -43,7 +47,7 @@ impl Args {
                     parsed.size = size(px(w.parse()?), px(h.parse()?));
                 }
                 None if !arg.starts_with('-') => parsed.page = find_page(&arg)?,
-                _ => bail!("unknown argument {arg}"),
+                _ => bail!("unknown argument {arg} (or it needs `--features snapshot`)"),
             }
         }
         Ok(parsed)
@@ -60,6 +64,12 @@ fn find_page(slug: &str) -> Result<usize> {
 
 fn main() -> Result<()> {
     env_logger::init();
+    #[cfg(feature = "snapshot")]
+    match std::env::args().nth(1).as_deref() {
+        Some("--check") => return snapshots::check(),
+        Some("--accept") => return snapshots::accept(),
+        _ => {}
+    }
     let args = Args::parse(std::env::args().skip(1))?;
     if args.png.is_some() {
         return png(args);

@@ -12,7 +12,9 @@ gpui-base.workspace = true
 gpui_platform.workspace = true
 anyhow.workspace = true
 env_logger.workspace = true
+# Only for snapshots.
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [features]
-# `--png`: draw a page to a file with no window.
-snapshot = ["kit/snapshot"]
+# Windowless rendering: `--png`, `--check`, `--accept`.
+snapshot = ["kit/snapshot", "dep:image"]

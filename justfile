@@ -38,6 +38,14 @@ run: bundle
 storybook *args:
     cargo run -p storybook -- {{args}}
 
+# Compare every kit story with its baseline PNG (diffs go to target/stories)
+stories-check:
+    cargo run -q -p storybook --features snapshot -- --check
+
+# Keep the current renders as the new baselines
+stories-accept:
+    cargo run -q -p storybook --features snapshot -- --accept
+
 # Clear Caps Lock -> Hyper remapping (if Helm died while remapped)
 restore-caps:
     hidutil property --set '{"UserKeyMapping":[]}'
