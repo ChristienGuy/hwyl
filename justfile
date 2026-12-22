@@ -1,0 +1,43 @@
+# Helm build / bundle / install. `just --list` for recipes.
+
+app := "target/Helm.app"
+identity := "Helm Dev"
+
+default:
+    @just --list
+
+# Create the self-signed "Helm Dev" code-signing identity (once; idempotent)
+cert:
+    scripts/cert.sh "{{identity}}"
+
+# Release build -> signed target/Helm.app
+bundle:
+    cargo build --release -p helm
+    rm -rf {{app}}
+    mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
+    cp target/release/helm {{app}}/Contents/MacOS/helm
+    sed "s/__VERSION__/$(cargo pkgid -p helm | sed 's/.*[@#]//')/g" resources/Info.plist > {{app}}/Contents/Info.plist
+    plutil -lint {{app}}/Contents/Info.plist
+    codesign --force --options runtime --sign "{{identity}}" {{app}}
+    codesign --verify --strict {{app}}
+    @echo "built {{app}}"
+
+# Copy the bundle to ~/Applications (replacing any previous copy)
+install: bundle
+    -osascript -e 'tell application id "me.chrisguy.helm" to quit' 2>/dev/null
+    rm -rf ~/Applications/Helm.app
+    mkdir -p ~/Applications
+    ditto {{app}} ~/Applications/Helm.app
+    @echo "installed ~/Applications/Helm.app"
+
+# Bundle and launch
+run: bundle
+    open {{app}}
+
+# Clear Caps Lock -> Hyper remapping (if Helm died while remapped)
+restore-caps:
+    hidutil property --set '{"UserKeyMapping":[]}'
+
+# Regenerate menu-bar icon PNGs from scripts/make-icon.swift
+icon:
+    swift scripts/make-icon.swift resources
