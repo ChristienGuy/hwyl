@@ -70,7 +70,9 @@ fn centre_on_negative_origin_display() {
 #[test]
 fn restore_after_several_snaps_returns_to_pre_snap_frame() {
     let plans = run(
-        &[SnapLeft, SnapLeft, SnapLeft, SnapRight, Maximise, Centre, Restore],
+        &[
+            SnapLeft, SnapLeft, SnapLeft, SnapRight, Maximise, Centre, Restore,
+        ],
         free_window(),
         &three_displays(),
         0.0,
@@ -79,14 +81,20 @@ fn restore_after_several_snaps_returns_to_pre_snap_frame() {
     assert_eq!(p.target_frame, free_window());
     assert_eq!(p.display, MAIN);
     assert_eq!(p.region.kind, RegionKind::Restored);
-    assert_eq!(p.region.rect, free_window().normalised_in(&main_display().visible_frame));
+    assert_eq!(
+        p.region.rect,
+        free_window().normalised_in(&main_display().visible_frame)
+    );
     assert_eq!(p.next_last, None);
 }
 
 #[test]
 fn restore_tolerates_small_ax_drift() {
     let ds = three_displays();
-    let last = plan(SnapLeft, free_window(), &ds, None, 0.0).unwrap().next_last.unwrap();
+    let last = plan(SnapLeft, free_window(), &ds, None, 0.0)
+        .unwrap()
+        .next_last
+        .unwrap();
     let drifted = Rect::new(1.0, 25.0, 959.0, 1054.0);
     let p = plan(Restore, drifted, &ds, Some(&last), 0.0).unwrap();
     assert_eq!(p.target_frame, free_window());
@@ -100,7 +108,10 @@ fn restore_without_memory_is_a_no_op() {
 #[test]
 fn restore_after_manual_move_is_a_no_op() {
     let ds = three_displays();
-    let last = plan(SnapLeft, free_window(), &ds, None, 0.0).unwrap().next_last.unwrap();
+    let last = plan(SnapLeft, free_window(), &ds, None, 0.0)
+        .unwrap()
+        .next_last
+        .unwrap();
     let moved = Rect::new(300.0, 300.0, 960.0, 1055.0);
     assert!(plan(Restore, moved, &ds, Some(&last), 0.0).is_none());
 }
@@ -109,5 +120,14 @@ fn restore_after_manual_move_is_a_no_op() {
 fn restore_twice_is_a_no_op_the_second_time() {
     let plans = run(&[SnapLeft, Restore], free_window(), &three_displays(), 0.0);
     let p = &plans[1];
-    assert!(plan(Restore, p.target_frame, &three_displays(), p.next_last.as_ref(), 0.0).is_none());
+    assert!(
+        plan(
+            Restore,
+            p.target_frame,
+            &three_displays(),
+            p.next_last.as_ref(),
+            0.0
+        )
+        .is_none()
+    );
 }

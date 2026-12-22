@@ -13,7 +13,10 @@ fn first_snap_left_is_half_and_remembers_pre_snap_frame() {
     assert_eq!(p.display, MAIN);
     assert_eq!(
         p.region.kind,
-        RegionKind::Snapped { side: Side::Left, fraction: Fraction::Half }
+        RegionKind::Snapped {
+            side: Side::Left,
+            fraction: Fraction::Half
+        }
     );
     assert_eq!(p.region.rect, Rect::new(0.0, 0.0, 0.5, 1.0));
     assert_eq!(
@@ -21,7 +24,10 @@ fn first_snap_left_is_half_and_remembers_pre_snap_frame() {
         Some(LastSnap {
             frame: p.target_frame,
             restore_frame: free_window(),
-            state: SnapState::Snapped { side: Side::Left, fraction: Fraction::Half },
+            state: SnapState::Snapped {
+                side: Side::Left,
+                fraction: Fraction::Half
+            },
         })
     );
 }
@@ -54,7 +60,12 @@ fn repeated_left_cycles_half_third_two_thirds_half() {
         .collect();
     assert_eq!(
         fractions,
-        vec![Fraction::Half, Fraction::Third, Fraction::TwoThirds, Fraction::Half]
+        vec![
+            Fraction::Half,
+            Fraction::Third,
+            Fraction::TwoThirds,
+            Fraction::Half
+        ]
     );
 }
 
@@ -98,11 +109,19 @@ fn cycle_restarts_at_half_after_manual_move() {
 
 #[test]
 fn switching_side_starts_at_half() {
-    let plans = run(&[SnapLeft, SnapLeft, SnapRight], free_window(), &three_displays(), 0.0);
+    let plans = run(
+        &[SnapLeft, SnapLeft, SnapRight],
+        free_window(),
+        &three_displays(),
+        0.0,
+    );
     assert_eq!(plans[2].target_frame, Rect::new(960.0, 25.0, 960.0, 1055.0));
     assert_eq!(
         plans[2].region.kind,
-        RegionKind::Snapped { side: Side::Right, fraction: Fraction::Half }
+        RegionKind::Snapped {
+            side: Side::Right,
+            fraction: Fraction::Half
+        }
     );
 }
 
@@ -130,11 +149,20 @@ fn snaps_on_negative_origin_display() {
     let ds = three_displays();
     let w = Rect::new(-1000.0, -100.0, 400.0, 300.0);
     let plans = run(&[SnapLeft, SnapLeft], w, &ds, 0.0);
-    assert_eq!(plans[0].target_frame, Rect::new(-1440.0, -200.0, 720.0, 900.0));
-    assert_eq!(plans[1].target_frame, Rect::new(-1440.0, -200.0, 480.0, 900.0));
+    assert_eq!(
+        plans[0].target_frame,
+        Rect::new(-1440.0, -200.0, 720.0, 900.0)
+    );
+    assert_eq!(
+        plans[1].target_frame,
+        Rect::new(-1440.0, -200.0, 480.0, 900.0)
+    );
     assert_eq!(plans[0].display, LEFT);
     let plans = run(&[SnapRight, SnapRight], w, &ds, 0.0);
-    assert_eq!(plans[1].target_frame, Rect::new(-480.0, -200.0, 480.0, 900.0));
+    assert_eq!(
+        plans[1].target_frame,
+        Rect::new(-480.0, -200.0, 480.0, 900.0)
+    );
 }
 
 #[test]
