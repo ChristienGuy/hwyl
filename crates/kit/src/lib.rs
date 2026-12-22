@@ -5,6 +5,7 @@
 
 mod button;
 mod keycap;
+mod mini_screen;
 mod row;
 mod section_label;
 mod segmented;
@@ -16,6 +17,7 @@ mod toggle;
 
 pub use button::{Button, ButtonSize};
 pub use keycap::Keycap;
+pub use mini_screen::{Direction, DisplayMove, MiniScreen, Region};
 pub use row::{Marker, Row};
 pub use section_label::SectionLabel;
 pub use segmented::Segmented;

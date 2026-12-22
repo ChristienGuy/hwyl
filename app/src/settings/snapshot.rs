@@ -4,10 +4,11 @@
 //! cargo run -p helm --features snapshot -- --no-hyper --open-settings --settings-snapshot
 //! ```
 //!
-//! Writes `app/screenshots/settings-{light,dark}.png` with mixed permission
-//! state, then `settings-config-swap.png` after replacing the `Config` global
-//! (checks the shortcuts list re-renders), calls `open` again (logs the
-//! window count: stays 1), then quits.
+//! Writes `app/screenshots/settings-{light,dark}.png` with Input Monitoring
+//! missing, `settings-granted-{light,dark}.png` with everything granted, then
+//! `settings-config-swap.png` after replacing the `Config` global (checks the
+//! shortcuts list re-renders; Accessibility missing, launch at login
+//! unavailable), calls `open` again (logs the window count: stays 1), then quits.
 
 use std::time::Duration;
 
@@ -61,25 +62,24 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots");
     let _ = std::fs::create_dir_all(dir);
 
-    cx.update(|cx| {
-        view.update(cx, |v, cx| {
-            v.force_status(
-                Snapshot {
-                    accessibility: true,
-                    input_monitoring: false,
-                    login: login_item::Status::RequiresApproval,
-                },
-                cx,
-            )
-        })
-    });
-
-    for (mode, name) in [
-        (Mode::Light, "settings-light"),
-        (Mode::Dark, "settings-dark"),
-    ] {
-        cx.update(|cx| Theme::new(mode).apply(cx));
-        shoot(handle, &format!("{dir}/{name}.png"), cx).await;
+    let missing = Snapshot {
+        accessibility: true,
+        input_monitoring: false,
+        login: login_item::Status::RequiresApproval,
+        login_available: true,
+    };
+    let granted = Snapshot {
+        accessibility: true,
+        input_monitoring: true,
+        login: login_item::Status::Enabled,
+        login_available: true,
+    };
+    for (status, prefix) in [(missing, "settings"), (granted, "settings-granted")] {
+        cx.update(|cx| view.update(cx, |v, cx| v.force_status(status, cx)));
+        for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+            cx.update(|cx| Theme::new(mode).apply(cx));
+            shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;
+        }
     }
 
     // Live re-render: swap the Config global, as HELM-7's reload will.
@@ -104,6 +104,7 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
                     accessibility: false,
                     input_monitoring: true,
                     login: login_item::Status::NotFound,
+                    login_available: false,
                 },
                 cx,
             )

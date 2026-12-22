@@ -13,8 +13,8 @@ use gpui::{
     Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use kit::{
-    ActiveTheme, Button, ButtonSize, Keycap, Marker, Mode, Row, SectionLabel, Segmented, Status,
-    StatusDot, Theme, Toggle,
+    ActiveTheme, Button, ButtonSize, Direction, DisplayMove, Keycap, Marker, MiniScreen, Mode,
+    Region, Row, SectionLabel, Segmented, Status, StatusDot, Theme, Toggle,
 };
 
 struct Shortcut {
@@ -288,6 +288,36 @@ impl Render for Gallery {
                 .child(keys("]")),
         );
 
+        let half = Region::new(0., 0., 0.5, 1.);
+        let screens = column().child(SectionLabel::new("Mini screens")).child(
+            div()
+                .pt(t.space.md)
+                .flex()
+                .items_center()
+                .gap(t.space.lg)
+                .child(
+                    MiniScreen::new()
+                        .accent(c.teal)
+                        .region(half)
+                        .ghost(Region::new(0., 0., 2. / 3., 1.)),
+                )
+                .child(MiniScreen::new().region(Region::FULL))
+                .child(
+                    MiniScreen::new()
+                        .ghost(Region::FULL)
+                        .region(Region::new(0.3, 0.22, 0.48, 0.56)),
+                )
+                .child(DisplayMove::new(Direction::Left))
+                .child(DisplayMove::new(Direction::Right))
+                .child(
+                    MiniScreen::new()
+                        .size(size(px(96.), px(60.)))
+                        .accent(c.teal)
+                        .region(half.mirrored())
+                        .active(),
+                ),
+        );
+
         div()
             .size_full()
             .bg(c.background)
@@ -306,6 +336,7 @@ impl Render for Gallery {
             )
             .child(div().flex().gap(t.space.xxl).child(status).child(toggles))
             .child(buttons)
+            .child(screens)
     }
 }
 
@@ -338,7 +369,7 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(860.), px(560.)),
+                size(px(860.), px(680.)),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
