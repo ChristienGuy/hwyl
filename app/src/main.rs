@@ -42,6 +42,9 @@ fn main() {
         hyper::init(cx, on_chord);
         actions::run_cli(cx);
         hud::dev::init(cx); // --hud-demo, --focus-log, --hud-snapshot
+        if std::env::args().any(|a| a == "--open-settings") {
+            settings::open(cx);
+        }
         log::info!("helm {} running", env!("CARGO_PKG_VERSION"));
     });
 }
