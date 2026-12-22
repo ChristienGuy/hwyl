@@ -19,13 +19,9 @@ image = { version = "0.25", default-features = false, features = ["png"], option
 [dev-dependencies]
 # Test windows with simulated input.
 gpui = { workspace = true, features = ["test-support"] }
-gpui_platform.workspace = true
 
 [features]
 # Story pages and the forced-state hook, for `crates/storybook`. Never on in Helm.app.
 stories = []
 # In-process screenshots via `Window::render_to_image` (gpui test-support).
 snapshot = ["gpui/test-support", "gpui-base/test-support", "dep:gpui_platform", "gpui_platform/test-support", "dep:image", "dep:anyhow"]
-
-[[example]]
-name = "gallery"

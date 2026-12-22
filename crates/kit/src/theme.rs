@@ -176,8 +176,6 @@ pub struct Theme {
     pub fonts: Fonts,
     pub space: Spacing,
     pub radius: Radii,
-    /// Height of a [`crate::Row`].
-    pub row_height: Pixels,
 }
 
 impl Global for Theme {}
@@ -193,7 +191,6 @@ impl Theme {
             fonts: Fonts::default(),
             space: Spacing::default(),
             radius: Radii::default(),
-            row_height: px(38.),
         }
     }
 
