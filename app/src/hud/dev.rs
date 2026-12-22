@@ -149,7 +149,7 @@ mod snapshot {
     use std::time::Duration;
 
     use geometry::Action;
-    use gpui_kit::{App, AppContext as _, AsyncApp};
+    use gpui_kit::{App, AsyncApp};
     use kit::{Mode, Theme};
 
     use super::super::{Hud, show_event};
@@ -190,20 +190,7 @@ mod snapshot {
             };
             let path = format!("{dir}/{name}.png");
             let _ = window.update(cx, |view, _, _| view.pin(true));
-            // Draw synchronously; `update_window` doesn't lease the root view.
-            let image = cx.update_window(window.into(), |_, window, cx| {
-                window.draw(cx).clear(cx);
-                window.render_to_image()
-            });
-            match image {
-                Ok(Ok(img)) => match img.save(&path) {
-                    Ok(()) => {
-                        eprintln!("[snapshot] wrote {path} ({}x{})", img.width(), img.height())
-                    }
-                    Err(e) => eprintln!("[snapshot] save {path}: {e}"),
-                },
-                Ok(Err(e)) | Err(e) => eprintln!("[snapshot] render {path}: {e}"),
-            }
+            kit::snapshot::capture(window.into(), &path, cx);
             let _ = window.update(cx, |view, _, _| view.pin(false));
         }
         cx.update(|cx| cx.quit());

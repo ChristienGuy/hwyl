@@ -8,6 +8,8 @@ mod keycap;
 mod row;
 mod section_label;
 mod segmented;
+#[cfg(feature = "snapshot")]
+pub mod snapshot;
 mod status_dot;
 pub mod theme;
 mod toggle;

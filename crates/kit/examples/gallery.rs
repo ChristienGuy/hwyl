@@ -393,22 +393,7 @@ mod snapshot {
             cx.background_executor()
                 .timer(Duration::from_millis(700))
                 .await;
-            let path = format!("{dir}/{name}.png");
-            // Draw synchronously: an occluded/background window may not have
-            // produced a frame for the new theme yet.
-            let image = cx.update_window(handle, |_, window, cx| {
-                window.draw(cx).clear(cx);
-                window.render_to_image()
-            });
-            match image {
-                Ok(Ok(img)) => match img.save(&path) {
-                    Ok(()) => {
-                        eprintln!("[snapshot] wrote {path} ({}x{})", img.width(), img.height())
-                    }
-                    Err(e) => eprintln!("[snapshot] save {path}: {e}"),
-                },
-                Ok(Err(e)) | Err(e) => eprintln!("[snapshot] render {path}: {e}"),
-            }
+            kit::snapshot::capture(handle, &format!("{dir}/{name}.png"), cx);
         }
         cx.update(|cx| cx.quit());
     }

@@ -26,5 +26,5 @@ objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder", 
 raw-window-handle = "0.6"
 
 [features]
-# In-process HUD screenshots via `Window::render_to_image` (gpui test-support).
+# In-process HUD + settings snapshots (`--hud-snapshot`, `--settings-snapshot`) via gpui test-support.
 snapshot = ["gpui-kit/test-support", "kit/snapshot"]

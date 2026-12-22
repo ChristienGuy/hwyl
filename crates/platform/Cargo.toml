@@ -7,7 +7,7 @@ publish.workspace = true
 [dependencies]
 geometry.workspace = true
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSArray", "NSDictionary", "NSGeometry", "NSString", "NSValue"] }
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSValue"] }
 objc2-app-kit = { workspace = true, features = ["NSScreen", "NSGraphics", "NSWorkspace", "NSRunningApplication"] }
 objc2-core-foundation = { workspace = true, features = [
     "std",
@@ -19,3 +19,9 @@ objc2-core-foundation = { workspace = true, features = [
     "CFNumber",
 ] }
 objc2-core-graphics = { workspace = true, features = ["std", "CGEvent", "CGEventTypes"] }
+objc2-service-management = { version = "0.3", default-features = false, features = [
+    "std",
+    "SMAppService",
+    "objc2",
+    "objc2-foundation",
+] }
