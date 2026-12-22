@@ -220,6 +220,29 @@ pub fn plan(
     })
 }
 
+/// Where to put a window whose app gave it size `actual` instead of
+/// `target`'s (e.g. a minimum width), so it keeps the layout's anchor: a
+/// right snap keeps its right edge, a centred window its centre. Other
+/// layouts keep their top-left. Returns `actual` when the size matches.
+pub fn reanchor(state: SnapState, target: Rect, actual: Rect) -> Rect {
+    let same_size = (actual.w - target.w).abs() <= SAME_FRAME_TOLERANCE
+        && (actual.h - target.h).abs() <= SAME_FRAME_TOLERANCE;
+    if same_size {
+        return actual;
+    }
+    let (x, y) = match state {
+        SnapState::Snapped {
+            side: Side::Right, ..
+        } => (target.right() - actual.w, target.y),
+        SnapState::Centred => {
+            let (cx, cy) = target.centre();
+            (cx - actual.w / 2.0, cy - actual.h / 2.0)
+        }
+        _ => (target.x, target.y),
+    };
+    Rect::from_edges_rounded(x, y, x + actual.w, y + actual.h)
+}
+
 /// The display beside `from` in the left→right row (ordered by `frame.x`,
 /// then `frame.y`), or `None` past either end.
 fn neighbour<'a>(from: &Display, displays: &'a [Display], next: bool) -> Option<&'a Display> {

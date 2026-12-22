@@ -55,6 +55,12 @@ impl Global for HyperGlobal {}
 
 /// Start the Hyper tap and keep it in step with Pause, permission grants and quit.
 pub fn init(cx: &mut App, on_chord: impl Fn(HyperKey) + Send + Sync + 'static) {
+    // Dev flag: run without touching the keyboard (no hidutil remap, no event tap).
+    if std::env::args().any(|a| a == "--no-hyper") {
+        log::info!("--no-hyper: Hyper disabled");
+        cx.set_global(HyperGlobal(None));
+        return;
+    }
     let mut tap = Hyper::new(on_chord);
     if let Err(err) = tap.resume() {
         log::warn!("hyper not started: {err}");

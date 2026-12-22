@@ -5,6 +5,10 @@ version.workspace = true
 publish.workspace = true
 
 [dependencies]
+geometry.workspace = true
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSDictionary", "NSGeometry", "NSString", "NSValue"] }
+objc2-app-kit = { workspace = true, features = ["NSScreen", "NSGraphics", "NSWorkspace", "NSRunningApplication"] }
 objc2-core-foundation = { workspace = true, features = [
     "std",
     "CFRunLoop",
