@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/geometry", "crates/platform", "crates/kit", "app"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+geometry = { path = "crates/geometry" }
+platform = { path = "crates/platform" }
+kit = { path = "crates/kit" }
+# UI: the prototype (helm-2 branch) built with gpui-kit 1.1 (gpui 0.3). Pin here as crates adopt them.
+gpui-kit = "1.1.0"
+gpui-base = "1.1.0"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+tray-icon = "0.28"
+muda = "0.22"
+
+[profile.release]
+strip = true
