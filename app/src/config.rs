@@ -217,6 +217,10 @@ pub fn init(cx: &mut App) {
     });
     // Watch the directory: editors save by replacing the file.
     let dir = path.parent().unwrap_or(Path::new("/")).to_owned();
+    // Create the (empty) config dir so a config.toml added later is picked up live.
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::warn!("can't create {}: {e}", dir.display());
+    }
     let watcher = watcher.and_then(|mut w| w.watch(&dir, RecursiveMode::NonRecursive).map(|()| w));
     match watcher {
         Ok(w) => cx.set_global(ConfigWatcher(w)),
