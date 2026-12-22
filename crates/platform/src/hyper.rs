@@ -523,7 +523,10 @@ mod tests {
         let (s, v) = run(held(), &[down(KVK_A), up(KVK_A)], ALL);
         assert_eq!(
             v,
-            [Verdict::SetFlags(flags::HYPER), Verdict::SetFlags(flags::HYPER)]
+            [
+                Verdict::SetFlags(flags::HYPER),
+                Verdict::SetFlags(flags::HYPER)
+            ]
         );
         assert_eq!(s, held());
     }
@@ -577,7 +580,11 @@ mod tests {
     #[test]
     fn repeated_presses_each_report() {
         let space = HyperKey::Space.keycode();
-        let (_, v) = run(held(), &[down(space), up(space), down(space), up(space)], ALL);
+        let (_, v) = run(
+            held(),
+            &[down(space), up(space), down(space), up(space)],
+            ALL,
+        );
         assert_eq!(
             v,
             [
@@ -611,7 +618,11 @@ mod tests {
 
     #[test]
     fn modified_key_up_after_hyper_release_keeps_modifiers() {
-        let (s, v) = run(held(), &[down(KVK_A), up(KVK_F18), repeat(KVK_A), up(KVK_A)], ALL);
+        let (s, v) = run(
+            held(),
+            &[down(KVK_A), up(KVK_F18), repeat(KVK_A), up(KVK_A)],
+            ALL,
+        );
         assert_eq!(
             v,
             [
@@ -627,14 +638,22 @@ mod tests {
     #[test]
     fn key_held_before_hyper_releases_plainly() {
         // `A` went down plain, so its keyUp stays plain even while Hyper is held.
-        let (_, v) = run(State::default(), &[down(KVK_A), down(KVK_F18), up(KVK_A)], ALL);
+        let (_, v) = run(
+            State::default(),
+            &[down(KVK_A), down(KVK_F18), up(KVK_A)],
+            ALL,
+        );
         assert_eq!(v, [Verdict::Pass, Verdict::Swallow, Verdict::Pass]);
     }
 
     #[test]
     fn autorepeat_of_bound_key_pressed_before_hyper_is_not_a_chord() {
         let left = HyperKey::Left.keycode();
-        let (_, v) = run(State::default(), &[down(left), down(KVK_F18), repeat(left)], ALL);
+        let (_, v) = run(
+            State::default(),
+            &[down(left), down(KVK_F18), repeat(left)],
+            ALL,
+        );
         assert_eq!(v[2], Verdict::SetFlags(flags::HYPER));
     }
 
@@ -669,7 +688,12 @@ mod tests {
     fn non_modifier_flags_do_not_block_chords() {
         let (_, v) = decide(
             held(),
-            ev(EventKind::KeyDown, HyperKey::Down.keycode(), FN_NUMPAD, false),
+            ev(
+                EventKind::KeyDown,
+                HyperKey::Down.keycode(),
+                FN_NUMPAD,
+                false,
+            ),
             ALL,
         );
         assert_eq!(v, Verdict::Chord(HyperKey::Down));
@@ -677,7 +701,11 @@ mod tests {
 
     #[test]
     fn flags_changed_passes_while_held() {
-        let (s, v) = decide(held(), ev(EventKind::FlagsChanged, KVK_SHIFT, flags::SHIFT, false), ALL);
+        let (s, v) = decide(
+            held(),
+            ev(EventKind::FlagsChanged, KVK_SHIFT, flags::SHIFT, false),
+            ALL,
+        );
         assert_eq!(v, Verdict::Pass);
         assert!(s.held);
     }
@@ -688,7 +716,10 @@ mod tests {
         s.release_hyper();
         assert!(!s.held);
         // The chord key's keyUp is still swallowed.
-        assert_eq!(decide(s, up(HyperKey::Up.keycode()), ALL).1, Verdict::Swallow);
+        assert_eq!(
+            decide(s, up(HyperKey::Up.keycode()), ALL).1,
+            Verdict::Swallow
+        );
     }
 
     #[test]
