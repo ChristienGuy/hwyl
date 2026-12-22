@@ -5,6 +5,9 @@ use gpui::{
 
 use crate::{ActiveTheme, tooltip};
 
+#[cfg(feature = "stories")]
+pub(crate) mod stories;
+
 /// Every keycap is this square, whatever its legend.
 const SIZE: f32 = 24.;
 

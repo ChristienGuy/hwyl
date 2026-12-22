@@ -2,6 +2,9 @@ use gpui::{App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px}
 
 use crate::ActiveTheme;
 
+#[cfg(feature = "stories")]
+pub(crate) mod stories;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Ok,

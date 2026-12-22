@@ -10,6 +10,9 @@ use smallvec::SmallVec;
 
 use crate::ActiveTheme;
 
+#[cfg(feature = "stories")]
+pub(crate) mod stories;
+
 /// A rect normalised to a screen's inner area, `0..=1` on both axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Region {

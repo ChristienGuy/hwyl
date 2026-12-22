@@ -8,6 +8,9 @@ use gpui_base::{Switch, Transition, transition};
 
 use crate::{ActiveTheme, interaction::Focus};
 
+#[cfg(feature = "stories")]
+pub(crate) mod stories;
+
 type ChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 const TRACK_W: f32 = 32.;

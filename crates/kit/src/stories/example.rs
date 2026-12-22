@@ -6,27 +6,37 @@ use crate::ActiveTheme as _;
 
 /// Comma-separated elements, drawn in a row and shown as code. The code is read
 /// from the calling file's source, so comments and line breaks survive.
+/// Start with `|window, cx|` to use either; that part isn't shown.
 macro_rules! example {
-    ($($element:expr),+ $(,)?) => {
+    // First: `|window, cx| …` is also an expression.
+    (|$window:ident, $cx:ident| $($element:expr),+ $(,)?) => {
         $crate::stories::Example::new(
             // `file!()` is relative to the workspace root.
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../", file!())),
             (line!(), column!()),
-            || vec![$(gpui::IntoElement::into_any_element($element)),+],
+            |$window, $cx| {
+                let _ = (&$window, &$cx);
+                vec![$(gpui::IntoElement::into_any_element($element)),+]
+            },
         )
+    };
+    ($($element:expr),+ $(,)?) => {
+        $crate::stories::example! { |_window, _cx| $($element),+ }
     };
 }
 pub(crate) use example;
+
+type Elements = fn(&mut Window, &mut App) -> Vec<AnyElement>;
 
 pub(crate) struct Example {
     file: &'static str,
     /// Line and column of the `example!` call, from 1.
     at: (u32, u32),
-    elements: fn() -> Vec<AnyElement>,
+    elements: Elements,
 }
 
 impl Example {
-    pub fn new(file: &'static str, at: (u32, u32), elements: fn() -> Vec<AnyElement>) -> Self {
+    pub fn new(file: &'static str, at: (u32, u32), elements: Elements) -> Self {
         Self { file, at, elements }
     }
 
@@ -38,16 +48,24 @@ impl Example {
             .take(line as usize - 1)
             .map(str::len)
             .sum();
-        dedent(braced(&self.file[call + column as usize - 1..]))
+        let code = braced(&self.file[call + column as usize - 1..]);
+        // Drop a leading `|window, cx|`.
+        let code = match code.trim_start().strip_prefix('|') {
+            Some(rest) => rest.split_once('|').map_or(code, |(_, code)| code),
+            None => code,
+        };
+        dedent(code)
     }
 
-    pub fn render(&self, _: &mut Window, cx: &mut App) -> AnyElement {
+    pub fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement {
+        let elements = (self.elements)(window, cx);
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(cx.theme().space.md)
-            .children((self.elements)())
+            .text_size(cx.theme().fonts.ui_size)
+            .children(elements)
             .into_any_element()
     }
 }
@@ -133,6 +151,17 @@ gpui::div()
     .child('\u{7d}'.to_string())
     .child('\''.to_string()),
 gpui::div(),"#
+        );
+    }
+
+    #[test]
+    fn arguments_are_not_shown() {
+        let example = example! { |_window, cx|
+            gpui::div().child(cx.windows().len().to_string()),
+        };
+        assert_eq!(
+            example.code(),
+            "gpui::div().child(cx.windows().len().to_string()),"
         );
     }
 }
