@@ -1,28 +1,148 @@
-use gpui::{App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px};
+use gpui::{
+    App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
+};
 
-use crate::ActiveTheme;
+use crate::{ActiveTheme, tooltip};
 
-/// An outlined key, e.g. `Keycap::hyper()` then `Keycap::new("←")`.
-#[derive(IntoElement)]
-pub struct Keycap {
-    label: SharedString,
-    hyper: bool,
+/// Every keycap is this square, whatever its legend.
+const SIZE: f32 = 24.;
+
+/// What a key is: a one-glyph legend and the full name for tooltips and
+/// screen readers. Platform key tables build these with [`Key::new`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    glyph: SharedString,
+    name: SharedString,
 }
 
-impl Keycap {
-    pub fn new(label: impl Into<SharedString>) -> Self {
+macro_rules! keys {
+    ($($(#[$doc:meta])* $id:ident = $glyph:literal, $name:literal;)*) => {
+        $( $(#[$doc])* pub const $id: Key = Key::fixed($glyph, $name); )*
+        /// Every named (non-character) key, for galleries and tests.
+        pub const NAMED: &[Key] = &[$(Key::$id),*];
+    };
+}
+
+impl Key {
+    pub fn new(glyph: impl Into<SharedString>, name: impl Into<SharedString>) -> Self {
         Self {
-            label: label.into(),
-            hyper: false,
+            glyph: glyph.into(),
+            name: name.into(),
         }
     }
 
-    /// The Hyper key (Caps Lock): a violet ✦.
-    pub fn hyper() -> Self {
+    const fn fixed(glyph: &'static str, name: &'static str) -> Self {
         Self {
-            label: "✦".into(),
-            hyper: true,
+            glyph: SharedString::new_static(glyph),
+            name: SharedString::new_static(name),
         }
+    }
+
+    keys! {
+        LEFT = "←", "Left Arrow";
+        RIGHT = "→", "Right Arrow";
+        UP = "↑", "Up Arrow";
+        DOWN = "↓", "Down Arrow";
+        SPACE = "␣", "Space";
+        RETURN = "⏎", "Return";
+        TAB = "⇥", "Tab";
+        DELETE = "⌫", "Delete";
+        FORWARD_DELETE = "⌦", "Forward Delete";
+        ESCAPE = "⎋", "Escape";
+        PAGE_UP = "⇞", "Page Up";
+        PAGE_DOWN = "⇟", "Page Down";
+        HOME = "↖", "Home";
+        END = "↘", "End";
+        /// Caps Lock, remapped to Hyper.
+        HYPER = "✦", "Hyper (Caps Lock)";
+    }
+
+    /// `F1`…`F20`, drawn smaller to fit the square.
+    pub fn function(n: u8) -> Self {
+        let label = SharedString::from(format!("F{n}"));
+        Self::new(label.clone(), label)
+    }
+
+    /// A character key: letters show upper case; punctuation is named.
+    pub fn char(ch: char) -> Self {
+        let upper: String = ch.to_uppercase().collect();
+        let name = match ch {
+            '[' => "Left Bracket",
+            ']' => "Right Bracket",
+            ';' => "Semicolon",
+            '\'' => "Quote",
+            ',' => "Comma",
+            '.' => "Period",
+            '/' => "Slash",
+            '\\' => "Backslash",
+            '`' => "Backtick",
+            '-' => "Minus",
+            '=' => "Equals",
+            _ => return Self::new(upper.clone(), upper),
+        };
+        Self::new(upper, name)
+    }
+
+    pub fn glyph(&self) -> &SharedString {
+        &self.glyph
+    }
+
+    pub fn name(&self) -> &SharedString {
+        &self.name
+    }
+
+    /// Multi-character legends (F-keys) need a smaller size to fit.
+    fn is_compact(&self) -> bool {
+        self.glyph.chars().count() > 1
+    }
+}
+
+/// How each legend is set: font, size and an optical nudge (y, in points).
+/// Menlo has no ␣ ⏎ ⎋ ⇞ ⇟ ✦, and a missing glyph falls back mid-run, so
+/// symbols use the UI font (SF), which has them all.
+struct Setting {
+    mono: bool,
+    size: f32,
+    nudge_y: f32,
+}
+
+fn setting(key: &Key) -> Setting {
+    let (mono, size, nudge_y) = match key.glyph.as_ref() {
+        "←" | "→" | "↑" | "↓" | "↖" | "↘" => (false, 13., 0.),
+        // ␣ draws on the baseline; lift it to the middle.
+        "␣" => (false, 13., -3.5),
+        "⏎" => (false, 13., 1.),
+        "⇥" | "⌫" | "⌦" | "⎋" | "⇞" | "⇟" | "✦" => (false, 13., 0.),
+        // Caps and digits sit above the line box's centre (room for descenders).
+        _ if key.is_compact() => (true, 9., 0.5),
+        _ => (true, 12., 0.75),
+    };
+    Setting {
+        mono,
+        size,
+        nudge_y,
+    }
+}
+
+/// A fixed-size square key with a one-glyph legend. Hovering shows the key's
+/// full name in a [`tooltip`]; the same name is its accessible label.
+///
+/// `Keycap::hyper("hyper")` then `Keycap::new("key", Key::LEFT)`.
+#[derive(IntoElement)]
+pub struct Keycap {
+    id: ElementId,
+    key: Key,
+}
+
+impl Keycap {
+    pub fn new(id: impl Into<ElementId>, key: Key) -> Self {
+        Self { id: id.into(), key }
+    }
+
+    /// The Hyper key (Caps Lock): a violet ✦.
+    pub fn hyper(id: impl Into<ElementId>) -> Self {
+        Self::new(id, Key::HYPER)
     }
 }
 
@@ -30,23 +150,67 @@ impl RenderOnce for Keycap {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let c = t.colors;
+        let hyper = self.key == Key::HYPER;
+        let s = setting(&self.key);
+        let name = self.key.name.clone();
         div()
-            .min_w(px(24.))
-            .h(px(22.))
-            .px(px(6.))
+            .id(self.id)
+            .role(Role::Label)
+            .aria_label(name.clone())
+            .tooltip(tooltip::text(name))
+            .tooltip_show_delay(tooltip::show_delay(cx))
+            .flex_none()
+            .size(px(SIZE))
             .flex()
             .items_center()
             .justify_center()
             .rounded(t.radius.sm)
             .border_1()
-            .border_color(if self.hyper {
+            .border_color(if hyper {
                 c.violet.opacity(0.45)
             } else {
                 c.border_strong
             })
-            .font_family(t.fonts.mono.clone())
-            .text_size(if self.hyper { px(14.) } else { px(12.) })
-            .text_color(if self.hyper { c.violet } else { c.text })
-            .child(self.label)
+            .text_color(if hyper { c.violet } else { c.text })
+            .child(
+                div()
+                    .font_family(if s.mono {
+                        t.fonts.mono.clone()
+                    } else {
+                        t.fonts.ui.clone()
+                    })
+                    .text_size(px(s.size))
+                    .line_height(px(s.size))
+                    .relative()
+                    .top(px(s.nudge_y))
+                    .child(self.key.glyph),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_named_glyph_is_one_char() {
+        for key in Key::NAMED {
+            assert_eq!(key.glyph.chars().count(), 1, "{}", key.name);
+            assert!(!key.is_compact());
+        }
+    }
+
+    #[test]
+    fn char_keys() {
+        assert_eq!(Key::char('t'), Key::new("T", "T"));
+        assert_eq!(Key::char('7'), Key::new("7", "7"));
+        assert_eq!(Key::char('['), Key::new("[", "Left Bracket"));
+    }
+
+    #[test]
+    fn function_keys_are_compact() {
+        let f12 = Key::function(12);
+        assert_eq!(f12.name().as_ref(), "F12");
+        assert!(f12.is_compact());
     }
 }

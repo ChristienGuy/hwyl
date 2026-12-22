@@ -14,10 +14,11 @@ pub mod snapshot;
 mod status_dot;
 pub mod theme;
 mod toggle;
+pub mod tooltip;
 pub mod window_keys;
 
 pub use button::{Button, ButtonSize};
-pub use keycap::Keycap;
+pub use keycap::{Key, Keycap};
 pub use mini_screen::{Direction, DisplayMove, MiniScreen, Region};
 pub use row::{Marker, Row};
 pub use section_label::SectionLabel;
@@ -25,6 +26,7 @@ pub use segmented::Segmented;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
 pub use toggle::Toggle;
+pub use tooltip::Tooltip;
 
 use gpui::{App, BoxShadow, Hsla, px};
 
