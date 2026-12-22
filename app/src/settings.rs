@@ -49,10 +49,15 @@ pub fn open(cx: &mut App) {
             size(px(720.), px(560.)),
             cx,
         ))),
+        // Transparent titlebar: the background runs to the top edge and the
+        // header strip moves the window. Title stays for Mission Control and
+        // the Window menu; AppKit hides it.
         titlebar: Some(TitlebarOptions {
             title: Some("Helm".into()),
-            ..Default::default()
+            appears_transparent: true,
+            traffic_light_position: Some(view::TRAFFIC_LIGHTS),
         }),
+        app_owns_titlebar_drag: true,
         focus: true,
         show: true,
         ..Default::default()

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use geometry::Action;
 use gpui_kit::{
-    App, Context, FontWeight, Hsla, IntoElement, ParentElement, Render, SharedString, Styled,
-    Subscription, Task, Window, div, px,
+    App, Context, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div, point, px,
 };
 use kit::{
     ActiveTheme, Button, ButtonSize, Keycap, Marker, Row, SectionLabel, Status, StatusDot, Toggle,
@@ -14,6 +14,14 @@ use platform::hyper::HyperKey;
 use platform::{login_item, permissions};
 
 use crate::config::Config;
+
+/// Traffic lights' inset from the window's top-left corner. AppKit sizes its
+/// titlebar container to `button height (16pt) + 2 * y`, centring the lights.
+pub const TRAFFIC_LIGHTS: Point<Pixels> = point(px(16.), px(12.));
+
+/// Transparent titlebar strip above the header: matches AppKit's container
+/// (`16 + 2 * TRAFFIC_LIGHTS.y`) so the header starts just below the lights.
+const TITLEBAR: Pixels = px(40.);
 
 /// How often permission and login-item status are re-read while open.
 const POLL: Duration = Duration::from_secs(1);
@@ -306,11 +314,24 @@ impl Render for Settings {
             .text_color(c.text)
             .font_family(t.fonts.ui.clone())
             .px(t.space.margin)
-            .py(px(28.))
+            .pb(px(28.))
             .flex()
             .flex_col()
             .gap(px(22.))
-            .child(self.header(cx))
+            .child(
+                // Titlebar strip + header: the window's drag handle. The app owns
+                // titlebar drags (`app_owns_titlebar_drag`), so AppKit won't move it.
+                div()
+                    .id("titlebar")
+                    // Run the strip to the window's side edges so it drags too.
+                    .mx(-t.space.margin)
+                    .px(t.space.margin)
+                    .pt(TITLEBAR)
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        window.start_window_move()
+                    })
+                    .child(self.header(cx)),
+            )
             .child(self.shortcuts(cx))
             .child(
                 div()
