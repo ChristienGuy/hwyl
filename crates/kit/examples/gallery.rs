@@ -353,6 +353,7 @@ fn main() {
 
     gpui_platform::application().run(move |cx: &mut App| {
         kit::init(cx);
+        kit::window_keys::init(cx);
 
         if fonts {
             let names = cx.text_system().all_font_names();
