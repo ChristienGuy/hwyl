@@ -4,6 +4,10 @@
 //! foreground task; all AX calls run on the main thread, each capped by a
 //! short messaging timeout so a hung app can't stall Helm.
 //!
+//! AX calls run between `cx.update`s, never inside one: on Helm's own windows
+//! (e.g. Settings) `set_frame` resizes the NSWindow synchronously, and GPUI's
+//! resize/move callbacks need to borrow `App` to re-layout.
+//!
 //! Debug CLI (no Hyper needed, pair with `--no-hyper`):
 //! `helm --no-hyper --action=snap-left,snap-left,restore [--exit-after-actions]`
 //! runs the actions in sequence on the focused window, logging frames.
@@ -14,7 +18,7 @@ use std::time::Duration;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use geometry::{Action, LastSnap, Rect};
-use gpui_kit::{App, Global};
+use gpui_kit::{App, AsyncApp, Global};
 use objc2::MainThreadMarker;
 use platform::ax::{self, WindowKey};
 use platform::hyper::HyperKey;
@@ -48,7 +52,10 @@ pub fn chord_handler(cx: &mut App) -> impl Fn(HyperKey) + Send + Sync + 'static 
     let (tx, mut rx) = mpsc::unbounded::<HyperKey>();
     cx.spawn(async move |cx| {
         while let Some(key) = rx.next().await {
-            cx.update(|cx| on_chord(key, cx));
+            match cx.update(|cx| cx.global::<Config>().action_for(key)) {
+                Some(action) => perform(action, cx),
+                None => log::debug!("hyper {key:?}: unbound"),
+            }
         }
     })
     .detach();
@@ -57,17 +64,9 @@ pub fn chord_handler(cx: &mut App) -> impl Fn(HyperKey) + Send + Sync + 'static 
     }
 }
 
-fn on_chord(key: HyperKey, cx: &mut App) {
-    let Some(action) = cx.global::<Config>().action_for(key) else {
-        log::debug!("hyper {key:?}: unbound");
-        return;
-    };
-    perform(action, cx);
-}
-
 /// What one action did.
 #[derive(Debug)]
-pub enum Outcome {
+enum Outcome {
     Paused,
     /// Nothing to do (e.g. Restore with no history, no display that way).
     NoOp {
@@ -81,35 +80,29 @@ pub enum Outcome {
 }
 
 /// Runs `action` on the focused window and logs the result.
-pub fn perform(action: Action, cx: &mut App) -> Option<Outcome> {
+pub fn perform(action: Action, cx: &mut AsyncApp) {
     let name = config::action_name(action);
     match run(action, cx) {
-        Ok(outcome) => {
-            match &outcome {
-                Outcome::Paused => log::debug!("{name}: paused"),
-                Outcome::NoOp { frame } => log::info!("{name}: no-op at {}", fmt(frame)),
-                Outcome::Moved {
-                    before,
-                    target,
-                    after,
-                } => log::info!(
-                    "{name}: {} → {} (target {})",
-                    fmt(before),
-                    fmt(after),
-                    fmt(target)
-                ),
-            }
-            Some(outcome)
-        }
-        Err(err) => {
-            log::warn!("{name}: {err}");
-            None
-        }
+        Ok(outcome) => match outcome {
+            Outcome::Paused => log::debug!("{name}: paused"),
+            Outcome::NoOp { frame } => log::info!("{name}: no-op at {}", fmt(frame)),
+            Outcome::Moved {
+                before,
+                target,
+                after,
+            } => log::info!(
+                "{name}: {} → {} (target {})",
+                fmt(before),
+                fmt(after),
+                fmt(target)
+            ),
+        },
+        Err(err) => log::warn!("{name}: {err}"),
     }
 }
 
-fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
-    if cx.global::<AppState>().paused {
+fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
+    if cx.update(|cx| cx.global::<AppState>().paused) {
         return Ok(Outcome::Paused);
     }
     let mtm = MainThreadMarker::new().expect("actions run on the main thread");
@@ -117,13 +110,19 @@ fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
     let key = window.key();
     let before = window.frame()?;
     let displays = displays::displays(mtm);
-    let config = cx.global::<Config>();
-    let (gap, hud_enabled) = (config.gap, config.hud_enabled);
-    let last = cx.global::<Snaps>().0.get(&key);
+    let (gap, hud_enabled, last) = cx.update(|cx| {
+        let config = cx.global::<Config>();
+        (
+            config.gap,
+            config.hud_enabled,
+            cx.global::<Snaps>().0.get(&key).copied(),
+        )
+    });
 
-    let Some(plan) = geometry::plan(action, before, &displays, last, gap) else {
+    let Some(plan) = geometry::plan(action, before, &displays, last.as_ref(), gap) else {
         return Ok(Outcome::NoOp { frame: before });
     };
+    // Outside any `cx.update`, so GPUI handles the resize if this is ours.
     window.set_frame(plan.target_frame)?;
     // Remember what the app actually accepted (it may clamp), so the next
     // press still recognises the window as Helm-placed.
@@ -136,33 +135,31 @@ fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
             after = window.frame().unwrap_or(anchored);
         }
     }
-    if window.pid() == std::process::id() as i32 {
-        sync_own_windows(cx);
-    }
-    let snaps = &mut cx.global_mut::<Snaps>().0;
-    match plan.next_last {
-        Some(next) => {
-            snaps.insert(
-                key,
-                LastSnap {
-                    frame: after,
-                    ..next
-                },
-            );
+    cx.update(|cx| {
+        let snaps = &mut cx.global_mut::<Snaps>().0;
+        match plan.next_last {
+            Some(next) => {
+                snaps.insert(
+                    key,
+                    LastSnap {
+                        frame: after,
+                        ..next
+                    },
+                );
+            }
+            None => {
+                snaps.remove(&key);
+            }
         }
-        None => {
-            snaps.remove(&key);
+        if hud_enabled {
+            let event = HudEvent {
+                action,
+                plan,
+                displays,
+            };
+            hud::show(event, cx);
         }
-    }
-
-    if hud_enabled {
-        let event = HudEvent {
-            action,
-            plan,
-            displays,
-        };
-        hud::show(event, cx);
-    }
+    });
     Ok(Outcome::Moved {
         before,
         target: plan.target_frame,
@@ -170,17 +167,7 @@ fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
     })
 }
 
-/// AX on one of Helm's own windows (e.g. Settings, frontmost while open)
-/// resizes it synchronously, inside this `App` borrow: GPUI's resize/move
-/// callbacks fail their re-borrow and drop the update, leaving a stale
-/// viewport stretched over the new frame. Replay them now that we hold `cx`.
-fn sync_own_windows(cx: &mut App) {
-    for handle in cx.windows() {
-        let _ = handle.update(cx, |_, window, cx| window.bounds_changed(cx));
-    }
-}
-
-fn fmt(r: &Rect) -> String {
+fn fmt(r: Rect) -> String {
     // `+ 0.0` turns AX's -0 into 0.
     format!("({}, {}) {}×{}", r.x + 0.0, r.y + 0.0, r.w, r.h)
 }
@@ -216,7 +203,7 @@ pub fn run_cli(cx: &mut App) {
     cx.spawn(async move |cx| {
         for action in actions {
             cx.background_executor().timer(CLI_STEP_DELAY).await;
-            cx.update(|cx| perform(action, cx));
+            perform(action, cx);
         }
         if exit {
             cx.update(|cx| cx.quit());
