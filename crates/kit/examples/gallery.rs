@@ -325,7 +325,7 @@ impl Render for Gallery {
                             .items_center()
                             .gap(px(6.))
                             .child(Keycap::new("keycap-tip", Key::FORWARD_DELETE))
-                            .child(Tooltip::new(Key::FORWARD_DELETE.name().clone())),
+                            .child(Tooltip::new().child(Key::FORWARD_DELETE.name().clone())),
                     ),
             );
 

@@ -3,7 +3,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
-use crate::{ActiveTheme, tooltip};
+use crate::{ActiveTheme, WithTooltip as _};
 
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
@@ -129,7 +129,7 @@ fn setting(key: &Key) -> Setting {
 }
 
 /// A fixed-size square key with a one-glyph legend. Hovering shows the key's
-/// full name in a [`tooltip`]; the same name is its accessible label.
+/// full name in a [`crate::Tooltip`]; the same name is its accessible label.
 ///
 /// `Keycap::hyper("hyper")` then `Keycap::new("key", Key::LEFT)`.
 #[derive(IntoElement)]
@@ -157,11 +157,9 @@ impl RenderOnce for Keycap {
         let s = setting(&self.key);
         let name = self.key.name.clone();
         div()
-            .id(self.id)
+            .id(self.id.clone())
             .role(Role::Label)
             .aria_label(name.clone())
-            .tooltip(tooltip::text(name))
-            .tooltip_show_delay(tooltip::show_delay(cx))
             .flex_none()
             .size(px(SIZE))
             .flex()
@@ -188,6 +186,7 @@ impl RenderOnce for Keycap {
                     .top(px(s.nudge_y))
                     .child(self.key.glyph),
             )
+            .with_tooltip(self.id, name)
     }
 }
 
