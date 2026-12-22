@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_base::{Radio, RadioGroup};
 
-use crate::ActiveTheme;
+use crate::{ActiveTheme, focus_ring};
 
 type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -86,7 +86,7 @@ impl RenderOnce for Segmented {
                     .cursor_pointer()
                     .text_color(c.text_muted)
                     .hover(|s| s.text_color(c.text))
-                    .focus_visible(|s| s.bg(c.violet_soft))
+                    .focus_visible(|s| s.shadow(focus_ring(c.violet_soft)))
                     .styles(|s| s.checked(|s| s.text_color(c.violet).bg(c.violet_soft)))
                     .child(label)
             }))
