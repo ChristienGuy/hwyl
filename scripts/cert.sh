@@ -34,8 +34,14 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
     -config "$tmp/cert.cnf" -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
 
 # macOS `security` only reads PKCS#12 with the legacy SHA1/3DES algorithms.
+# OpenSSL 3 needs -legacy for them; LibreSSL (/usr/bin/openssl) uses them by default
+# and rejects the flag.
+legacy=(-legacy)
+if openssl version | grep -q LibreSSL; then
+    legacy=()
+fi
 pass="helm-$RANDOM$RANDOM"
-openssl pkcs12 -export -legacy -name "$NAME" \
+openssl pkcs12 -export ${legacy[@]+"${legacy[@]}"} -name "$NAME" \
     -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" -passout "pass:$pass"
 
 security import "$tmp/id.p12" -k "$KEYCHAIN" -P "$pass" -T /usr/bin/codesign
