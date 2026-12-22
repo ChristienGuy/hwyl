@@ -125,6 +125,9 @@ fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
         return Ok(Outcome::NoOp { frame: before });
     };
     window.set_frame(plan.target_frame)?;
+    if window.pid() == std::process::id() as i32 {
+        sync_own_windows(cx);
+    }
     // Remember what the app actually accepted (it may clamp), so the next
     // press still recognises the window as Helm-placed.
     let after = window.frame().unwrap_or(plan.target_frame);
@@ -159,6 +162,16 @@ fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
         target: plan.target_frame,
         after,
     })
+}
+
+/// AX on one of Helm's own windows (e.g. Settings, frontmost while open)
+/// resizes it synchronously, inside this `App` borrow: GPUI's resize/move
+/// callbacks fail their re-borrow and drop the update, leaving a stale
+/// viewport stretched over the new frame. Replay them now that we hold `cx`.
+fn sync_own_windows(cx: &mut App) {
+    for handle in cx.windows() {
+        let _ = handle.update(cx, |_, window, cx| window.bounds_changed(cx));
+    }
 }
 
 fn fmt(r: &Rect) -> String {
