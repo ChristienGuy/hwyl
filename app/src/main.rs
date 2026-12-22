@@ -29,6 +29,7 @@ fn main() {
         kit::init(cx); // gpui-base + theme for the system appearance
         // Menu-bar utility: no Dock icon, no app menu.
         cx.set_activation_policy(ActivationPolicy::Accessory);
+        kit::window_keys::init(cx); // no app menu, so ⌘Q / ⌘W need binding
         cx.set_global(AppState::default());
         config::init(cx);
         actions::init(cx);

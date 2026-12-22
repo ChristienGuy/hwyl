@@ -6,6 +6,7 @@ publish.workspace = true
 description = "Helm's own copy-in GPUI components on gpui-base."
 
 [dependencies]
+log.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true
 smallvec = "1"

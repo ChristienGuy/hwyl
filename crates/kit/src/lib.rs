@@ -14,6 +14,7 @@ pub mod snapshot;
 mod status_dot;
 pub mod theme;
 mod toggle;
+pub mod window_keys;
 
 pub use button::{Button, ButtonSize};
 pub use keycap::Keycap;
