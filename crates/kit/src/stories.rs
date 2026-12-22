@@ -13,6 +13,7 @@
 //! ```
 
 mod example;
+mod foundations;
 mod settings;
 mod states;
 
@@ -28,6 +29,7 @@ use gpui::{AnyElement, App, Window};
 /// Every page, in sidebar order. Add new ones here.
 pub fn pages() -> Vec<Page> {
     let groups = [
+        ("Foundations", foundations::pages()),
         (
             "Components",
             vec![
