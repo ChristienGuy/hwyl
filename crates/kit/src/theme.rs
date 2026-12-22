@@ -160,9 +160,9 @@ pub struct Radii {
 impl Default for Radii {
     fn default() -> Self {
         Self {
-            sm: px(4.),
-            md: px(6.),
-            lg: px(10.),
+            sm: px(7.),
+            md: px(10.),
+            lg: px(16.),
         }
     }
 }

@@ -4,8 +4,10 @@
 use std::time::Instant;
 
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, Div, Hsla, IntoElement, ParentElement, Render, Styled, Window, div, px};
-use kit::{ActiveTheme, Theme};
+use gpui_kit::{
+    Context, Div, Hsla, IntoElement, ParentElement, Render, Styled, Window, div, px, size,
+};
+use kit::{ActiveTheme, MiniScreen, Region, Theme};
 
 use super::content::{Accent, Bounds, Content, DIAGRAM_H, DIAGRAM_W, Diagram, Region01};
 use super::timeline::Timeline;
@@ -122,12 +124,9 @@ fn label(text: &str, t: &Theme) -> Div {
 fn diagram(d: &Diagram, accent: Hsla, t: &Theme) -> Div {
     let area = div().relative().w(px(DIAGRAM_W)).h(px(DIAGRAM_H));
     match *d {
-        Diagram::Screen { outline, region } => area.child(screen(
+        Diagram::Screen { outline, region } => area.child(place(
             outline,
-            Some(region),
-            accent,
-            t.colors.border_strong,
-            t,
+            screen(outline, accent).region(region01(region)),
         )),
         Diagram::Move {
             from,
@@ -145,8 +144,11 @@ fn diagram(d: &Diagram, accent: Hsla, t: &Theme) -> Div {
             } else {
                 from.x - arrow_x
             };
-            area.child(screen(from, None, accent, t.colors.border_strong, t))
-                .child(screen(to, Some(region), accent, accent.opacity(0.7), t))
+            area.child(place(from, screen(from, accent)))
+                .child(place(
+                    to,
+                    screen(to, accent).region(region01(region)).active(),
+                ))
                 .child(
                     div()
                         .absolute()
@@ -165,32 +167,18 @@ fn diagram(d: &Diagram, accent: Hsla, t: &Theme) -> Div {
     }
 }
 
-/// A display outline, optionally with `region` filled in `accent`.
-fn screen(b: Bounds, region: Option<Region01>, accent: Hsla, edge: Hsla, t: &Theme) -> Div {
-    const INSET: f32 = 3.;
-    let inner_w = (b.w - 2. * INSET).max(0.);
-    let inner_h = (b.h - 2. * INSET).max(0.);
-    div()
-        .absolute()
-        .left(px(b.x))
-        .top(px(b.y))
-        .w(px(b.w))
-        .h(px(b.h))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(edge)
-        .bg(t.colors.surface_raised.opacity(0.6))
-        .when_some(region, |d, r| {
-            // Inset is measured from the outline's outer edge; the border sits inside it.
-            d.child(
-                div()
-                    .absolute()
-                    .left(px(INSET - 1. + r.x * inner_w))
-                    .top(px(INSET - 1. + r.y * inner_h))
-                    .w(px((r.w * inner_w).max(2.)))
-                    .h(px((r.h * inner_h).max(2.)))
-                    .rounded(px(3.))
-                    .bg(accent.opacity(0.9)),
-            )
-        })
+/// A display outline sized to `b` (the shared kit drawing).
+fn screen(b: Bounds, accent: Hsla) -> MiniScreen {
+    MiniScreen::new()
+        .size(size(px(b.w), px(b.h)))
+        .accent(accent)
+}
+
+/// Positions `child` at `b`'s origin inside the diagram box.
+fn place(b: Bounds, child: impl IntoElement) -> Div {
+    div().absolute().left(px(b.x)).top(px(b.y)).child(child)
+}
+
+fn region01(r: Region01) -> Region {
+    Region::new(r.x, r.y, r.w, r.h)
 }
