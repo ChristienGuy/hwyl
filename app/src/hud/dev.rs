@@ -152,7 +152,7 @@ mod snapshot {
     use gpui_kit::{App, AppContext as _, AsyncApp};
     use kit::{Mode, Theme};
 
-    use super::super::{Hud, show};
+    use super::super::{Hud, show_event};
     use super::{events, fake_displays};
 
     pub fn start(cx: &mut App) {
@@ -179,7 +179,7 @@ mod snapshot {
             let Some(event) = event else { continue };
             cx.update(|cx| {
                 Theme::new(mode).apply(cx);
-                show(event, cx);
+                show_event(event, cx);
             });
             cx.background_executor()
                 .timer(Duration::from_millis(400))

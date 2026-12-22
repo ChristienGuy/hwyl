@@ -58,16 +58,15 @@ pub fn show(event: HudEvent, cx: &mut App) {
     if !cx.try_global::<Config>().is_none_or(|c| c.hud_enabled) {
         return;
     }
-    log::debug!("hud: {:?} → {:?}", event.action, event.plan.region);
     // No window follows the system appearance while only the HUD is up, so
-    // re-sync the theme on every show (cheap: only swaps on a mode change).
-    let fresh = kit::Theme::for_appearance(cx.window_appearance());
-    if cx
-        .try_global::<kit::Theme>()
-        .is_none_or(|t| t.mode != fresh.mode)
-    {
-        cx.set_global(fresh);
-    }
+    // re-sync the theme on every show.
+    kit::theme::sync_system(cx);
+    show_event(event, cx);
+}
+
+/// [`show`] in whatever theme is current: `--hud-snapshot` forces each mode.
+fn show_event(event: HudEvent, cx: &mut App) {
+    log::debug!("hud: {:?} → {:?}", event.action, event.plan.region);
     let content = Content::from_event(&event);
     let display = event.plan.display.0;
     let hud = cx.default_global::<Hud>();

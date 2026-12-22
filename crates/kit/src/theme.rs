@@ -218,6 +218,19 @@ impl ActiveTheme for App {
     }
 }
 
+/// Matches the global theme to the app-wide system appearance, for surfaces
+/// with no window to [`follow_system`] (e.g. a HUD shown while nothing else
+/// is open). Only swaps on a mode change.
+pub fn sync_system(cx: &mut App) {
+    let fresh = Theme::for_appearance(cx.window_appearance());
+    if cx
+        .try_global::<Theme>()
+        .is_none_or(|t| t.mode != fresh.mode)
+    {
+        cx.set_global(fresh);
+    }
+}
+
 /// Applies `window`'s appearance now and on every system light/dark change.
 /// Keep the subscription alive for as long as the theme should follow.
 pub fn follow_system(window: &mut Window, cx: &mut App) -> Subscription {

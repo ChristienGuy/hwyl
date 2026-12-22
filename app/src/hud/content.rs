@@ -4,7 +4,7 @@
 //! box, top-left origin. Displays are drawn as their visible frames (the area
 //! windows can occupy), which is what [`geometry::Region::rect`] is relative to.
 
-use geometry::{Action, Display, Fraction, Rect, RegionKind, Side};
+use geometry::{Action, Display, Fraction, Rect, RegionKind, Side, display_row};
 
 use super::HudEvent;
 
@@ -111,7 +111,8 @@ impl Content {
                 let find = |id| event.displays.iter().find(|d| d.id == id);
                 let diagram = match (find(from), find(to)) {
                     (Some(f), Some(t)) => {
-                        let (from, to) = move_outlines(&f.visible_frame, &t.visible_frame);
+                        let (from, to) =
+                            move_outlines(&f.visible_frame, &t.visible_frame, rightward);
                         Diagram::Move {
                             from,
                             to,
@@ -145,18 +146,6 @@ fn snap_label(side: Side, fraction: Fraction) -> String {
     format!("{side} {fraction}")
 }
 
-/// Displays left→right, ordered as `geometry` orders them for display moves.
-fn display_row(displays: &[Display]) -> Vec<&Display> {
-    let mut row: Vec<&Display> = displays.iter().collect();
-    row.sort_by(|a, b| {
-        a.frame
-            .x
-            .total_cmp(&b.frame.x)
-            .then(a.frame.y.total_cmp(&b.frame.y))
-    });
-    row
-}
-
 /// The display's visible frame fitted into the diagram box, centred.
 /// Unknown display: 16:10.
 fn screen_outline(display: Option<&Display>) -> Bounds {
@@ -177,12 +166,11 @@ fn screen_outline(display: Option<&Display>) -> Bounds {
     }
 }
 
-/// Two displays side by side (left one first in the row), at one shared scale
-/// so relative sizes hold, keeping their real vertical offset, with a gap
-/// between them for the arrow. Returns `(from, to)`.
-fn move_outlines(from: &Rect, to: &Rect) -> (Bounds, Bounds) {
-    let from_is_left = (from.x, from.y) <= (to.x, to.y);
-    let (left, right) = if from_is_left { (from, to) } else { (to, from) };
+/// Two displays side by side (`from` on the left when `rightward`, matching
+/// the arrow), at one shared scale so relative sizes hold, keeping their real
+/// vertical offset, with a gap between them for the arrow. Returns `(from, to)`.
+fn move_outlines(from: &Rect, to: &Rect, rightward: bool) -> (Bounds, Bounds) {
+    let (left, right) = if rightward { (from, to) } else { (to, from) };
     let top = left.y.min(right.y);
     let bottom = left.bottom().max(right.bottom());
     let span_w = (left.w + right.w) as f32;
@@ -200,7 +188,7 @@ fn move_outlines(from: &Rect, to: &Rect) -> (Bounds, Bounds) {
     };
     let l = place(left, x0);
     let r = place(right, x0 + l.w + MOVE_GAP);
-    if from_is_left { (l, r) } else { (r, l) }
+    if rightward { (l, r) } else { (r, l) }
 }
 
 #[cfg(test)]
@@ -326,6 +314,27 @@ mod tests {
         };
         assert!(!rightward);
         assert!(to.x + to.w < from.x);
+    }
+
+    #[test]
+    fn stacked_move_layout_follows_the_arrow() {
+        // External above the laptop, left edges aligned, Dock on the
+        // external's left: row order (frame) and visible_frame.x disagree.
+        let external = Display {
+            id: DisplayId(1),
+            frame: Rect::new(0., -1080., 1920., 1080.),
+            visible_frame: Rect::new(70., -1055., 1850., 1055.),
+        };
+        let laptop = display(2, 0., 0., 1512., 982.);
+        let frame = Rect::new(300., -800., 600., 400.);
+        let displays = [external, laptop];
+        let p = plan(Action::NextDisplay, frame, &displays, None, 0.).unwrap();
+        let c = Content::from_event(&event(Action::NextDisplay, p, displays.to_vec()));
+        assert_eq!(c.label, "→ DISPLAY 2");
+        let Diagram::Move { from, to, .. } = c.diagram else {
+            panic!("{:?}", c.diagram)
+        };
+        assert!(to.x > from.x + from.w, "destination drawn right of source");
     }
 
     #[test]

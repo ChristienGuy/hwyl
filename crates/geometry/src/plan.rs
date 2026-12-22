@@ -243,9 +243,9 @@ pub fn reanchor(state: SnapState, target: Rect, actual: Rect) -> Rect {
     Rect::from_edges_rounded(x, y, x + actual.w, y + actual.h)
 }
 
-/// The display beside `from` in the left→right row (ordered by `frame.x`,
-/// then `frame.y`), or `None` past either end.
-fn neighbour<'a>(from: &Display, displays: &'a [Display], next: bool) -> Option<&'a Display> {
+/// Displays in the left→right row display moves walk: ordered by `frame.x`,
+/// then `frame.y`.
+pub fn display_row(displays: &[Display]) -> Vec<&Display> {
     let mut row: Vec<&Display> = displays.iter().collect();
     row.sort_by(|a, b| {
         a.frame
@@ -253,6 +253,12 @@ fn neighbour<'a>(from: &Display, displays: &'a [Display], next: bool) -> Option<
             .total_cmp(&b.frame.x)
             .then(a.frame.y.total_cmp(&b.frame.y))
     });
+    row
+}
+
+/// The display beside `from` in [`display_row`], or `None` past either end.
+fn neighbour<'a>(from: &Display, displays: &'a [Display], next: bool) -> Option<&'a Display> {
+    let row = display_row(displays);
     let i = row.iter().position(|d| d.id == from.id)?;
     let j = if next {
         i.checked_add(1)?
