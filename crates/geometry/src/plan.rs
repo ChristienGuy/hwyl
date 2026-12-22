@@ -175,7 +175,9 @@ pub fn plan(
             SnapState::Snapped { side, fraction }
         }
         Action::Maximise => SnapState::Maximised,
-        _ => return None,
+        Action::Centre => SnapState::Centred,
+        Action::Restore => return restore(current?, displays),
+        Action::PrevDisplay | Action::NextDisplay => return None,
     };
 
     let target_frame = layout(state, window_frame, &display.visible_frame, gap);
@@ -184,19 +186,28 @@ pub fn plan(
         display: display.id,
         region: Region {
             rect: target_frame.normalised_in(&display.visible_frame),
-            kind: region_kind(state),
+            kind: match state {
+                SnapState::Snapped { side, fraction } => RegionKind::Snapped { side, fraction },
+                SnapState::Maximised => RegionKind::Maximised,
+                SnapState::Centred | SnapState::Free => RegionKind::Centred,
+            },
         },
         next_last: Some(LastSnap { frame: target_frame, restore_frame, state }),
     })
 }
 
-fn region_kind(state: SnapState) -> RegionKind {
-    match state {
-        SnapState::Snapped { side, fraction } => RegionKind::Snapped { side, fraction },
-        SnapState::Maximised => RegionKind::Maximised,
-        SnapState::Centred => RegionKind::Centred,
-        SnapState::Free => RegionKind::Restored,
-    }
+fn restore(last: &LastSnap, displays: &[Display]) -> Option<Plan> {
+    let target_frame = last.restore_frame;
+    let display = display_for(target_frame, displays)?;
+    Some(Plan {
+        target_frame,
+        display: display.id,
+        region: Region {
+            rect: target_frame.normalised_in(&display.visible_frame),
+            kind: RegionKind::Restored,
+        },
+        next_last: None,
+    })
 }
 
 /// The frame for `state` within visible frame `v`. `window` supplies the size
@@ -217,6 +228,12 @@ fn layout(state: SnapState, window: Rect, v: &Rect, gap: f64) -> Rect {
             Rect::from_edges_rounded(left, top, right, bottom)
         }
         SnapState::Maximised => Rect::from_edges_rounded(v.x + gap, top, v.right() - gap, bottom),
-        SnapState::Centred | SnapState::Free => window,
+        SnapState::Centred => {
+            let w = window.w.min(v.w - 2.0 * gap);
+            let h = window.h.min(v.h - 2.0 * gap);
+            let (cx, cy) = v.centre();
+            Rect::from_edges_rounded(cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
+        }
+        SnapState::Free => window,
     }
 }
