@@ -1,18 +1,19 @@
 //! Wires platform's Hyper tap into the app (HELM-6).
 //!
-//! `main` should: handle `--restore-caps` via [`restore_caps_and_exit`] before
-//! anything else, then call [`start`] with a callback that forwards chords to
-//! the action loop (send on a channel; it runs on the tap thread).
-
-// Not wired into `main` yet (HELM-4 owns the app bootstrap).
-#![allow(dead_code)]
+//! `main` handles `--restore-caps` via [`restore_caps_and_exit`] before
+//! anything else, then calls [`init`] with a callback that forwards chords to
+//! the action loop (it runs on the tap thread).
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
+use gpui_kit::{App, Global};
 use platform::hidutil;
 use platform::hyper::{HyperKey, HyperTap};
 use platform::permissions;
+
+use crate::state::AppState;
 
 /// CLI flag that undoes the Caps Lock remap left behind by a `kill -9`.
 pub const RESTORE_CAPS_FLAG: &str = "--restore-caps";
@@ -48,22 +49,86 @@ impl fmt::Display for StartError {
 
 impl std::error::Error for StartError {}
 
-/// Check permissions (prompting the first time), remap Caps Lock, start the tap.
-pub fn start(on_chord: impl Fn(HyperKey) + Send + Sync + 'static) -> Result<Hyper, StartError> {
-    let mut hyper = Hyper::new(on_chord);
-    hyper.resume()?;
-    Ok(hyper)
+/// Live Hyper tap; `None` if permissions are missing (settings window will surface it, HELM-10).
+struct HyperGlobal(Option<Hyper>);
+impl Global for HyperGlobal {}
+
+/// Start the Hyper tap and keep it in step with Pause, permission grants and quit.
+pub fn init(cx: &mut App, on_chord: impl Fn(HyperKey) + Send + Sync + 'static) {
+    let mut tap = Hyper::new(on_chord);
+    if let Err(err) = tap.resume() {
+        log::warn!("hyper not started: {err}");
+    }
+    cx.set_global(HyperGlobal(Some(tap)));
+    // GPUI never drops globals on quit, so `Drop for Hyper` won't run: give
+    // Caps Lock back explicitly (menu Quit, ⌘Q, logout, `osascript ... quit`).
+    cx.on_app_quit(|cx| {
+        if let Some(tap) = cx.global_mut::<HyperGlobal>().0.as_mut() {
+            tap.pause();
+        }
+        async {}
+    })
+    .detach();
+    // Start as soon as permissions are granted in System Settings, without a relaunch.
+    cx.spawn(async move |cx| {
+        let mut last_err = None;
+        loop {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let started = cx.update(|cx| {
+                if cx.global::<AppState>().paused {
+                    return false;
+                }
+                let Some(tap) = cx.global_mut::<HyperGlobal>().0.as_mut() else {
+                    return true; // --no-hyper: nothing to start
+                };
+                if !tap.is_paused() || !permissions_ready() {
+                    return false;
+                }
+                match tap.resume() {
+                    Ok(()) => {
+                        log::info!("permissions granted: hyper started");
+                        true
+                    }
+                    // Keep polling: TapCreate can fail until the grant propagates.
+                    Err(err) => {
+                        let msg = err.to_string();
+                        if last_err.as_ref() != Some(&msg) {
+                            log::warn!("hyper start after grant failed: {msg}");
+                            last_err = Some(msg);
+                        }
+                        false
+                    }
+                }
+            });
+            if started {
+                break;
+            }
+        }
+    })
+    .detach();
+    cx.observe_global::<AppState>(|cx| {
+        let paused = cx.global::<AppState>().paused;
+        let Some(tap) = cx.global_mut::<HyperGlobal>().0.as_mut() else {
+            return;
+        };
+        if paused {
+            tap.pause();
+        } else if let Err(err) = tap.resume() {
+            log::warn!("hyper resume failed: {err}");
+        }
+    })
+    .detach();
 }
 
 /// Both permissions granted, checked without prompting (safe to poll).
-pub fn permissions_ready() -> bool {
+fn permissions_ready() -> bool {
     permissions::accessibility_trusted(false) && permissions::input_monitoring_granted()
 }
 
 impl Hyper {
     /// Not yet running; call `resume` to request permissions and start the tap.
     pub fn new(on_chord: impl Fn(HyperKey) + Send + Sync + 'static) -> Self {
-        install_signal_handlers();
+        install_restore_hooks();
         Hyper {
             tap: None,
             on_chord: Arc::new(on_chord),
@@ -136,14 +201,22 @@ pub fn restore_caps_and_exit() -> ! {
     }
 }
 
-/// On SIGINT/SIGTERM (and SIGHUP), restore Caps Lock before exiting.
+/// On SIGINT/SIGTERM (and SIGHUP) or a panic, restore Caps Lock before exiting.
 /// SIGKILL can't be caught: that's what `--restore-caps` is for.
-fn install_signal_handlers() {
+fn install_restore_hooks() {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use std::sync::Once;
 
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
+        // A panic through AppKit frames aborts or exits without dropping GPUI
+        // globals. Also fires for an `on_chord` panic the tap thread catches:
+        // Caps then stops being Hyper until Pause/Resume, which beats a dead key.
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let _ = hidutil::reset();
+            prev(info);
+        }));
         let mut signals = match signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP]) {
             Ok(s) => s,
             Err(e) => {

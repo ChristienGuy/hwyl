@@ -167,9 +167,11 @@ pub struct State {
 }
 
 impl State {
-    /// Forget a possibly missed F18 keyUp (e.g. after the tap was disabled).
-    pub fn release_hyper(&mut self) {
-        self.held = false;
+    /// Forget everything after the tap was disabled: any keyUp (F18's or a
+    /// chord/modified key's) may have been missed. A later unmatched keyUp
+    /// just passes through plain.
+    pub fn reset(&mut self) {
+        *self = State::default();
     }
 }
 
@@ -388,8 +390,8 @@ unsafe extern "C-unwind" fn tap_callback(
         if let Some(port) = ctx.port.get() {
             CGEvent::tap_enable(port, true);
         }
-        // The F18 keyUp may have been missed while disabled.
-        ctx.state.borrow_mut().release_hyper();
+        // KeyUps (F18's included) may have been missed while disabled.
+        ctx.state.borrow_mut().reset();
         return pass;
     }
     let kind = match ty {
@@ -711,15 +713,16 @@ mod tests {
     }
 
     #[test]
-    fn release_hyper_clears_held_only() {
-        let (mut s, _) = decide(held(), down(HyperKey::Up.keycode()), ALL);
-        s.release_hyper();
-        assert!(!s.held);
-        // The chord key's keyUp is still swallowed.
-        assert_eq!(
-            decide(s, up(HyperKey::Up.keycode()), ALL).1,
-            Verdict::Swallow
-        );
+    fn reset_forgets_held_consumed_and_modified() {
+        let chord = HyperKey::Up.keycode();
+        let (s, _) = decide(held(), down(chord), ALL);
+        let (mut s, _) = decide(s, down(KVK_A), ALL);
+        s.reset();
+        assert_eq!(s, State::default());
+        // Next plain presses of both keys pass untouched.
+        assert_eq!(decide(s, down(chord), ALL).1, Verdict::Pass);
+        assert_eq!(decide(s, down(KVK_A), ALL).1, Verdict::Pass);
+        assert_eq!(decide(s, up(KVK_A), ALL).1, Verdict::Pass);
     }
 
     #[test]
