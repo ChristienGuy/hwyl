@@ -125,12 +125,20 @@ fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
         return Ok(Outcome::NoOp { frame: before });
     };
     window.set_frame(plan.target_frame)?;
+    // Remember what the app actually accepted (it may clamp), so the next
+    // press still recognises the window as Helm-placed.
+    let mut after = window.frame().unwrap_or(plan.target_frame);
+    // A clamped size (e.g. a minimum width) left at the planned origin would
+    // spill a right snap past the display edge or put Centre off-centre.
+    if let Some(next) = plan.next_last {
+        let anchored = geometry::reanchor(next.state, plan.target_frame, after);
+        if anchored != after && window.set_frame(anchored).is_ok() {
+            after = window.frame().unwrap_or(anchored);
+        }
+    }
     if window.pid() == std::process::id() as i32 {
         sync_own_windows(cx);
     }
-    // Remember what the app actually accepted (it may clamp), so the next
-    // press still recognises the window as Helm-placed.
-    let after = window.frame().unwrap_or(plan.target_frame);
     let snaps = &mut cx.global_mut::<Snaps>().0;
     match plan.next_last {
         Some(next) => {

@@ -129,6 +129,10 @@ struct HudFile {
     enabled: Option<bool>,
 }
 
+/// Largest accepted `gap`. Beyond this, ⅓ snaps and Centre on small displays
+/// would get zero or negative sizes.
+pub const MAX_GAP: f64 = 100.0;
+
 /// Parses a config file's contents; omitted fields take their defaults.
 pub fn parse(text: &str) -> anyhow::Result<Config> {
     let file: File = toml::from_str(text)?;
@@ -136,8 +140,8 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
 
     if let Some(gap) = file.gap {
         anyhow::ensure!(
-            gap.is_finite() && gap >= 0.0,
-            "gap must be a number ≥ 0, got {gap}"
+            gap.is_finite() && (0.0..=MAX_GAP).contains(&gap),
+            "gap must be a number from 0 to {MAX_GAP}, got {gap}"
         );
         config.gap = gap;
     }
@@ -293,6 +297,7 @@ mod tests {
 
     #[test]
     fn partial_file_keeps_other_defaults() {
+        assert_eq!(parse("gap = 100").unwrap().gap, MAX_GAP);
         let config = parse("gap = 4.5\n[bindings]\nmaximise = \"none\"\n").unwrap();
         assert_eq!(config.gap, 4.5);
         assert!(config.hud_enabled);
@@ -314,6 +319,7 @@ mod tests {
             "gap = ",                          // TOML syntax
             "gap = \"wide\"",                  // wrong type
             "gap = -1",                        // negative
+            "gap = 101",                       // too large
             "colour = \"red\"",                // unknown field
             "[hud]\nopacity = 1",              // unknown hud field
             "[bindings]\nfly = \"left\"",      // unknown action
