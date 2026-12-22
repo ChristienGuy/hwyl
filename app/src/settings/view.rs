@@ -11,8 +11,8 @@ use gpui_kit::{
     point, px,
 };
 use kit::{
-    ActiveTheme, Button, ButtonSize, Direction, DisplayMove, Keycap, MiniScreen, Region, Status,
-    StatusDot, Theme, Toggle,
+    ActiveTheme, Button, ButtonSize, Direction, DisplayMove, Key, Keycap, MiniScreen, Region,
+    Status, StatusDot, Theme, Toggle,
 };
 use platform::hyper::HyperKey;
 use platform::{login_item, permissions};
@@ -177,15 +177,15 @@ fn note(action: Action) -> Option<&'static str> {
     }
 }
 
-fn key_label(key: HyperKey) -> &'static str {
+fn key(key: HyperKey) -> Key {
     match key {
-        HyperKey::Left => "←",
-        HyperKey::Right => "→",
-        HyperKey::Down => "↓",
-        HyperKey::Up => "↑",
-        HyperKey::Space => "Space",
-        HyperKey::LeftBracket => "[",
-        HyperKey::RightBracket => "]",
+        HyperKey::Left => Key::LEFT,
+        HyperKey::Right => Key::RIGHT,
+        HyperKey::Down => Key::DOWN,
+        HyperKey::Up => Key::UP,
+        HyperKey::Space => Key::SPACE,
+        HyperKey::LeftBracket => Key::char('['),
+        HyperKey::RightBracket => Key::char(']'),
     }
 }
 
@@ -350,8 +350,8 @@ impl Settings {
                 div()
                     .flex()
                     .gap(px(4.))
-                    .child(Keycap::hyper())
-                    .child(Keycap::new(key_label(key))),
+                    .child(Keycap::hyper(("hyper-keycap", key as usize)))
+                    .child(Keycap::new(("keycap", key as usize), self::key(key))),
             )
     }
 

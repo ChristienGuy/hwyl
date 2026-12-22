@@ -13,13 +13,13 @@ use gpui::{
     Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use kit::{
-    ActiveTheme, Button, ButtonSize, Direction, DisplayMove, Keycap, Marker, MiniScreen, Mode,
-    Region, Row, SectionLabel, Segmented, Status, StatusDot, Theme, Toggle,
+    ActiveTheme, Button, ButtonSize, Direction, DisplayMove, Key, Keycap, Marker, MiniScreen, Mode,
+    Region, Row, SectionLabel, Segmented, Status, StatusDot, Theme, Toggle, Tooltip,
 };
 
 struct Shortcut {
     name: &'static str,
-    key: &'static str,
+    key: Key,
     kind: Kind,
 }
 
@@ -30,28 +30,30 @@ enum Kind {
     Display,
 }
 
-const SHORTCUTS: &[Shortcut] = &[
-    Shortcut {
-        name: "Left half / thirds",
-        key: "←",
-        kind: Kind::Halves,
-    },
-    Shortcut {
-        name: "Right half / thirds",
-        key: "→",
-        kind: Kind::Halves,
-    },
-    Shortcut {
-        name: "Maximise",
-        key: "Space",
-        kind: Kind::Whole,
-    },
-    Shortcut {
-        name: "Next display",
-        key: "]",
-        kind: Kind::Display,
-    },
-];
+fn shortcuts() -> [Shortcut; 4] {
+    [
+        Shortcut {
+            name: "Left half / thirds",
+            key: Key::LEFT,
+            kind: Kind::Halves,
+        },
+        Shortcut {
+            name: "Right half / thirds",
+            key: Key::RIGHT,
+            kind: Kind::Halves,
+        },
+        Shortcut {
+            name: "Maximise",
+            key: Key::SPACE,
+            kind: Kind::Whole,
+        },
+        Shortcut {
+            name: "Next display",
+            key: Key::char(']'),
+            kind: Kind::Display,
+        },
+    ]
+}
 
 struct Gallery {
     selected: usize,
@@ -94,12 +96,12 @@ impl Gallery {
     }
 }
 
-fn keys(key: &'static str) -> impl IntoElement {
+fn keys(id: &'static str, ix: usize, key: Key) -> impl IntoElement {
     div()
         .flex()
         .gap(px(4.))
-        .child(Keycap::hyper())
-        .child(Keycap::new(key))
+        .child(Keycap::hyper((id, ix * 2)))
+        .child(Keycap::new((id, ix * 2 + 1), key))
 }
 
 fn mono(text: impl Into<gpui::SharedString>, cx: &App) -> impl IntoElement {
@@ -158,7 +160,9 @@ impl Render for Gallery {
                     }),
             );
 
-        let rows = SHORTCUTS.iter().enumerate().map(|(i, s)| {
+        let shortcuts = shortcuts();
+        let count = shortcuts.len();
+        let rows = shortcuts.into_iter().enumerate().map(|(i, s)| {
             let accent = match s.kind {
                 Kind::Halves => c.teal,
                 Kind::Whole => c.violet,
@@ -172,7 +176,7 @@ impl Render for Gallery {
                 }))
                 .leading(Marker::new(accent))
                 .child(s.name)
-                .trailing(keys(s.key))
+                .trailing(keys("row-key", i, s.key))
         });
 
         let status = column()
@@ -284,9 +288,46 @@ impl Render for Gallery {
                         .child("Disabled"),
                 )
                 .child(div().flex_1())
-                .child(keys("["))
-                .child(keys("]")),
+                .child(keys("btn-key", 0, Key::char('[')))
+                .child(keys("btn-key", 1, Key::char(']'))),
         );
+
+        // Every legend, to check glyph coverage and optical centring; the last
+        // keycap carries a forced-open tooltip for review.
+        let all_keys: Vec<Key> = Key::NAMED
+            .iter()
+            .cloned()
+            .chain([
+                Key::function(1),
+                Key::function(12),
+                Key::char('t'),
+                Key::char('7'),
+            ])
+            .collect();
+        let keycaps = column()
+            .child(SectionLabel::new("Keycaps").count(all_keys.len()))
+            .child(
+                div()
+                    .pt(t.space.md)
+                    .flex()
+                    .items_start()
+                    .gap(px(6.))
+                    .children(
+                        all_keys
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, k)| Keycap::new(("keycap", i), k)),
+                    )
+                    .child(
+                        div()
+                            .ml(t.space.md)
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(Keycap::new("keycap-tip", Key::FORWARD_DELETE))
+                            .child(Tooltip::new(Key::FORWARD_DELETE.name().clone())),
+                    ),
+            );
 
         let half = Region::new(0., 0., 0.5, 1.);
         let screens = column().child(SectionLabel::new("Mini screens")).child(
@@ -331,11 +372,12 @@ impl Render for Gallery {
             .child(header)
             .child(
                 column()
-                    .child(SectionLabel::new("Shortcuts").count(SHORTCUTS.len()))
+                    .child(SectionLabel::new("Shortcuts").count(count))
                     .children(rows),
             )
             .child(div().flex().gap(t.space.xxl).child(status).child(toggles))
             .child(buttons)
+            .child(keycaps)
             .child(screens)
     }
 }
@@ -370,7 +412,7 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(860.), px(680.)),
+                size(px(860.), px(760.)),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
