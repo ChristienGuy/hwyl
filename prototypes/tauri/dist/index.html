@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Helm</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <header>
+      <h1><span class="mark">✦</span>Helm</h1>
+      <div class="seg" id="theme" aria-label="Appearance">
+        <button data-mode="system" aria-pressed="true">auto</button>
+        <button data-mode="light">light</button>
+        <button data-mode="dark">dark</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section>
+        <div class="section-head">
+          <span class="label">Shortcuts</span>
+          <span class="count" id="count"></span>
+        </div>
+        <ul class="rows" id="rows"></ul>
+      </section>
+
+      <aside class="side">
+        <section>
+          <div class="section-head"><span class="label">Permissions</span></div>
+          <div class="perm">
+            <span class="who"><span class="status-dot ok"></span>Accessibility</span>
+            <span class="state">granted</span>
+          </div>
+          <div class="perm">
+            <span class="who"><span class="status-dot bad"></span>Input Monitoring</span>
+            <button class="primary" id="open-settings">Open Settings</button>
+          </div>
+        </section>
+
+        <section>
+          <div class="section-head"><span class="label">General</span></div>
+          <div class="toggle-row">
+            <span>Launch at login</span>
+            <div class="switch" role="switch" id="login" aria-checked="true" tabindex="0"></div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <footer>
+      <span class="label">Preview HUD</span>
+      <div class="previews">
+        <button data-hud="left-half">Left ½</button>
+        <button data-hud="left-third">Left ⅓</button>
+        <button data-hud="left-two-thirds">Left ⅔</button>
+        <button data-hud="right-half">Right ½</button>
+        <button data-hud="maximise">Maximise</button>
+        <button data-hud="next-display">Next display</button>
+        <button id="delayed">Preview in 3s</button>
+      </div>
+    </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

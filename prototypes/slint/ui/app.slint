@@ -1,0 +1,288 @@
+import { Theme } from "theme.slint";
+import { Keycap, SectionLabel, StatusDot, Toggle, GhostButton, Segmented } from "kit.slint";
+
+export { Theme }
+
+export struct Shortcut {
+    name: string,
+    key: string,
+    group: int, // 0 halves/thirds (teal), 1 whole-window (violet), 2 display (amber)
+}
+
+component ShortcutRow inherits Rectangle {
+    in property <Shortcut> item;
+    in property <bool> selected;
+    callback select;
+    height: 38px;
+    background: selected ? Theme.violet-soft : ta.has-hover ? Theme.hover : transparent;
+    border-radius: 4px;
+    property <color> group-color: item.group == 0 ? Theme.teal : item.group == 2 ? Theme.amber : Theme.violet;
+
+    // 2pt accent bar on the left edge of the selected row
+    Rectangle {
+        x: 0;
+        width: 2px;
+        height: parent.height;
+        background: selected ? Theme.violet : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+        alignment: stretch;
+        Rectangle {
+            width: 6px;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: group-color;
+            }
+        }
+        Text {
+            text: item.name;
+            color: Theme.text;
+            font-family: Theme.sans;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            Keycap { label: "✦"; tint: Theme.violet; }
+            Keycap { label: item.key; tint: Theme.text; }
+        }
+    }
+    ta := TouchArea { clicked => { root.select(); } }
+}
+
+component PermissionRow inherits HorizontalLayout {
+    in property <string> name;
+    in property <bool> granted;
+    callback open-settings;
+    height: 36px;
+    spacing: 10px;
+    alignment: stretch;
+    Rectangle {
+        width: 8px;
+        StatusDot { ok: granted; }
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text { text: name; color: Theme.text; font-family: Theme.sans; font-size: 13px; }
+        Text {
+            text: granted ? "granted" : "not granted";
+            color: granted ? Theme.muted : Theme.red;
+            font-family: Theme.mono;
+            font-size: 10px;
+        }
+    }
+    if !granted: VerticalLayout {
+        alignment: center;
+        GhostButton { text: "Open Settings"; tint: Theme.violet; height: 24px; clicked => { root.open-settings(); } }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Helm";
+    width: 720px;
+    height: 520px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+
+    in property <[Shortcut]> shortcuts;
+    in-out property <int> selected-row: 0;
+    in-out property <bool> launch-at-login: true;
+    callback preview(string);
+    callback preview-delayed();
+    callback open-settings();
+
+    VerticalLayout {
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-top: 28px;
+        padding-bottom: 28px;
+        spacing: 20px;
+
+        // header
+        HorizontalLayout {
+            height: 28px;
+            spacing: 10px;
+            Text {
+                text: "helm";
+                color: Theme.text;
+                font-family: Theme.mono;
+                font-size: 18px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "v0.1 · caps lock → ✦ hyper";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            Segmented {
+                width: 150px;
+                options: ["system", "light", "dark"];
+                selected <=> Theme.mode;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 36px;
+            // left: shortcuts
+            VerticalLayout {
+                horizontal-stretch: 3;
+                spacing: 2px;
+                alignment: start;
+                SectionLabel { text: "SHORTCUTS"; meta: shortcuts.length + " shortcuts"; }
+                for s[i] in shortcuts: ShortcutRow {
+                    item: s;
+                    selected: i == root.selected-row;
+                    select => { root.selected-row = i; }
+                }
+            }
+
+            // right: permissions, login, preview
+            VerticalLayout {
+                horizontal-stretch: 2;
+                spacing: 4px;
+                alignment: start;
+                SectionLabel { text: "PERMISSIONS"; meta: "1/2"; }
+                PermissionRow { name: "Accessibility"; granted: true; }
+                PermissionRow { name: "Input Monitoring"; granted: false; open-settings => { root.open-settings(); } }
+                Rectangle { height: 12px; }
+                SectionLabel { text: "GENERAL"; }
+                HorizontalLayout {
+                    height: 36px;
+                    Text { text: "Launch at login"; color: Theme.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Toggle { checked <=> root.launch-at-login; } }
+                }
+                Rectangle { height: 12px; }
+                SectionLabel { text: "PREVIEW HUD"; }
+                GridLayout {
+                    spacing: 6px;
+                    Row {
+                        GhostButton { text: "Left ½"; mono: true; tint: Theme.teal; clicked => { root.preview("left-half"); } }
+                        GhostButton { text: "Left ⅓"; mono: true; tint: Theme.teal; clicked => { root.preview("left-third"); } }
+                        GhostButton { text: "Left ⅔"; mono: true; tint: Theme.teal; clicked => { root.preview("left-two-thirds"); } }
+                    }
+                    Row {
+                        GhostButton { text: "Right ½"; mono: true; tint: Theme.teal; clicked => { root.preview("right-half"); } }
+                        GhostButton { text: "Max"; mono: true; tint: Theme.violet; clicked => { root.preview("maximise"); } }
+                        GhostButton { text: "Next ▸"; mono: true; tint: Theme.amber; clicked => { root.preview("next-display"); } }
+                    }
+                    Row {
+                        GhostButton { colspan: 3; text: "Preview in 3s"; mono: true; clicked => { root.preview-delayed(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Hud inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 220px;
+    height: 150px;
+
+    in property <bool> dark;
+    in property <bool> shown;
+    in property <string> label;
+    in property <float> region-x;  // 0..1
+    in property <float> region-w;  // 0..1
+    in property <bool> display-move;
+
+    property <color> violet: dark ? #a78bfa : #7c3aed;
+    property <color> amber: dark ? #fbbf24 : #d97706;
+    property <color> fg: dark ? #ecebf0 : #1d1c21;
+    property <color> outline: dark ? #5c5a66 : #bdb8b0;
+
+    card := Rectangle {
+        opacity: shown ? 1 : 0;
+        animate opacity { duration: shown ? 120ms : 200ms; easing: ease-out; }
+        border-radius: 16px;
+        background: dark ? #1f1e24ee : #ffffffee;
+        border-width: 1px;
+        border-color: dark ? #ffffff1a : #0000001a;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            Rectangle {
+                // mini screen(s)
+                if !display-move: Rectangle {
+                    width: 120px;
+                    height: 76px;
+                    border-radius: 6px;
+                    border-width: 1.5px;
+                    border-color: outline;
+                    Rectangle {
+                        x: 4px + region-x * (parent.width - 8px);
+                        y: 4px;
+                        width: region-w * (parent.width - 8px);
+                        height: parent.height - 8px;
+                        border-radius: 3px;
+                        background: violet;
+                    }
+                }
+                if display-move: HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Rectangle {
+                        y: (parent.height - 54px) / 2;
+                        width: 80px;
+                        height: 54px;
+                        border-radius: 5px;
+                        border-width: 1.5px;
+                        border-color: outline;
+                    }
+                    Text { text: "→"; color: amber; font-size: 16px; vertical-alignment: center; }
+                    Rectangle {
+                        y: (parent.height - 54px) / 2;
+                        width: 80px;
+                        height: 54px;
+                        border-radius: 5px;
+                        border-width: 1.5px;
+                        border-color: amber;
+                        Rectangle {
+                            x: 4px; y: 4px;
+                            width: parent.width - 8px;
+                            height: parent.height - 8px;
+                            border-radius: 3px;
+                            background: amber;
+                        }
+                    }
+                }
+            }
+            Text {
+                text: label;
+                color: fg;
+                font-family: "Menlo";
+                font-size: 12px;
+                letter-spacing: 1.2px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("tray.svg");
+    tooltip: "Helm";
+    callback open-settings();
+    callback quit();
+    Menu {
+        MenuItem { title: "Settings…"; activated => { root.open-settings(); } }
+        MenuItem { title: "Quit Helm"; activated => { root.quit(); } }
+    }
+}

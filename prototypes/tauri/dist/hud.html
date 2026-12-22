@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    :root {
+      --mono: ui-monospace, "SF Mono", Menlo, monospace;
+      --violet: #9b82ff;
+      --amber: #e8a640;
+    }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    .hud {
+      position: absolute; inset: 0;
+      border-radius: 18px;
+      background: rgb(24 23 29 / 0.86);
+      border: 1px solid rgb(255 255 255 / 0.08);
+      -webkit-backdrop-filter: blur(20px);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      opacity: 0;
+    }
+    .hud.run { animation: hud 1020ms linear forwards; }
+    /* 120ms in, 700 hold, 200 out => 1020ms */
+    @keyframes hud {
+      0%      { opacity: 0; transform: scale(0.96); animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+      11.76%  { opacity: 1; transform: scale(1); }
+      80.39%  { opacity: 1; transform: scale(1); animation-timing-function: ease-in; }
+      100%    { opacity: 0; transform: scale(0.98); }
+    }
+    .screen {
+      position: relative; width: 120px; height: 74px;
+      border: 1.5px solid rgb(255 255 255 / 0.55); border-radius: 7px;
+    }
+    .region {
+      position: absolute; top: 4px; bottom: 4px; border-radius: 3px;
+      background: var(--violet);
+      transition: none;
+    }
+    .display .region { background: var(--amber); }
+    .label { font: 12px var(--mono); letter-spacing: 0.12em; color: rgb(255 255 255 / 0.9); }
+  </style>
+</head>
+<body>
+  <div class="hud" id="hud">
+    <div class="screen"><div class="region" id="region"></div></div>
+    <div class="label" id="label"></div>
+  </div>
+  <script>
+    const regions = {
+      "left-half":        { l: 0,     w: 1 / 2, label: "LEFT ½" },
+      "left-third":       { l: 0,     w: 1 / 3, label: "LEFT ⅓" },
+      "left-two-thirds":  { l: 0,     w: 2 / 3, label: "LEFT ⅔" },
+      "right-half":       { l: 1 / 2, w: 1 / 2, label: "RIGHT ½" },
+      "maximise":         { l: 0,     w: 1,     label: "MAXIMISE" },
+      "next-display":     { l: 0,     w: 1,     label: "NEXT DISPLAY →", display: true },
+    };
+    const hud = document.getElementById("hud");
+    const region = document.getElementById("region");
+    window.__TAURI__.event.listen("hud", ({ payload }) => {
+      const r = regions[payload] ?? regions["left-half"];
+      const inner = 120 - 8 - 3; // inset 4px each side + border
+      region.style.left = 4 + r.l * inner + "px";
+      region.style.width = r.w * inner - (r.w < 1 ? 2 : 0) + "px";
+      document.getElementById("label").textContent = r.label;
+      hud.classList.toggle("display", !!r.display);
+      hud.classList.remove("run");
+      void hud.offsetWidth; // restart animation
+      hud.classList.add("run");
+    });
+  </script>
+</body>
+</html>

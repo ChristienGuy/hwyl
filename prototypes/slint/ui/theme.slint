@@ -1,0 +1,27 @@
+import { Palette } from "std-widgets.slint";
+
+// mode: 0 = follow system, 1 = force light, 2 = force dark
+export global Theme {
+    in-out property <int> mode: 0;
+    out property <bool> dark: mode == 0 ? Palette.color-scheme == ColorScheme.dark : mode == 2;
+
+    // surfaces + text
+    out property <color> bg: dark ? #17161b : #fbfaf8;
+    out property <color> surface: dark ? #1f1e24 : #ffffff;
+    out property <color> hover: dark ? #26252c : #f3f1ee;
+    out property <color> line: dark ? #2e2d35 : #e7e4df;
+    out property <color> text: dark ? #ecebf0 : #1d1c21;
+    out property <color> muted: dark ? #8d8a97 : #7b7783;
+    out property <color> keycap-line: dark ? #4a4854 : #cfcbc4;
+
+    // accents
+    out property <color> violet: dark ? #a78bfa : #7c3aed;
+    out property <color> violet-soft: dark ? #a78bfa33 : #7c3aed1a;
+    out property <color> teal: dark ? #2dd4bf : #0d9488;
+    out property <color> amber: dark ? #fbbf24 : #d97706;
+    out property <color> green: dark ? #4ade80 : #16a34a;
+    out property <color> red: dark ? #f87171 : #dc2626;
+
+    in-out property <string> mono: "Menlo"; // "SF Mono"/"SF NS Mono" not resolvable by family name
+    in-out property <string> sans: "";
+}

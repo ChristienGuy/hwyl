@@ -1,0 +1,132 @@
+// Tiny copy-in component kit: each component is plain .slint, themed via Theme.
+import { Theme } from "theme.slint";
+
+export component Keycap inherits Rectangle {
+    in property <string> label;
+    in property <color> tint: Theme.muted;
+    height: 22px;
+    min-width: 24px;
+    border-width: 1px;
+    border-radius: 5px;
+    border-color: Theme.keycap-line;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: label;
+            color: tint;
+            font-family: Theme.mono;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component SectionLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> meta;
+    height: 28px;
+    Text {
+        text: root.text;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 11px;
+        letter-spacing: 0.3px;
+        vertical-alignment: center;
+    }
+    Rectangle { }
+    Text {
+        text: root.meta;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+}
+
+export component StatusDot inherits Rectangle {
+    in property <bool> ok;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: ok ? Theme.green : Theme.red;
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: checked ? Theme.violet : Theme.line;
+    animate background { duration: 120ms; }
+    knob := Rectangle {
+        y: 2px;
+        x: checked ? parent.width - self.width - 2px : 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #ffffff;
+        drop-shadow-blur: 2px;
+        drop-shadow-color: #00000040;
+        animate x { duration: 140ms; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+export component GhostButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.text;
+    in property <bool> mono: false;
+    callback clicked;
+    height: 28px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: ta.has-hover ? tint : Theme.line;
+    background: ta.pressed ? Theme.hover : transparent;
+    animate border-color { duration: 100ms; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: root.tint;
+            font-family: root.mono ? Theme.mono : Theme.sans;
+            font-size: root.mono ? 11px : 12px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Segmented control: system / light / dark
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> selected;
+    height: 24px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for opt[i] in options: Rectangle {
+            border-radius: 4px;
+            background: i == root.selected ? Theme.violet-soft : transparent;
+            Text {
+                text: opt;
+                color: i == root.selected ? Theme.violet : Theme.muted;
+                font-family: Theme.mono;
+                font-size: 11px;
+            }
+            TouchArea { clicked => { root.selected = i; } }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "helm-gpui-proto"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui-kit = "1.1.0"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSRunningApplication", "NSView", "NSWindow", "NSResponder"] }
+objc2-foundation = "0.3"
+raw-window-handle = "0.6"
+
+[profile.release]
+strip = true
+
+[features]
+# Screen Recording permission is unavailable to the agent, so screenshots are
+# taken in-process with GPUI's offscreen `Window::render_to_image` (test-support only).
+snapshot = ["gpui-kit/test-support"]
