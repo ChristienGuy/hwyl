@@ -1,0 +1,228 @@
+//! Design tokens for the "Quiet Tool" look, held as a GPUI global.
+//!
+//! ```ignore
+//! kit::init(cx);                                    // light/dark from the system
+//! let _sub = kit::theme::follow_system(window, cx); // keep following it
+//! let t = cx.theme();                               // read tokens in render
+//! ```
+
+use gpui::{
+    App, Global, Hsla, Pixels, SharedString, Subscription, Window, WindowAppearance, px, rgb, rgba,
+};
+
+/// Which palette a [`Theme`] carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Light,
+    Dark,
+}
+
+impl Mode {
+    pub fn is_dark(self) -> bool {
+        self == Mode::Dark
+    }
+}
+
+impl From<WindowAppearance> for Mode {
+    fn from(appearance: WindowAppearance) -> Self {
+        match appearance {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Mode::Dark,
+            _ => Mode::Light,
+        }
+    }
+}
+
+/// Colour tokens. Accents carry meaning: violet = Hyper/primary/selection,
+/// teal = halves & thirds, amber = display moves, green/red = status.
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    pub background: Hsla,
+    pub surface: Hsla,
+    pub surface_raised: Hsla,
+    pub border: Hsla,
+    /// Borders that must read as a control edge (toggle track, outline button).
+    pub border_strong: Hsla,
+    pub text: Hsla,
+    pub text_muted: Hsla,
+    pub violet: Hsla,
+    /// Text/icon colour on a violet fill.
+    pub on_violet: Hsla,
+    /// Translucent violet for hover and focus rings.
+    pub violet_soft: Hsla,
+    pub teal: Hsla,
+    pub amber: Hsla,
+    pub green: Hsla,
+    pub red: Hsla,
+}
+
+impl Palette {
+    pub fn light() -> Self {
+        Self {
+            background: rgb(0xfbfaf8).into(),
+            surface: rgb(0xffffff).into(),
+            surface_raised: rgb(0xf1eef5).into(),
+            border: rgb(0xe7e4ea).into(),
+            border_strong: rgb(0xcfcad6).into(),
+            text: rgb(0x1c1b1f).into(),
+            text_muted: rgb(0x6c6874).into(),
+            violet: rgb(0x7c3aed).into(),
+            on_violet: rgb(0xffffff).into(),
+            violet_soft: rgba(0x7c3aed2e).into(),
+            teal: rgb(0x0d9488).into(),
+            amber: rgb(0xd97706).into(),
+            green: rgb(0x16a34a).into(),
+            red: rgb(0xdc2626).into(),
+        }
+    }
+
+    pub fn dark() -> Self {
+        Self {
+            background: rgb(0x151417).into(),
+            surface: rgb(0x1b1a1f).into(),
+            surface_raised: rgb(0x26242c).into(),
+            border: rgb(0x2e2c35).into(),
+            border_strong: rgb(0x47444f).into(),
+            text: rgb(0xe8e6ee).into(),
+            text_muted: rgb(0x9a95a5).into(),
+            violet: rgb(0xa78bfa).into(),
+            on_violet: rgb(0x17131f).into(),
+            violet_soft: rgba(0xa78bfa40).into(),
+            teal: rgb(0x2dd4bf).into(),
+            amber: rgb(0xfbbf24).into(),
+            green: rgb(0x4ade80).into(),
+            red: rgb(0xf87171).into(),
+        }
+    }
+}
+
+/// Font families and the two text sizes the look uses.
+#[derive(Clone, Debug)]
+pub struct Fonts {
+    /// Action names, body text.
+    pub ui: SharedString,
+    /// Labels, counts, keycaps.
+    pub mono: SharedString,
+    /// Action names (~14pt).
+    pub ui_size: Pixels,
+    /// Section labels, counts, status text.
+    pub mono_size: Pixels,
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        Self {
+            // GPUI maps `.SystemUIFont` to SF Pro on macOS.
+            ui: ".SystemUIFont".into(),
+            // "SF Mono" is not registered system-wide (it ships inside
+            // Terminal.app), so GPUI can't load it by name; Menlo can.
+            mono: "Menlo".into(),
+            ui_size: px(14.),
+            mono_size: px(11.),
+        }
+    }
+}
+
+/// Spacing scale, in points.
+#[derive(Clone, Copy, Debug)]
+pub struct Spacing {
+    pub xs: Pixels,
+    pub sm: Pixels,
+    pub md: Pixels,
+    pub lg: Pixels,
+    pub xl: Pixels,
+    pub xxl: Pixels,
+    /// Window margin.
+    pub margin: Pixels,
+}
+
+impl Default for Spacing {
+    fn default() -> Self {
+        Self {
+            xs: px(4.),
+            sm: px(8.),
+            md: px(12.),
+            lg: px(16.),
+            xl: px(24.),
+            xxl: px(32.),
+            margin: px(36.),
+        }
+    }
+}
+
+/// Corner radii.
+#[derive(Clone, Copy, Debug)]
+pub struct Radii {
+    pub sm: Pixels,
+    pub md: Pixels,
+    pub lg: Pixels,
+}
+
+impl Default for Radii {
+    fn default() -> Self {
+        Self {
+            sm: px(4.),
+            md: px(6.),
+            lg: px(10.),
+        }
+    }
+}
+
+/// All tokens. Set as a global by [`crate::init`]; read with [`ActiveTheme::theme`].
+#[derive(Clone, Debug)]
+pub struct Theme {
+    pub mode: Mode,
+    pub colors: Palette,
+    pub fonts: Fonts,
+    pub space: Spacing,
+    pub radius: Radii,
+    /// Height of a [`crate::Row`].
+    pub row_height: Pixels,
+}
+
+impl Global for Theme {}
+
+impl Theme {
+    pub fn new(mode: Mode) -> Self {
+        Self {
+            mode,
+            colors: match mode {
+                Mode::Light => Palette::light(),
+                Mode::Dark => Palette::dark(),
+            },
+            fonts: Fonts::default(),
+            space: Spacing::default(),
+            radius: Radii::default(),
+            row_height: px(38.),
+        }
+    }
+
+    pub fn for_appearance(appearance: WindowAppearance) -> Self {
+        Self::new(appearance.into())
+    }
+
+    /// Replaces the global theme and redraws every window.
+    pub fn apply(self, cx: &mut App) {
+        cx.set_global(self);
+        cx.refresh_windows();
+    }
+}
+
+/// Read access to the global [`Theme`].
+pub trait ActiveTheme {
+    fn theme(&self) -> &Theme;
+}
+
+impl ActiveTheme for App {
+    fn theme(&self) -> &Theme {
+        self.global::<Theme>()
+    }
+}
+
+/// Applies `window`'s appearance now and on every system light/dark change.
+/// Keep the subscription alive for as long as the theme should follow.
+pub fn follow_system(window: &mut Window, cx: &mut App) -> Subscription {
+    Theme::for_appearance(window.appearance()).apply(cx);
+    window.observe_window_appearance(|window, cx| {
+        Theme::for_appearance(window.appearance()).apply(cx);
+    })
+}
