@@ -165,35 +165,64 @@ pub fn plan(
     let current = last.filter(|l| window_frame.approx_eq(&l.frame, SAME_FRAME_TOLERANCE));
     let restore_frame = current.map_or(window_frame, |l| l.restore_frame);
 
-    let state = match action {
+    let (state, target, kind) = match action {
         Action::SnapLeft | Action::SnapRight => {
             let side = if action == Action::SnapLeft { Side::Left } else { Side::Right };
             let fraction = match current.map(|l| l.state) {
                 Some(SnapState::Snapped { side: s, fraction }) if s == side => fraction.next(),
                 _ => Fraction::Half,
             };
-            SnapState::Snapped { side, fraction }
+            (
+                SnapState::Snapped { side, fraction },
+                display,
+                RegionKind::Snapped { side, fraction },
+            )
         }
-        Action::Maximise => SnapState::Maximised,
-        Action::Centre => SnapState::Centred,
+        Action::Maximise => (SnapState::Maximised, display, RegionKind::Maximised),
+        Action::Centre => (SnapState::Centred, display, RegionKind::Centred),
         Action::Restore => return restore(current?, displays),
-        Action::PrevDisplay | Action::NextDisplay => return None,
+        Action::PrevDisplay | Action::NextDisplay => {
+            let target = neighbour(display, displays, action == Action::NextDisplay)?;
+            // A window still in Helm's layout keeps that layout on the new
+            // display; anything else is carried over proportionally.
+            let state = current.map_or(SnapState::Free, |l| l.state);
+            let kind = RegionKind::DisplayMove { from: display.id, to: target.id };
+            (state, target, kind)
+        }
     };
 
-    let target_frame = layout(state, window_frame, &display.visible_frame, gap);
+    let target_frame = match state {
+        SnapState::Free => proportional(window_frame, &display.visible_frame, &target.visible_frame),
+        _ => layout(state, window_frame, &target.visible_frame, gap),
+    };
     Some(Plan {
         target_frame,
-        display: display.id,
-        region: Region {
-            rect: target_frame.normalised_in(&display.visible_frame),
-            kind: match state {
-                SnapState::Snapped { side, fraction } => RegionKind::Snapped { side, fraction },
-                SnapState::Maximised => RegionKind::Maximised,
-                SnapState::Centred | SnapState::Free => RegionKind::Centred,
-            },
-        },
+        display: target.id,
+        region: Region { rect: target_frame.normalised_in(&target.visible_frame), kind },
         next_last: Some(LastSnap { frame: target_frame, restore_frame, state }),
     })
+}
+
+/// The display beside `from` in the left→right row (ordered by `frame.x`,
+/// then `frame.y`), or `None` past either end.
+fn neighbour<'a>(from: &Display, displays: &'a [Display], next: bool) -> Option<&'a Display> {
+    let mut row: Vec<&Display> = displays.iter().collect();
+    row.sort_by(|a, b| a.frame.x.total_cmp(&b.frame.x).then(a.frame.y.total_cmp(&b.frame.y)));
+    let i = row.iter().position(|d| d.id == from.id)?;
+    let j = if next { i.checked_add(1)? } else { i.checked_sub(1)? };
+    row.get(j).copied()
+}
+
+/// `window`'s position and size relative to `from`, mapped onto `to`, then
+/// shrunk and shifted to sit inside `to`.
+fn proportional(window: Rect, from: &Rect, to: &Rect) -> Rect {
+    let sx = to.w / from.w;
+    let sy = to.h / from.h;
+    let w = (window.w * sx).min(to.w);
+    let h = (window.h * sy).min(to.h);
+    let x = (to.x + (window.x - from.x) * sx).clamp(to.x, to.right() - w);
+    let y = (to.y + (window.y - from.y) * sy).clamp(to.y, to.bottom() - h);
+    Rect::from_edges_rounded(x, y, x + w, y + h)
 }
 
 fn restore(last: &LastSnap, displays: &[Display]) -> Option<Plan> {
@@ -234,6 +263,7 @@ fn layout(state: SnapState, window: Rect, v: &Rect, gap: f64) -> Rect {
             let (cx, cy) = v.centre();
             Rect::from_edges_rounded(cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
         }
+        // Free windows only arise from display moves, which use `proportional`.
         SnapState::Free => window,
     }
 }
