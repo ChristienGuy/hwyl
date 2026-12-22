@@ -21,3 +21,10 @@ objc2.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 notify = "9"
+objc2-foundation = { workspace = true, features = ["NSString", "NSDictionary", "NSValue", "NSGeometry"] }
+objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSGraphics"] }
+raw-window-handle = "0.6"
+
+[features]
+# In-process HUD screenshots via `Window::render_to_image` (gpui test-support).
+snapshot = ["gpui-kit/test-support", "kit/snapshot"]

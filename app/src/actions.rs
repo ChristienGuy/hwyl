@@ -161,8 +161,6 @@ fn run(action: Action, cx: &mut App) -> Result<Outcome, ax::Error> {
             plan,
             displays,
         };
-        // Reads `displays` until HELM-9's HUD does (keeps dead_code quiet).
-        log::trace!("hud: {} displays", event.displays.len());
         hud::show(event, cx);
     }
     Ok(Outcome::Moved {
