@@ -31,15 +31,10 @@ pub use theme::{ActiveTheme, Mode, Theme};
 pub use toggle::Toggle;
 pub use tooltip::Tooltip;
 
-use gpui::{App, BoxShadow, Hsla, px};
+use gpui::App;
 
 /// Initializes `gpui-base` and sets a [`Theme`] for the current system appearance.
 pub fn init(cx: &mut App) {
     gpui_base::init(cx);
     cx.set_global(Theme::for_appearance(cx.window_appearance()));
-}
-
-/// Keyboard focus ring: a soft 3pt halo outside the element's edge.
-pub(crate) fn focus_ring(color: Hsla) -> Vec<BoxShadow> {
-    vec![BoxShadow::new(px(0.), px(0.), color).spread_radius(px(3.))]
 }

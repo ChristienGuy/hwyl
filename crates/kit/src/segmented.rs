@@ -1,12 +1,15 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Axis, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, prelude::FluentBuilder as _, px,
+    App, Axis, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::{Radio, RadioGroup};
 
-use crate::{ActiveTheme, focus_ring};
+use crate::{
+    ActiveTheme,
+    interaction::{Focus, InteractionStyles as _},
+};
 
 type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -54,11 +57,17 @@ impl Segmented {
 }
 
 impl RenderOnce for Segmented {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id.clone();
+        // The checked option is the group's one tab stop.
+        let focus: Vec<Focus> = self
+            .options
+            .iter()
+            .map(|label| Focus::of(&(id.clone(), label.clone()).into(), window, cx))
+            .collect();
         let t = cx.theme();
         let c = t.colors;
         let n = self.options.len();
-        let id = self.id.clone();
 
         RadioGroup::new(self.id)
             .axis(Axis::Horizontal)
@@ -69,26 +78,34 @@ impl RenderOnce for Segmented {
             .rounded(t.radius.md)
             .border_1()
             .border_color(c.border)
-            .children(self.options.into_iter().enumerate().map(|(i, label)| {
-                let checked = i == self.selected;
-                let on_select = self.on_select.clone();
-                Radio::new(ElementId::from((id.clone(), label.clone())))
-                    .checked(checked)
-                    .set_position(i + 1, n)
-                    .when_some(on_select, |r, f| {
-                        r.on_change(move |_, _, w, cx| f(i, w, cx))
-                    })
-                    .px(px(9.))
-                    .py(px(3.))
-                    .rounded(t.radius.sm)
-                    .font_family(t.fonts.mono.clone())
-                    .text_size(t.fonts.mono_size)
-                    .cursor_pointer()
-                    .text_color(c.text_muted)
-                    .hover(|s| s.text_color(c.text))
-                    .focus_visible(|s| s.shadow(focus_ring(c.violet_soft)))
-                    .styles(|s| s.checked(|s| s.text_color(c.violet).bg(c.violet_soft)))
-                    .child(label)
-            }))
+            .children(
+                self.options
+                    .into_iter()
+                    .zip(focus)
+                    .enumerate()
+                    .map(|(i, (label, focus))| {
+                        let checked = i == self.selected;
+                        let on_select = self.on_select.clone();
+                        Radio::new(ElementId::from((id.clone(), label.clone())))
+                            .track_focus(&focus.handle)
+                            .checked(checked)
+                            .set_position(i + 1, n)
+                            .when_some(on_select, |r, f| {
+                                r.on_change(move |_, _, w, cx| f(i, w, cx))
+                            })
+                            .px(px(9.))
+                            .py(px(3.))
+                            .rounded(t.radius.sm)
+                            .font_family(t.fonts.mono.clone())
+                            .text_size(t.fonts.mono_size)
+                            .cursor_pointer()
+                            .text_color(c.text_muted)
+                            .relative()
+                            .hover_style(|s| s.text_color(c.text))
+                            .styles(|s| s.checked(|s| s.text_color(c.violet).bg(c.violet_soft)))
+                            .child(label)
+                            .children(focus.ring(t.radius.sm, px(0.), cx))
+                    }),
+            )
     }
 }

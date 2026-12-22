@@ -1,11 +1,15 @@
 //! Hover, pressed and focus styles for kit components.
 //!
-//! Components set these instead of GPUI's `hover` / `active` /
+//! Components use these instead of GPUI's `hover` / `active` /
 //! `focus_visible`, so a story can draw a state without a pointer or keyboard
-//! (GPUI has no public way to force one). Without the `stories` feature they
-//! are exactly the GPUI calls.
+//! (GPUI has no public way to force one).
 
-use gpui::{InteractiveElement, StatefulInteractiveElement, StyleRefinement, Styled};
+use gpui::{
+    App, Div, ElementId, FocusHandle, InteractiveElement, Pixels, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, px,
+};
+
+use crate::ActiveTheme as _;
 
 #[cfg(feature = "stories")]
 use crate::stories::{State, is_forced};
@@ -36,19 +40,6 @@ pub(crate) trait InteractionStyles: Styled + Sized {
         }
         self.active(|_| style)
     }
-
-    /// Keyboard focus only, as `focus_visible`.
-    fn focus_style(self, f: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self
-    where
-        Self: InteractiveElement,
-    {
-        let style = f(StyleRefinement::default());
-        #[cfg(feature = "stories")]
-        if is_forced(State::Focus) {
-            return refined(self, &style);
-        }
-        self.focus_visible(|_| style)
-    }
 }
 
 impl<E: Styled> InteractionStyles for E {}
@@ -58,6 +49,43 @@ fn refined<E: Styled>(mut element: E, style: &StyleRefinement) -> E {
     use gpui::Refineable as _;
     element.style().refine(style);
     element
+}
+
+/// Width of the focus ring, outside the control's edge.
+const RING: Pixels = px(3.);
+
+/// A control's focus handle, and whether the keyboard put focus there.
+pub(crate) struct Focus {
+    pub handle: FocusHandle,
+    visible: bool,
+}
+
+impl Focus {
+    /// The handle is kept across frames under `id`; pass it to `track_focus`.
+    pub fn of(id: &ElementId, window: &mut Window, cx: &mut App) -> Self {
+        let handle = window
+            .use_keyed_state((id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let visible = handle.is_focused(window) && window.last_input_was_keyboard();
+        #[cfg(feature = "stories")]
+        let visible = visible || is_forced(State::Focus);
+        Self { handle, visible }
+    }
+
+    /// The ring, as a child of a `relative()` control with this corner radius
+    /// and border. A spread shadow would fill see-through controls: GPUI paints
+    /// shadows under the whole element.
+    pub fn ring(&self, radius: Pixels, border: Pixels, cx: &App) -> Option<Div> {
+        self.visible.then(|| {
+            div()
+                .absolute()
+                .inset(-(RING + border))
+                .rounded(radius + RING)
+                .border(RING)
+                .border_color(cx.theme().colors.violet_soft)
+        })
+    }
 }
 
 #[cfg(all(test, feature = "stories"))]
@@ -74,7 +102,6 @@ mod tests {
                 .id("x")
                 .hover_style(|s| s.opacity(0.1))
                 .pressed_style(|s| s.opacity(0.2))
-                .focus_style(|s| s.opacity(0.3))
                 .style()
                 .opacity
         })
@@ -85,7 +112,6 @@ mod tests {
         assert_eq!(resting_opacity(State::Default), None);
         assert_eq!(resting_opacity(State::Hover), Some(0.1));
         assert_eq!(resting_opacity(State::Pressed), Some(0.2));
-        assert_eq!(resting_opacity(State::Focus), Some(0.3));
         assert_eq!(resting_opacity(State::Disabled), None);
     }
 }

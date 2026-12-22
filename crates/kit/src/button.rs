@@ -2,11 +2,14 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, Pixels, RenderOnce, Styled,
-    Window, prelude::FluentBuilder as _, px,
+    Window, div, prelude::FluentBuilder as _, px, relative,
 };
 use smallvec::SmallVec;
 
-use crate::{ActiveTheme, focus_ring, interaction::InteractionStyles as _};
+use crate::{
+    ActiveTheme,
+    interaction::{Focus, InteractionStyles as _},
+};
 
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
@@ -93,7 +96,8 @@ impl ParentElement for Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = Focus::of(&self.id, window, cx);
         let t = cx.theme();
         let c = t.colors;
         let (height, pad, text): (Pixels, Pixels, Pixels) = match self.size {
@@ -104,7 +108,8 @@ impl RenderOnce for Button {
             Variant::Primary => (
                 c.violet,
                 c.on_violet,
-                c.violet,
+                // The fill runs under the border, so the edge fades with it.
+                gpui::transparent_black(),
                 c.violet.opacity(0.88),
                 c.on_violet,
             ),
@@ -125,6 +130,7 @@ impl RenderOnce for Button {
         };
 
         gpui_base::Button::new(self.id)
+            .track_focus(&focus.handle)
             .disabled(self.disabled)
             .when_some(self.on_click, |b, f| {
                 b.on_click(move |e, w, cx| f(e, w, cx))
@@ -133,7 +139,8 @@ impl RenderOnce for Button {
             .flex_none()
             .items_center()
             .justify_center()
-            .gap(t.space.xs + px(2.))
+            .relative()
+            .max_w_full()
             .h(height)
             .px(pad)
             .rounded(t.radius.md)
@@ -147,8 +154,16 @@ impl RenderOnce for Button {
             .cursor_pointer()
             .hover_style(|s| s.bg(hover_bg).text_color(hover_fg))
             .pressed_style(|s| s.opacity(0.85))
-            .focus_style(|s| s.shadow(focus_ring(c.violet_soft)))
             .styles(|s| s.disabled(|s| s.opacity(0.4)))
-            .children(self.children)
+            .gap(t.space.xs + px(2.))
+            // Text wider than the button ends in "…". Truncating clips, so the
+            // line needs room for descenders.
+            .line_height(relative(1.4))
+            .children(
+                self.children
+                    .into_iter()
+                    .map(|child| div().min_w_0().truncate().child(child)),
+            )
+            .children(focus.ring(t.radius.md, px(1.), cx))
     }
 }
