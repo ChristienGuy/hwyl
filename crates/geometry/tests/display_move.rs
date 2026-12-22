@@ -170,6 +170,20 @@ fn restore_after_display_moves_returns_to_original_display() {
 }
 
 #[test]
+fn restore_after_original_display_is_unplugged_centres_on_current_display() {
+    // Window on RIGHT, moved to MAIN, then RIGHT is unplugged.
+    let start = Rect::new(2100.0, 200.0, 800.0, 600.0);
+    let plans = run(&[PrevDisplay], start, &three_displays(), 0.0);
+    let last = plans[0].next_last.unwrap();
+    let remaining = [main_display(), left_display()];
+    let p = plan(Restore, plans[0].target_frame, &remaining, Some(&last), 0.0).unwrap();
+    assert_eq!(p.display, MAIN);
+    assert_eq!(p.target_frame, Rect::new(560.0, 253.0, 800.0, 600.0));
+    let r = p.region.rect;
+    assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= 1.0 && r.bottom() <= 1.0);
+}
+
+#[test]
 fn stops_at_the_ends_of_the_display_row() {
     let ds = three_displays();
     let on_left = Rect::new(-1000.0, -100.0, 400.0, 300.0);

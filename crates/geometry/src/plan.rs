@@ -184,7 +184,7 @@ pub fn plan(
         }
         Action::Maximise => (SnapState::Maximised, display, RegionKind::Maximised),
         Action::Centre => (SnapState::Centred, display, RegionKind::Centred),
-        Action::Restore => return restore(current?, displays),
+        Action::Restore => return restore(current?, display, displays),
         Action::PrevDisplay | Action::NextDisplay => {
             let target = neighbour(display, displays, action == Action::NextDisplay)?;
             // A window still in Helm's layout keeps that layout on the new
@@ -251,9 +251,18 @@ fn proportional(window: Rect, from: &Rect, to: &Rect) -> Rect {
     Rect::from_edges_rounded(x, y, x + w, y + h)
 }
 
-fn restore(last: &LastSnap, displays: &[Display]) -> Option<Plan> {
-    let target_frame = last.restore_frame;
-    let display = display_for(target_frame, displays)?;
+/// `last.restore_frame` on the display it overlaps. If that display is gone
+/// (the frame overlaps none), the saved size is centred on `current`, the
+/// window's display now, instead of sending the window off-screen.
+fn restore(last: &LastSnap, current: &Display, displays: &[Display]) -> Option<Plan> {
+    let saved = last.restore_frame;
+    let on_screen = displays.iter().any(|d| d.frame.overlap_area(&saved) > 0.0);
+    let (target_frame, display) = if on_screen {
+        (saved, display_for(saved, displays)?)
+    } else {
+        let v = &current.visible_frame;
+        (layout(SnapState::Centred, saved, v, v, 0.0), current)
+    };
     Some(Plan {
         target_frame,
         display: display.id,
