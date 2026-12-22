@@ -7,6 +7,7 @@
 //! - `hud`: HUD panel (HELM-9)
 //! - `settings`: settings window (HELM-10)
 
+mod actions;
 mod config;
 mod hud;
 mod hyper;
@@ -29,14 +30,17 @@ fn main() {
         // Menu-bar utility: no Dock icon, no app menu.
         cx.set_activation_policy(ActivationPolicy::Accessory);
         cx.set_global(AppState::default());
-        cx.set_global(config::Config::default()); // HELM-7: load from file + watch
+        config::init(cx);
+        actions::init(cx);
 
         if let Err(err) = tray::init(cx) {
             log::error!("menu bar item failed: {err:#}");
             cx.quit(); // async: don't remap Caps Lock on the way out
             return;
         }
-        hyper::init(cx, |key| log::info!("hyper chord: {key:?}"));
+        let on_chord = actions::chord_handler(cx);
+        hyper::init(cx, on_chord);
+        actions::run_cli(cx);
         log::info!("helm {} running", env!("CARGO_PKG_VERSION"));
     });
 }

@@ -17,3 +17,7 @@ log.workspace = true
 env_logger.workspace = true
 anyhow.workspace = true
 signal-hook.workspace = true
+objc2.workspace = true
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+notify = "9"
