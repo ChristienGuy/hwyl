@@ -120,14 +120,18 @@ impl Element for Forced {
 type Row = (&'static str, Box<dyn Fn(State) -> AnyElement>);
 
 /// The "States" story: one row per variant, one column per state.
-#[derive(Default)]
 pub(crate) struct States {
+    columns: &'static [State],
     rows: Vec<Row>,
 }
 
 impl States {
-    pub fn new() -> Self {
-        Self::default()
+    /// `columns`: the states the component has, or [`State::ALL`].
+    pub fn new(columns: &'static [State]) -> Self {
+        Self {
+            columns,
+            rows: Vec::new(),
+        }
     }
 
     pub fn row<E: IntoElement>(
@@ -165,13 +169,21 @@ impl From<States> for Story {
                 .flex()
                 .flex_col()
                 .gap(t.space.lg)
-                .child(line("").children(State::ALL.iter().map(|s| label(s.name()).flex_1())))
+                .child(
+                    line("").children(
+                        states
+                            .columns
+                            .iter()
+                            .map(|s| label(s.name()).flex_1().min_w_0()),
+                    ),
+                )
                 .children(states.rows.iter().map(|(name, render)| {
-                    line(*name).children(State::ALL.iter().map(|&state| {
+                    line(*name).children(states.columns.iter().map(|&state| {
                         // The id keeps each copy's focus and hover apart.
                         div()
                             .id((*name, state as usize))
                             .flex_1()
+                            .min_w_0()
                             .flex()
                             .child(Forced {
                                 state,

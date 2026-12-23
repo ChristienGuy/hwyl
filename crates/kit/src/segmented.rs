@@ -11,6 +11,9 @@ use crate::{
     interaction::{Focus, InteractionStyles as _},
 };
 
+#[cfg(feature = "stories")]
+pub(crate) mod stories;
+
 type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// A single-choice segmented control (radio-group semantics: one tab stop,
@@ -68,7 +71,6 @@ impl Segmented {
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
-        // The checked option is the group's one tab stop.
         let focus: Vec<Focus> = self
             .options
             .iter()
@@ -78,7 +80,14 @@ impl RenderOnce for Segmented {
         let c = t.colors;
         let n = self.options.len();
 
+        // One ring round the whole control: it is one tab stop, and on the
+        // checked option the ring would match its fill.
+        let ring = focus
+            .iter()
+            .find_map(|focus| focus.ring(t.radius.md, px(1.), cx));
+
         RadioGroup::new(self.id)
+            .relative()
             .axis(Axis::Horizontal)
             .when_some(self.label, |g, l| g.aria_label(l))
             .flex()
@@ -111,12 +120,11 @@ impl RenderOnce for Segmented {
                             .text_size(t.fonts.mono_size)
                             .cursor_pointer()
                             .text_color(c.text_muted)
-                            .relative()
                             .when(!checked, |r| r.hover_style(|s| s.text_color(c.text)))
                             .styles(|s| s.checked(|s| s.text_color(c.violet).bg(c.violet_soft)))
                             .child(label)
-                            .children(focus.ring(t.radius.sm, px(0.), cx))
                     }),
             )
+            .children(ring)
     }
 }

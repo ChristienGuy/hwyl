@@ -209,12 +209,8 @@ fn illustration(action: Action, t: &Theme) -> gpui_kit::AnyElement {
             .ghost(Region::FULL)
             .region(Region::new(0.3, 0.22, 0.48, 0.56))
             .into_any_element(),
-        Action::PrevDisplay => DisplayMove::new(Direction::Left)
-            .accent(accent)
-            .into_any_element(),
-        Action::NextDisplay => DisplayMove::new(Direction::Right)
-            .accent(accent)
-            .into_any_element(),
+        Action::PrevDisplay => DisplayMove::new(Direction::Left).into_any_element(),
+        Action::NextDisplay => DisplayMove::new(Direction::Right).into_any_element(),
     }
 }
 

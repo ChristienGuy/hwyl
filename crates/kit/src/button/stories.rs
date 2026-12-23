@@ -1,7 +1,7 @@
 use gpui::{ParentElement as _, Styled as _, div, px};
 
 use super::{Button, ButtonSize};
-use crate::stories::{Page, States, Story, example};
+use crate::stories::{Page, State, States, Story, example};
 
 pub(crate) fn page() -> Page {
     Page::new(
@@ -26,7 +26,7 @@ pub(crate) fn page() -> Page {
         },
     ))
     .child(
-        States::new()
+        States::new(State::ALL)
             .row("Primary", |state| {
                 Button::primary("open")
                     .disabled(state.is_disabled())

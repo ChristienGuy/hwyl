@@ -19,7 +19,7 @@ mod status_dot;
 pub mod stories;
 pub mod theme;
 mod toggle;
-pub mod tooltip;
+mod tooltip;
 pub mod window_keys;
 
 pub use button::{Button, ButtonSize};
@@ -31,7 +31,7 @@ pub use segmented::Segmented;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
 pub use toggle::Toggle;
-pub use tooltip::Tooltip;
+pub use tooltip::{Tooltip, TooltipContent, Trigger as TooltipTrigger, WithTooltip};
 
 use gpui::App;
 

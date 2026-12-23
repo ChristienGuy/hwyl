@@ -7,12 +7,13 @@
 //!         Button::primary("save").child("Save"),
 //!         Button::outline("cancel").child("Cancel"),
 //!     }))
-//!     .child(States::new().row("Primary", |state| {
+//!     .child(States::new(State::ALL).row("Primary", |state| {
 //!         Button::primary("save").disabled(state.is_disabled()).child("Save")
 //!     }))
 //! ```
 
 mod example;
+mod settings;
 mod states;
 
 pub(crate) use example::Example;
@@ -26,13 +27,34 @@ use gpui::{AnyElement, App, Window};
 
 /// Every page, in sidebar order. Add new ones here.
 pub fn pages() -> Vec<Page> {
-    vec![crate::button::stories::page()]
+    let groups = [
+        (
+            "Components",
+            vec![
+                crate::button::stories::page(),
+                crate::keycap::stories::page(),
+                crate::toggle::stories::page(),
+                crate::segmented::stories::page(),
+                crate::status_dot::stories::page(),
+                crate::tooltip::stories::page(),
+                crate::mini_screen::stories::mini_screen(),
+                crate::mini_screen::stories::display_move(),
+            ],
+        ),
+        ("Examples", vec![settings::page()]),
+    ];
+    let mut all = Vec::new();
+    for (group, pages) in groups {
+        all.extend(pages.into_iter().map(|page| Page { group, ..page }));
+    }
+    all
 }
 
 type Render = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 /// One component's page: a usage line, then its stories.
 pub struct Page {
+    group: &'static str,
     name: &'static str,
     usage: &'static str,
     stories: Vec<Story>,
@@ -41,6 +63,7 @@ pub struct Page {
 impl Page {
     pub(crate) fn new(name: &'static str, usage: &'static str) -> Self {
         Self {
+            group: "",
             name,
             usage,
             stories: Vec::new(),
@@ -54,6 +77,11 @@ impl Page {
 
     pub fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// The sidebar heading it sits under.
+    pub fn group(&self) -> &'static str {
+        self.group
     }
 
     /// When to reach for the component.
@@ -116,8 +144,18 @@ impl Story {
     }
 }
 
+/// `MiniScreen` and `Mini screen` → `mini-screen`.
 fn slug(name: &str) -> String {
-    name.to_lowercase().replace(' ', "-")
+    let mut slug = String::new();
+    for c in name.chars() {
+        if c == ' ' || (c.is_uppercase() && !slug.is_empty() && !slug.ends_with('-')) {
+            slug.push('-');
+        }
+        if c != ' ' {
+            slug.extend(c.to_lowercase());
+        }
+    }
+    slug
 }
 
 #[cfg(test)]
@@ -125,6 +163,12 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn slugs_split_words() {
+        assert_eq!(slug("MiniScreen"), "mini-screen");
+        assert_eq!(slug("Long label"), "long-label");
+    }
 
     #[test]
     fn slugs_are_unique() {

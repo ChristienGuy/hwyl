@@ -86,20 +86,21 @@ impl Shell {
             .bg(c.surface)
             .border_r_1()
             .border_color(c.border)
-            .child(
-                div()
-                    .px(t.space.sm)
-                    .pb(t.space.sm)
-                    .text_size(px(12.))
-                    .text_color(c.text_muted)
-                    .child("Components"),
-            )
             .children(self.pages.iter().enumerate().map(|(ix, page)| {
                 let open = ix == self.open;
-                gpui_base::Button::new(("page", ix))
+                let first = ix == 0 || self.pages[ix - 1].group() != page.group();
+                let heading = first.then(|| {
+                    div()
+                        .px(t.space.sm)
+                        .pb(t.space.sm)
+                        .when(ix > 0, |d| d.pt(t.space.xl))
+                        .text_size(px(12.))
+                        .text_color(c.text_muted)
+                        .child(page.group())
+                });
+                let item = gpui_base::Button::new(("page", ix))
                     .selected(open)
                     .justify_start()
-                    .flex_none()
                     .h(px(28.))
                     .px(t.space.sm)
                     .rounded(t.radius.sm)
@@ -112,7 +113,8 @@ impl Shell {
                         this.copied = None;
                         cx.notify();
                     }))
-                    .child(page.name())
+                    .child(page.name());
+                column().flex_none().children(heading).child(item)
             }))
     }
 
