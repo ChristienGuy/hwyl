@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    ActiveTheme as _, Button, Segmented, Status, Theme, Toggle,
+    ActiveTheme as _, Button, ButtonSize, Segmented, Status, Theme, Toggle,
     status_dot::Mix,
     theme::{Motion, Palette},
 };
@@ -26,6 +26,8 @@ struct Stage {
     /// What `mix` comes to in the current theme.
     color: Option<Hsla>,
     button_off: bool,
+    button_size: ButtonSize,
+    label: &'static str,
     /// The toggle's handler keeps the click to itself.
     stops_clicks: bool,
 }
@@ -74,7 +76,8 @@ impl Render for Stage {
                     .child(
                         Button::primary("button")
                             .disabled(self.button_off)
-                            .child("Open Settings"),
+                            .size(self.button_size)
+                            .child(self.label),
                     )
                     .child(div().debug_selector(|| "neighbour".into()).size(px(10.))),
             )
@@ -91,6 +94,8 @@ fn stage(cx: &mut TestAppContext) -> (Entity<Stage>, &mut VisualTestContext) {
         mix: None,
         color: None,
         button_off: false,
+        button_size: ButtonSize::Medium,
+        label: "Open Settings",
         stops_clicks: false,
     });
     cx.update(|window, _| window.activate_window());
@@ -300,6 +305,32 @@ fn button_shrinks_while_pressed(cx: &mut TestAppContext) {
         assert!(between > held.size.width && between < rest.size.width);
         wait(cx, slide);
         assert_eq!(button(cx), rest, "let go at {up:?}");
+    }
+}
+
+#[gpui::test]
+fn every_button_gets_shorter_when_pressed(cx: &mut TestAppContext) {
+    let (stage, cx) = stage(cx);
+    let slide = motion(cx).slide;
+    // Sizes whose 2% rounds to less than a pixel, and a label of two lines.
+    for (size, label) in [
+        (ButtonSize::Small, "Allow…"),
+        (ButtonSize::Medium, "Open\nSettings"),
+    ] {
+        stage.update(cx, |stage, cx| {
+            (stage.button_size, stage.label) = (size, label);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let rest = button(cx);
+        cx.simulate_mouse_down(BUTTON, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        let held = button(cx);
+        assert!(held.top() > rest.top(), "{size:?}");
+        assert!(held.bottom() < rest.bottom(), "{size:?}");
+        cx.simulate_mouse_up(BUTTON, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        wait(cx, slide);
     }
 }
 

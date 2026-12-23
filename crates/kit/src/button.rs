@@ -16,9 +16,11 @@ use crate::{
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
 
-/// How much of its size a button loses while pressed. Any less and rounding to
-/// whole pixels leaves the height as it was.
+/// How much of its size a button loses while pressed.
 const PRESS: f32 = 0.02;
+/// The fill takes its hover from the whole button, as pressing moves its edges
+/// in from under the pointer.
+const GROUP: &str = "kit-button";
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -154,22 +156,29 @@ impl RenderOnce for Button {
             ),
         };
 
+        // At least a pixel top and bottom, or rounding to whole pixels would
+        // leave the height as it was.
+        let pixel = px(1. / window.scale_factor());
+        let above = (height * (PRESS / 2.)).max(pixel) * (lost / PRESS);
         // Inside the button, which keeps its size: nothing around it moves.
         let fill = div()
             .debug_selector(|| "button-fill".into())
             .absolute()
             .left(relative(lost / 2.))
             .right(relative(lost / 2.))
-            .top(relative(lost / 2.))
-            .bottom(relative(lost / 2.))
+            .top(above)
+            .bottom(above)
             .rounded(t.radius.md * (1. - lost))
             .border_1()
             .border_color(border)
             .bg(bg)
-            .when(!self.disabled, |f| f.hover_style(|s| s.bg(hover_bg)));
+            .when(!self.disabled, |f| {
+                f.group_hover_style(GROUP, |s| s.bg(hover_bg))
+            });
 
         press
             .track(gpui_base::Button::new(self.id))
+            .group(GROUP)
             .track_focus(&focus.handle)
             .disabled(self.disabled)
             .when(!name.is_empty(), |b| b.accessibility_label(name.join(" ")))
@@ -202,7 +211,10 @@ impl RenderOnce for Button {
                     .into_iter()
                     .zip(texts)
                     .map(|(child, shown)| match shown {
-                        Some(shown) if lost > 0. => shrunk(shown, text, lost),
+                        // `shrunk` draws one line.
+                        Some(shown) if lost > 0. && !shown.contains('\n') => {
+                            shrunk(shown, text, lost)
+                        }
                         _ => div().min_w_0().truncate().child(child),
                     }),
             )

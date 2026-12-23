@@ -31,6 +31,22 @@ pub(crate) trait InteractionStyles: Styled + Sized {
         }
         self.hover(|_| style)
     }
+
+    /// The same, while the pointer is over the parent marked `group(name)`.
+    fn group_hover_style(
+        self,
+        name: &'static str,
+        f: impl FnOnce(StyleRefinement) -> StyleRefinement,
+    ) -> Self
+    where
+        Self: InteractiveElement,
+    {
+        #[cfg(feature = "stories")]
+        if is_forced(State::Hover) || is_forced(State::Pressed) {
+            return refined(self, &f(StyleRefinement::default()));
+        }
+        self.group_hover(name, f)
+    }
 }
 
 impl<E: Styled> InteractionStyles for E {}
