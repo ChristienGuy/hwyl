@@ -1,18 +1,21 @@
 //! The shortcuts list: one row per action, grouped Snap / Window / Display,
 //! and recording a new shortcut for a row (HELM-19).
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use geometry::Action;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, Hsla, IntoElement, ParentElement, Pixels, Styled, div, px,
+    AnyElement, Context, Div, Hsla, IntoElement, ParentElement, Pixels, Styled, WeakEntity, div, px,
 };
-use kit::{ActiveTheme, Button, ButtonSize, DisplayMove, Key, Keycap, MiniScreen, Shortcut, Theme};
+use kit::{
+    ActiveTheme, Button, ButtonSize, DisplayMove, Key, Keycap, MiniScreen, Shortcut, Theme, Toast,
+};
 use platform::keys::{KeyCode, Legend};
 
 use super::Settings;
-use super::recorder::{Hint, Plain, Writes};
+use super::recorder::{Hint, Moved, Plain, Writes};
 use super::view::{column, muted};
 use crate::catalog::{self, ACTIONS, ActionInfo, Drawing, Group};
 use crate::config::{self, Config};
@@ -77,6 +80,7 @@ impl Settings {
             return;
         }
         self.recorder.start(action);
+        self.toast(None, cx);
         self.recorded(None, cx);
     }
 
@@ -123,6 +127,16 @@ impl Settings {
         self.recorded(writes, cx);
     }
 
+    /// A steal just written: say so, with Undo. Anything else written
+    /// takes the old notice away.
+    pub(super) fn announce(&mut self, cx: &mut Context<Self>) {
+        let toast = self.recorder.moved.map(|moved| {
+            let view = cx.entity().downgrade();
+            Rc::new(move || moved_toast(moved, view.clone())) as Rc<dyn Fn() -> Toast>
+        });
+        self.toast(toast, cx);
+    }
+
     /// After any change to the recorder: write `writes`, tap in or out of
     /// recording, tint what was saved.
     fn recorded(&mut self, writes: Option<Writes>, cx: &mut Context<Self>) {
@@ -134,10 +148,12 @@ impl Settings {
                     // finds nothing new).
                     cx.set_global(config);
                     self.recorder.written(&writes, true);
+                    self.announce(cx);
                 }
                 Err(err) => {
                     log::error!("shortcuts {writes:?} not saved: {err:#}");
                     self.recorder.written(&writes, false);
+                    self.toast(Some(Rc::new(not_saved)), cx);
                 }
             }
         }
@@ -158,10 +174,25 @@ impl Settings {
     }
 }
 
+/// "Moved ✦ ← from Left half", with Undo.
+fn moved_toast(moved: Moved, view: WeakEntity<Settings>) -> Toast {
+    Toast::new("moved")
+        .child("Moved")
+        .child(Keycap::hyper("moved-hyper"))
+        .child(Keycap::new("moved-key", key(moved.key)))
+        .child(format!("from {}", catalog::info(moved.from).label))
+        .action("Undo", move |_, cx| {
+            let _ = view.update(cx, |this, cx| this.undo(cx));
+        })
+}
+
+fn not_saved() -> Toast {
+    Toast::new("not-saved").child("Not saved: config.toml has an error")
+}
+
 impl Settings {
-    /// Under the label: a hint, the steal notice, or the action's note.
-    fn subline(&self, info: &ActionInfo, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
-        let action = info.action;
+    /// Under the label: a hint while recording, or the action's note.
+    fn subline(&self, info: &ActionInfo, t: &Theme) -> Option<Div> {
         let line = || {
             div()
                 .text_size(t.text.small)
@@ -170,30 +201,13 @@ impl Settings {
                 .flex()
                 .items_center()
         };
-        if let Some((_, hint)) = self.recorder.hint.filter(|(a, _)| *a == action) {
-            return Some(match hint {
-                Hint::HoldHyper => line()
+        if let Some((_, Hint::HoldHyper)) = self.recorder.hint.filter(|(a, _)| *a == info.action) {
+            return Some(
+                line()
                     .gap(px(3.))
                     .child("Hold")
                     .child(div().text_color(t.colors.violet).child("✦"))
                     .child("Caps Lock too"),
-                Hint::NotSaved => line()
-                    .text_color(t.colors.amber)
-                    .child("Not saved: config.toml has an error"),
-            });
-        }
-        if let Some(moved) = self.recorder.moved.filter(|m| m.to == action) {
-            let view = cx.entity();
-            return Some(
-                line()
-                    .child(format!("Moved from {}", catalog::info(moved.from).label))
-                    // The button's own padding spaces it from the text.
-                    .child(
-                        Button::ghost("undo")
-                            .size(ButtonSize::Small)
-                            .child("Undo")
-                            .on_click(move |_, _, cx| view.update(cx, |this, cx| this.undo(cx))),
-                    ),
             );
         }
         info.note.map(|n| line().child(n))
@@ -251,7 +265,7 @@ impl Settings {
                             .line_height(px(18.))
                             .child(info.label),
                     )
-                    .children(self.subline(info, &t, cx)),
+                    .children(self.subline(info, &t)),
             )
             .children(reset)
             // Keys and "Record" differ by a few points: line up the Resets.

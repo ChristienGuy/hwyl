@@ -47,6 +47,7 @@ pub fn pages() -> Vec<Page> {
                 crate::segmented::stories::page(),
                 crate::status_dot::stories::page(),
                 crate::tooltip::stories::page(),
+                crate::toast::stories::page(),
                 crate::mini_screen::stories::mini_screen(),
                 crate::mini_screen::stories::display_move(),
             ],

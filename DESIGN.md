@@ -21,7 +21,7 @@ Accents say what kind of thing something is, the same everywhere: a teal drawing
 
 - `colors.background`: Window background
 - `colors.surface`: Panels set apart from the background
-- `colors.surface_raised`: Tooltips, mini screens, hover on quiet buttons
+- `colors.surface_raised`: Tooltips, toasts, mini screens, hover on quiet buttons
 - `colors.border`: Dividers and panel edges
 - `colors.border_strong`: Edges: keycaps, outline buttons, mini screens
 - `colors.track_off`: A toggle that is off
@@ -71,7 +71,7 @@ The bigger the box, the bigger the corner.
 
 - `radius.sm`: Keycaps, segments
 - `radius.md`: Buttons, tooltips
-- `radius.lg`: Notices
+- `radius.lg`: Notices, toasts
 
 Mini screens set their own, scaled to their size.
 
@@ -79,9 +79,9 @@ Mini screens set their own, scaled to their size.
 
 Named by what happens, not by speed. All ease out.
 
-- `motion.enter`: A tooltip appears
+- `motion.enter`: A tooltip or toast appears
 - `motion.slide`: A toggle or selected fill moves, a button eases back
-- `motion.fade`: A status dot changes colour
+- `motion.fade`: A status dot changes colour, a toast goes
 
 ## Motion rules
 
@@ -94,7 +94,13 @@ Named by what happens, not by speed. All ease out.
 
 ## Depth
 
-Flat, with hairlines. Of the panels, only those over other content have a shadow: tooltips.
+Flat, with hairlines. Of the panels, only those over other content have a shadow: tooltips and toasts.
+
+## Toasts
+
+For something that just happened where the eye wasn't, with a way to take it back: "Moved ✦ ← from Left half · Undo". One line, at the bottom of the window, gone after six seconds; the pointer on it holds it. One at a time: a new one replaces it.
+
+Not for state that stays true. That is marked on the thing itself, so it is still there after the toast goes: an unbound shortcut's dashed "Record", a changed one's Reset.
 
 ## Decided, and what lost
 
@@ -105,4 +111,5 @@ Reopen one with a new reason, not by taste.
 - **Keycaps one size, one glyph, full name in a tooltip** (HELM-17). Lost: caps as wide as their words.
 - **Tooltips belong to their element: above it, on hover and keyboard focus** (HELM-33). Lost: GPUI's own, which opens at the pointer and never for the keyboard.
 - **Focus ring: solid violet with a gap** (HELM-35). Lost: a soft glow, too faint to see at 1.3:1.
+- **A steal says so in a toast, with Undo** (HELM-19). Lost: swapping the row's note for "Moved from Left half  Undo" (changed some text, nearly unnoticed).
 - **A pressed button shrinks to 98%** (HELM-36). Lost: dimming (looks disabled), a key edge, a nudge down, an inner shadow (faint on dark outline buttons), a smaller fill with the label still, 99% (too little to change the height).

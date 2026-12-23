@@ -6,7 +6,7 @@ use gpui_kit::{
     Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
-use crate::{Button, Key, Keycap, Segmented, Shortcut, Toggle};
+use crate::{Button, Key, Keycap, Segmented, Shortcut, Toast, Toggle};
 
 type Build = fn() -> AnyElement;
 
@@ -51,6 +51,12 @@ pub(crate) const CONTROLS: &[(&str, &[&str], Build)] = &[
         Shortcut::new("x")
             .label("Left half shortcut")
             .child(Keycap::hyper("h"))
+            .into_any_element()
+    }),
+    ("Toast", &["Undo"], || {
+        Toast::new("x")
+            .child("Moved from Left half")
+            .action("Undo", |_, _| {})
             .into_any_element()
     }),
 ];

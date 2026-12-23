@@ -47,12 +47,10 @@ impl Plain {
 pub enum Hint {
     /// A plain key while recording.
     HoldHyper,
-    /// The config file couldn't be written (it has an error).
-    NotSaved,
 }
 
 /// A key taken from another action, until the next recording or the window
-/// closes.
+/// closes. The view offers Undo in a toast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Moved {
     /// Has the key now.
@@ -150,8 +148,8 @@ impl Recorder {
         ])
     }
 
-    /// After writing `writes`: tint the action that got a key, or say it
-    /// wasn't saved.
+    /// After writing `writes`: tint the action that got a key. A failed
+    /// write moved nothing.
     pub fn written(&mut self, writes: &Writes, ok: bool) {
         let Some(&(action, key)) = writes.first() else {
             return;
@@ -161,7 +159,6 @@ impl Recorder {
         } else {
             self.moved = None;
             self.saved = None;
-            self.hint = Some((action, Hint::NotSaved));
         }
     }
 }
@@ -298,11 +295,12 @@ mod tests {
     }
 
     #[test]
-    fn failed_write_says_so() {
+    fn failed_write_moves_nothing() {
         let mut r = recording(Action::Maximise);
         let writes = r.chord(KeyCode::LEFT, &Config::default()).unwrap();
         r.written(&writes, false);
         assert_eq!(r.moved, None);
-        assert_eq!(r.hint, Some((Action::Maximise, Hint::NotSaved)));
+        assert_eq!(r.saved, None);
+        assert_eq!(r.undo(), None);
     }
 }

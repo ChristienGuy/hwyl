@@ -19,6 +19,7 @@ mod status_dot;
 #[cfg(feature = "stories")]
 pub mod stories;
 pub mod theme;
+mod toast;
 mod toggle;
 mod tooltip;
 pub mod window_keys;
@@ -30,15 +31,18 @@ pub use segmented::Segmented;
 pub use shortcut::Shortcut;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
+pub use toast::{Toast, dismiss_toast, show_toast};
 pub use toggle::Toggle;
 pub use tooltip::{Tooltip, TooltipContent, Trigger as TooltipTrigger, WithTooltip};
 
 use gpui_kit::App;
 
-/// Initializes `gpui-base`, gives every `Root` window tooltips, and sets a
+/// Initializes `gpui-base`, gives every `Root` window toasts and tooltips, and sets a
 /// [`Theme`] for the current system appearance.
 pub fn init(cx: &mut App) {
     gpui_kit::base::init(cx);
+    // Tooltips last, so they draw over a toast's keycaps.
+    gpui_kit::base::Root::register_plugin(cx, toast::Layer::new);
     gpui_kit::base::Root::register_plugin(cx, tooltip::Layer::new);
     Theme::for_appearance(cx.window_appearance()).apply(cx);
 }

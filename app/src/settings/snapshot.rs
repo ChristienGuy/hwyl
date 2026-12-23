@@ -10,7 +10,7 @@
 //! shortcuts list re-renders; Accessibility missing, launch at login
 //! unavailable), `settings-recording-{light,dark}.png` (a row recording,
 //! after a plain key) and `settings-moved-{light,dark}.png` (Maximise took
-//! Left: steal notice with Undo, saved tint, Reset, Left half unbound), calls
+//! Left: toast with Undo, saved tint, Reset, Left half unbound), calls
 //! `open` again (logs the window count: stays 1), then quits.
 //!
 //! Recording shots don't write the config: the recorder is set directly.

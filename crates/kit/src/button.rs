@@ -49,6 +49,8 @@ pub struct Button {
     variant: Variant,
     size: ButtonSize,
     disabled: bool,
+    /// Violet text, for an action inside a raised surface (`Toast`).
+    accent: bool,
     children: SmallVec<[AnyElement; 2]>,
     on_click: Option<ClickHandler>,
 }
@@ -60,6 +62,7 @@ impl Button {
             variant,
             size: ButtonSize::default(),
             disabled: false,
+            accent: false,
             children: SmallVec::new(),
             on_click: None,
         }
@@ -87,6 +90,13 @@ impl Button {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Ghost only: violet text and a violet hover, as the hover fill would
+    /// match a raised surface.
+    pub(crate) fn accent(mut self) -> Self {
+        self.accent = true;
         self
     }
 
@@ -146,6 +156,13 @@ impl RenderOnce for Button {
                 c.border_strong,
                 c.surface_raised,
                 c.text,
+            ),
+            Variant::Ghost if self.accent => (
+                gpui_kit::transparent_black(),
+                c.violet,
+                gpui_kit::transparent_black(),
+                c.violet_soft,
+                c.violet,
             ),
             Variant::Ghost => (
                 gpui_kit::transparent_black(),

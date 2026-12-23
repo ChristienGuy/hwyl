@@ -1,0 +1,190 @@
+//! The open toast in a window, how long it stays, and drawing it.
+
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::base::{Presence, Root, RootPlugin, Transition};
+use gpui_kit::{
+    App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Task, Window, deferred, div, px,
+};
+
+use super::Toast;
+use crate::ActiveTheme as _;
+
+/// How long a toast stays. Long enough to read a line and reach its action.
+pub(crate) const LIFETIME: Duration = Duration::from_secs(6);
+/// How far a toast rises as it fades in.
+pub(super) const RISE: Pixels = px(8.);
+/// From the window's bottom edge: clear of a footer row, whose controls stay
+/// in reach.
+pub(crate) const BOTTOM: Pixels = px(64.);
+/// Over the window's content and its popups, under tooltips, so its own
+/// keycaps and button can show theirs.
+const PRIORITY: usize = gpui_kit::base::TOP_PRIORITY;
+
+pub(super) fn of(window: &Window, cx: &App) -> Option<Entity<Layer>> {
+    window.root::<Root>()??.read(cx).plugin::<Layer>()
+}
+
+struct Shown {
+    build: Rc<dyn Fn() -> Toast>,
+    /// Tells one toast's motion from the one it replaced.
+    serial: usize,
+    leaving: bool,
+}
+
+/// A window's toast. Registered in [`crate::init`]; every `Root` has one.
+pub(crate) struct Layer {
+    shown: Option<Shown>,
+    serial: usize,
+    /// Of [`LIFETIME`], what the open toast has left.
+    left: Duration,
+    /// When the countdown last started; `None` while it waits.
+    since: Option<Instant>,
+    hovered: bool,
+    /// Ends the countdown, or removes a toast once it has faded.
+    timer: Option<Task<()>>,
+}
+
+impl RootPlugin for Layer {
+    fn has_open_layers(&self, _: &App) -> bool {
+        self.shown.is_some()
+    }
+}
+
+impl Layer {
+    pub fn new(_: &mut Window, _: &mut Context<Self>) -> Self {
+        Self {
+            shown: None,
+            serial: 0,
+            left: LIFETIME,
+            since: None,
+            hovered: false,
+            timer: None,
+        }
+    }
+
+    pub fn show(&mut self, build: Rc<dyn Fn() -> Toast>, cx: &mut Context<Self>) {
+        self.serial += 1;
+        self.shown = Some(Shown {
+            build,
+            serial: self.serial,
+            leaving: false,
+        });
+        self.left = LIFETIME;
+        // The pointer may be where the old one was; the next move says.
+        self.hovered = false;
+        self.count_down(cx);
+        cx.notify();
+    }
+
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown.as_mut().filter(|s| !s.leaving) else {
+            return;
+        };
+        shown.leaving = true;
+        let serial = shown.serial;
+        let fade = if cx.reduce_motion() {
+            Duration::ZERO
+        } else {
+            cx.theme().motion.fade
+        };
+        self.since = None;
+        self.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(fade).await;
+            this.update(cx, |this, cx| {
+                if this.shown.as_ref().is_some_and(|s| s.serial == serial) {
+                    this.shown = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    fn count_down(&mut self, cx: &mut Context<Self>) {
+        let running = self.shown.as_ref().is_some_and(|s| !s.leaving) && !self.hovered;
+        if !running {
+            self.since = None;
+            self.timer = None;
+            return;
+        }
+        self.since = Some(cx.background_executor().now());
+        let left = self.left;
+        self.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left).await;
+            this.update(cx, |this, cx| this.dismiss(cx)).ok();
+        }));
+    }
+
+    fn set_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        if self.hovered == hovered || self.shown.as_ref().is_none_or(|s| s.leaving) {
+            return;
+        }
+        self.hovered = hovered;
+        if hovered {
+            if let Some(since) = self.since.take() {
+                let now = cx.background_executor().now();
+                self.left = self.left.saturating_sub(now.duration_since(since));
+            }
+            self.timer = None;
+        } else {
+            self.count_down(cx);
+        }
+    }
+}
+
+impl Render for Layer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let host = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .items_center()
+            .px(cx.theme().space.margin)
+            .pb(BOTTOM);
+        let Some(shown) = &self.shown else {
+            return host;
+        };
+        let motion = cx.theme().motion;
+        // In over `enter`, as a tooltip; out over `fade`, standing still.
+        let sample = Presence::new(ElementId::from(("toast", shown.serial)), !shown.leaving)
+            .transition(Transition::new(if shown.leaving {
+                motion.fade
+            } else {
+                motion.enter
+            }))
+            .sample(window, cx);
+        if !sample.should_render() {
+            return host;
+        }
+        let progress = sample.progress;
+        let rise = if shown.leaving {
+            px(0.)
+        } else {
+            RISE * (1. - progress)
+        };
+        let this = cx.weak_entity();
+        host.child(
+            deferred(
+                div()
+                    .id(("toast-host", shown.serial))
+                    .debug_selector(|| "toast".into())
+                    // Nothing behind it takes the pointer.
+                    .occlude()
+                    .on_hover(move |hovered, _, cx| {
+                        this.update(cx, |this, cx| this.set_hovered(*hovered, cx))
+                            .ok();
+                    })
+                    .relative()
+                    .top(rise)
+                    .opacity(progress)
+                    .child((shown.build)()),
+            )
+            .with_priority(PRIORITY),
+        )
+    }
+}

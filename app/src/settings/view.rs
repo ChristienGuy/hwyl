@@ -1,11 +1,14 @@
 //! The settings view: header, a permissions strip when one is missing,
 //! shortcuts grouped Snap / Window / Display, and a footer.
 
+use std::rc::Rc;
+
 use gpui_kit::{
-    Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div, point, px,
+    AnyWindowHandle, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div,
+    point, px,
 };
-use kit::{ActiveTheme, Theme};
+use kit::{ActiveTheme, Theme, Toast};
 
 use super::recorder::{Plain, Recorder};
 use super::status::{self, Snapshot};
@@ -32,6 +35,8 @@ pub struct Settings {
     pub(super) stopped_by_press: Option<geometry::Action>,
     /// Clears the saved tint.
     pub(super) untint: Option<Task<()>>,
+    /// For the toast layer, which belongs to the window rather than the view.
+    window: AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
     /// Dropped with the view when the window closes, which stops polling.
     _poll: Task<()>,
@@ -74,6 +79,7 @@ impl Settings {
             capture: None,
             stopped_by_press: None,
             untint: None,
+            window: this_window,
             _subscriptions: subscriptions,
             _poll: status::poll(cx),
         }
@@ -84,7 +90,20 @@ impl Settings {
     pub fn force_recorder(&mut self, recorder: Recorder, cx: &mut Context<Self>) {
         self.frozen = true;
         self.recorder = recorder;
+        self.announce(cx);
         cx.notify();
+    }
+
+    /// Shows `toast`, in place of any open one; `None` takes it away. After
+    /// this update, as the window may be mid-update.
+    pub(super) fn toast(&self, toast: Option<Rc<dyn Fn() -> Toast>>, cx: &mut Context<Self>) {
+        let window = self.window;
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| match toast {
+                Some(toast) => kit::show_toast(window, cx, move || toast()),
+                None => kit::dismiss_toast(window, cx),
+            });
+        });
     }
 }
 
