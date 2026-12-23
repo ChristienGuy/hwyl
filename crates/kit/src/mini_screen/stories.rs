@@ -13,6 +13,7 @@ pub(crate) fn mini_screen() -> Page {
          goes, the dashes where it was or can go next. Teal for halves and thirds, violet for \
          whole-window actions.",
     )
+    .not_for("a move to another display", "DisplayMove")
     .moves("Nothing moves. It shows the result, and lists hold many of them.")
     .child(Story::new(
         "Actions",
@@ -78,6 +79,7 @@ pub(crate) fn display_move() -> Page {
         "A window going to the display on its left or right. Always amber, so it reads apart \
          from moves within one display.",
     )
+    .not_for("a move within one display", "MiniScreen")
     .moves("Nothing moves, as for a mini screen.")
     .child(Story::new(
         "Directions",

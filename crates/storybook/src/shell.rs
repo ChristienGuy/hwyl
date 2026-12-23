@@ -220,6 +220,13 @@ impl Render for Shell {
             .collect();
         let t = cx.theme().clone();
         let c = t.colors;
+        let words = || {
+            div()
+                .max_w(px(560.))
+                .text_size(t.fonts.ui_size)
+                .line_height(px(20.))
+                .text_color(c.text_muted)
+        };
 
         div()
             .size_full()
@@ -256,22 +263,9 @@ impl Render for Shell {
                                     )
                                     .child(self.theme_switch(cx)),
                             )
-                            .child(
-                                div()
-                                    .max_w(px(560.))
-                                    .text_size(t.fonts.ui_size)
-                                    .line_height(px(20.))
-                                    .text_color(c.text_muted)
-                                    .child(page.usage()),
-                            )
-                            .children(page.motion().map(|motion| {
-                                div()
-                                    .max_w(px(560.))
-                                    .text_size(t.fonts.ui_size)
-                                    .line_height(px(20.))
-                                    .text_color(c.text_muted)
-                                    .child(motion)
-                            })),
+                            .child(words().child(page.usage()))
+                            .children(page.not_for_lines().map(|line| words().child(line)))
+                            .children(page.motion().map(|motion| words().child(motion))),
                     )
                     .children(stories),
             )

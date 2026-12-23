@@ -9,6 +9,7 @@ pub(crate) fn page() -> Page {
         "A setting that is on or off and applies at once. It draws no text, so put the \
          setting's name beside it and pass the same name to label for screen readers.",
     )
+    .not_for("something that happens once", "Button")
     .moves("The knob slides across (`slide`), and stretches towards the other side while pressed.")
     .child(Story::new(
         "On and off",

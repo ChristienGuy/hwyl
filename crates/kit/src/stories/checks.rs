@@ -104,6 +104,22 @@ fn page_problems(kit: &Source, pages: &[Page], parts: &[(&str, &str, &str)]) -> 
                 "{name}'s page has no stories. Add them in {stories}."
             ));
         }
+        if page.not_for.is_empty() {
+            problems.push(format!(
+                "{name}'s page doesn't say when to use something else. Add \
+                 `.not_for(\"a case\", \"what to use instead\")` in {stories}."
+            ));
+        }
+        for (_, instead) in &page.not_for {
+            let is_name = instead.starts_with(char::is_uppercase)
+                && instead.chars().all(char::is_alphanumeric);
+            if is_name && !pages.contains_key(instead) {
+                problems.push(format!(
+                    "{name}'s page says to use {instead} instead, which has no page. Change it in \
+                     {stories}."
+                ));
+            }
+        }
         for option in &component.options {
             let shown = used
                 .get(name.as_str())
@@ -565,7 +581,7 @@ mod tests {
     fn page(name: &'static str, stories: &[&'static str]) -> Page {
         let page = Page {
             group: "Components",
-            ..Page::new(name, "")
+            ..Page::new(name, "").not_for("a case", "some words")
         };
         stories.iter().fold(page, |page, story| {
             page.child(Story::drawn(story, |_, _| div().into_any_element()))
@@ -704,6 +720,23 @@ mod tests {
             page_problems(&kit, &pages, &[]),
             &["Dot's page has no stories", "\"Gone\" has no component"],
         );
+    }
+
+    #[test]
+    fn pages_name_an_alternative_that_exists() {
+        let kit = source(&[("dot.rs", "pub struct Dot; impl RenderOnce for Dot {}")]);
+        let silent = Page {
+            not_for: Vec::new(),
+            ..page("Dot", &["One"])
+        };
+        assert_problems(
+            page_problems(&kit, &[silent], &[]),
+            &["doesn't say when to use something else"],
+        );
+        let gone = page("Dot", &["One"]).not_for("a case", "Gone");
+        assert_problems(page_problems(&kit, &[gone], &[]), &["to use Gone instead"]);
+        let words = page("Dot", &["One"]).not_for("a case", "GPUI's own");
+        assert_problems(page_problems(&kit, &[words], &[]), &[]);
     }
 
     #[test]
