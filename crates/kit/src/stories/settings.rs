@@ -1,7 +1,7 @@
 //! Kit components together, laid out like Helm's settings window. Sample
 //! content: the real window is `app/src/settings/view.rs`.
 
-use gpui::{
+use gpui_kit::{
     AnyElement, App, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window, div, px,
 };
 
@@ -102,7 +102,7 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn permission(t: &Theme) -> gpui::Div {
+fn permission(t: &Theme) -> gpui_kit::Div {
     let red = t.colors.red;
     div()
         .flex()
@@ -125,7 +125,7 @@ fn permission(t: &Theme) -> gpui::Div {
         .child(Button::primary("open").child("Open Settings"))
 }
 
-fn muted(text: &'static str, t: &Theme) -> gpui::Div {
+fn muted(text: &'static str, t: &Theme) -> gpui_kit::Div {
     div()
         .text_size(px(12.))
         .text_color(t.colors.text_muted)

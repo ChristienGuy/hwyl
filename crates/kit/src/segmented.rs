@@ -1,12 +1,12 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{
+use gpui_kit::base::{Interpolate as _, Radio, RadioGroup, animation::ease_out_cubic};
+use gpui_kit::{
     App, Axis, Bounds, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement,
     Pixels, Point, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled, Window,
     canvas, div, prelude::FluentBuilder as _, px,
 };
-use gpui_base::{Interpolate as _, Radio, RadioGroup, animation::ease_out_cubic};
 
 use crate::{
     ActiveTheme,

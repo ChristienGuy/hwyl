@@ -1,7 +1,7 @@
 //! Small display drawings: one screen ([`MiniScreen`]) and a display move
 //! ([`DisplayMove`], two overlapping screens), drawn in the settings rows.
 
-use gpui::{
+use gpui_kit::{
     AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, Size,
     Styled, Window, div, prelude::FluentBuilder as _, px, size,
 };

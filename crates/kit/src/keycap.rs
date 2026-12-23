@@ -1,4 +1,4 @@
-use gpui::{
+use gpui_kit::{
     App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
 };

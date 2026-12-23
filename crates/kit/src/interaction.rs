@@ -8,7 +8,7 @@
 //! disabled); a forced one draws under them. Where both set the same property,
 //! give `hover_style` only to the controls it is for.
 
-use gpui::{
+use gpui_kit::{
     App, Div, ElementId, Entity, FocusHandle, InteractiveElement, MouseButton, Pixels,
     StyleRefinement, Styled, Window, div, px,
 };
@@ -53,7 +53,7 @@ impl<E: Styled> InteractionStyles for E {}
 
 #[cfg(feature = "stories")]
 fn refined<E: Styled>(mut element: E, style: &StyleRefinement) -> E {
-    use gpui::Refineable as _;
+    use gpui_kit::Refineable as _;
     element.style().refine(style);
     element
 }
@@ -137,7 +137,7 @@ impl Focus {
 
 #[cfg(all(test, feature = "stories"))]
 mod tests {
-    use gpui::{Styled as _, div};
+    use gpui_kit::{Styled as _, div};
 
     use super::InteractionStyles as _;
     use crate::stories::{State, with_forced};

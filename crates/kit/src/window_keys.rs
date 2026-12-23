@@ -3,7 +3,7 @@
 //! An accessory app has no main menu, so AppKit supplies no key equivalents
 //! for Quit or Close: bind them in GPUI instead.
 
-use gpui::{App, KeyBinding, actions};
+use gpui_kit::{App, KeyBinding, actions};
 
 actions!(kit, [Quit, CloseWindow]);
 

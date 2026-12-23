@@ -11,7 +11,7 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, bail};
-use gpui::{
+use gpui_kit::{
     AppContext as _, Context, IntoElement, ParentElement, Render, Styled, Window, div, px, size,
 };
 use image::{Rgba, RgbaImage};

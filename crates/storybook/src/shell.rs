@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui::{
+use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement, Pixels, Render, StatefulInteractiveElement as _, Styled, Subscription, Task,
     Window, div, prelude::FluentBuilder as _, px,
@@ -101,14 +101,14 @@ impl Shell {
                         .text_color(c.text_muted)
                         .child(page.group())
                 });
-                let item = gpui_base::Button::new(("page", ix))
+                let item = gpui_kit::base::Button::new(("page", ix))
                     .selected(open)
                     .justify_start()
                     .h(px(28.))
                     // With the border, in line with the headings.
                     .px(t.space.sm - px(2.))
                     .border_2()
-                    .border_color(gpui::transparent_black())
+                    .border_color(gpui_kit::transparent_black())
                     .rounded(t.radius.sm)
                     .text_size(px(13.))
                     .when(open, |b| b.bg(c.surface_raised))

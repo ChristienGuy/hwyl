@@ -22,7 +22,7 @@ Changing a component means steps 3 to 6 again: a new option needs a story, and t
 - Hover, press and focus go through `interaction.rs` (`hover_style`, `Press`, `Focus`), so the States story can draw them.
 - One control is one tab stop. Inside it, keys do what macOS's own control does.
 - Give it a screen-reader name: from its text, or a `label` option when it draws none.
-- Moving parts use `gpui_base::transition` with a `theme().motion` duration, as `toggle.rs` does, and are tested, usually in `motion_tests.rs`: midway, at rest, and with Reduce Motion.
+- Moving parts use `gpui_kit::base::transition` with a `theme().motion` duration, as `toggle.rs` does, and are tested, usually in `motion_tests.rs`: midway, at rest, and with Reduce Motion.
 
 ## The page
 

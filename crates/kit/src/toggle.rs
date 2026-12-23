@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
-use gpui::{
+use gpui_kit::base::{Switch, Transition, transition};
+use gpui_kit::{
     App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
     Styled, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_base::{Switch, Transition, transition};
 
 use crate::{
     ActiveTheme,
@@ -98,7 +98,7 @@ impl RenderOnce for Toggle {
         let travel = TRACK_W - thumb - INSET * 2.;
         // Track blends grey → violet with the thumb so the two move together.
         let off = c.track_off;
-        let track = gpui::Hsla {
+        let track = gpui_kit::Hsla {
             h: c.violet.h,
             s: off.s + (c.violet.s - off.s) * progress,
             l: off.l + (c.violet.l - off.l) * progress,
@@ -132,9 +132,9 @@ impl RenderOnce for Toggle {
                     .w(px(thumb))
                     .h(px(THUMB))
                     .rounded_full()
-                    .bg(gpui::white())
+                    .bg(gpui_kit::white())
                     .shadow(vec![
-                        gpui::BoxShadow::new(px(0.), px(1.), gpui::black().opacity(0.25))
+                        gpui_kit::BoxShadow::new(px(0.), px(1.), gpui_kit::black().opacity(0.25))
                             .blur_radius(px(2.)),
                     ]),
             )

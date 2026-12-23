@@ -31,12 +31,12 @@ pub use theme::{ActiveTheme, Mode, Theme};
 pub use toggle::Toggle;
 pub use tooltip::{Tooltip, TooltipContent, Trigger as TooltipTrigger, WithTooltip};
 
-use gpui::App;
+use gpui_kit::App;
 
 /// Initializes `gpui-base`, gives every `Root` window tooltips, and sets a
 /// [`Theme`] for the current system appearance.
 pub fn init(cx: &mut App) {
-    gpui_base::init(cx);
-    gpui_base::Root::register_plugin(cx, tooltip::Layer::new);
+    gpui_kit::base::init(cx);
+    gpui_kit::base::Root::register_plugin(cx, tooltip::Layer::new);
     cx.set_global(Theme::for_appearance(cx.window_appearance()));
 }

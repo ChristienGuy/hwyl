@@ -1,10 +1,10 @@
 //! What every control owes the keyboard and screen readers.
 
-use gpui::{
+use gpui_kit::base::Root;
+use gpui_kit::{
     AnyElement, AppContext as _, Context, IntoElement, Modifiers, ParentElement as _, Render,
     Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
 };
-use gpui_base::Root;
 
 use crate::{Button, Key, Keycap, Segmented, Toggle};
 
@@ -49,7 +49,7 @@ pub(crate) const CONTROLS: &[(&str, &[&str], Build)] = &[
     }),
 ];
 
-#[gpui::test]
+#[gpui_kit::test]
 fn focus_ring_is_for_the_keyboard_only(cx: &mut TestAppContext) {
     for (name, _, control) in CONTROLS {
         let cx = stage(cx, *control);
@@ -72,14 +72,14 @@ fn accessibility_tree(cx: &mut VisualTestContext) -> String {
 }
 
 /// A label is read by its value on macOS, not by its name.
-#[gpui::test]
+#[gpui_kit::test]
 fn keycap_is_read_by_its_full_name(cx: &mut TestAppContext) {
     let cx = stage(cx, || Keycap::new("x", Key::LEFT).into_any_element());
     let tree = accessibility_tree(cx);
     assert!(tree.contains(r#""value": "Left Arrow""#), "{tree}");
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn controls_have_accessible_names(cx: &mut TestAppContext) {
     for (control, names, build) in CONTROLS {
         let cx = stage(cx, *build);

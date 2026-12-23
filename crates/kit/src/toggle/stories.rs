@@ -1,4 +1,4 @@
-use gpui::{ParentElement as _, Styled as _, div, px};
+use gpui_kit::{ParentElement as _, Styled as _, div, px};
 
 use super::Toggle;
 use crate::stories::{Page, State, States, Story, example};

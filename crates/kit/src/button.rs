@@ -1,11 +1,11 @@
 use std::{rc::Rc, time::Duration};
 
-use gpui::{
+use gpui_kit::base::{Transition, transition};
+use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _, IntoElement,
     ParentElement, Pixels, RenderOnce, SharedString, Styled, StyledText, TextAlign, Window, canvas,
     div, point, prelude::FluentBuilder as _, px, relative,
 };
-use gpui_base::{Transition, transition};
 use smallvec::SmallVec;
 
 use crate::{
@@ -136,21 +136,21 @@ impl RenderOnce for Button {
             Variant::Primary => (
                 c.violet,
                 c.on_violet,
-                gpui::transparent_black(),
+                gpui_kit::transparent_black(),
                 c.violet.opacity(0.88),
                 c.on_violet,
             ),
             Variant::Outline => (
-                gpui::transparent_black(),
+                gpui_kit::transparent_black(),
                 c.text,
                 c.border_strong,
                 c.surface_raised,
                 c.text,
             ),
             Variant::Ghost => (
-                gpui::transparent_black(),
+                gpui_kit::transparent_black(),
                 c.text_muted,
-                gpui::transparent_black(),
+                gpui_kit::transparent_black(),
                 c.surface_raised,
                 c.text,
             ),
@@ -177,7 +177,7 @@ impl RenderOnce for Button {
             });
 
         press
-            .track(gpui_base::Button::new(self.id))
+            .track(gpui_kit::base::Button::new(self.id))
             .group(GROUP)
             .track_focus(&focus.handle)
             .disabled(self.disabled)
@@ -197,7 +197,7 @@ impl RenderOnce for Button {
             .text_color(fg)
             .font_family(t.fonts.ui.clone())
             .text_size(text)
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .when(!self.disabled, |b| b.cursor_pointer())
             .hover_style(|s| s.text_color(hover_fg))
             .styles(|s| s.disabled(|s| s.opacity(0.4)))

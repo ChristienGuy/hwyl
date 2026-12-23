@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use gpui::{
+use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
     InspectorElementId, IntoElement, LayoutId, MouseExitEvent, MouseMoveEvent, ParentElement,
     Pixels, RenderOnce, SharedString, Styled, Window, px,
@@ -49,7 +49,7 @@ impl RenderOnce for Tooltip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let c = t.colors;
-        gpui_base::Tooltip::new("tooltip")
+        gpui_kit::base::Tooltip::new("tooltip")
             .flex()
             .items_center()
             .gap(t.space.sm)
@@ -60,10 +60,10 @@ impl RenderOnce for Tooltip {
             .border_color(c.text.opacity(0.12))
             .rounded(t.radius.md)
             .shadow(vec![
-                gpui::BoxShadow::new(
+                gpui_kit::BoxShadow::new(
                     px(0.),
                     px(2.),
-                    gpui::black().opacity(if t.mode.is_dark() { 0.4 } else { 0.1 }),
+                    gpui_kit::black().opacity(if t.mode.is_dark() { 0.4 } else { 0.1 }),
                 )
                 .blur_radius(px(8.)),
             ])
@@ -116,7 +116,7 @@ impl<F: Fn() -> Tooltip + 'static> TooltipContent for F {
 /// })
 /// ```
 ///
-/// The window's root view must be a `gpui_base::Root`; in any other window
+/// The window's root view must be a `gpui_kit::base::Root`; in any other window
 /// nothing shows. Whatever covers part of a window should
 /// `.occlude()`, or elements behind it show theirs through it. Inside a
 /// tooltip, only the content shows, never a second tooltip.
