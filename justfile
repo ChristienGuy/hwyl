@@ -22,13 +22,15 @@ bundle:
     codesign --verify --strict {{app}}
     @echo "built {{app}}"
 
-# Copy the bundle to ~/Applications (replacing any previous copy)
+# Copy the bundle to /Applications (replacing any previous copy)
 install: bundle
     -osascript -e 'tell application id "me.chrisguy.helm" to quit' 2>/dev/null
+    rm -rf /Applications/Helm.app
+    ditto {{app}} /Applications/Helm.app
+    @# Old install location: a second copy confuses Launch Services.
+    -[ -e ~/Applications/Helm.app ] && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u ~/Applications/Helm.app
     rm -rf ~/Applications/Helm.app
-    mkdir -p ~/Applications
-    ditto {{app}} ~/Applications/Helm.app
-    @echo "installed ~/Applications/Helm.app"
+    @echo "installed /Applications/Helm.app"
 
 # Bundle and launch
 run: bundle

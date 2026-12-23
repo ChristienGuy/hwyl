@@ -22,7 +22,7 @@ Needs Rust (stable) and [`just`](https://github.com/casey/just).
 just cert          # once: self-signed "Helm Dev" code-signing identity in the login keychain
 just bundle        # release build -> signed target/Helm.app
 just run           # bundle + launch
-just install       # bundle + copy to ~/Applications/Helm.app
+just install       # bundle + copy to /Applications/Helm.app
 just storybook     # kit components, one page each; `just storybook button` opens at one
 just stories-check # compare every story with its picture; `just stories-accept` keeps the new ones
 just test          # every test
