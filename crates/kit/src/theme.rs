@@ -217,10 +217,60 @@ impl Theme {
         Self::new(appearance.into())
     }
 
-    /// Replaces the global theme and redraws every window.
+    /// Replaces the global theme, mirrors it into `gpui-base`'s tokens, and
+    /// redraws every window.
     pub fn apply(self, cx: &mut App) {
+        self.install_base_tokens(cx);
         cx.set_global(self);
         cx.refresh_windows();
+    }
+
+    /// Copies the tokens that have a `gpui-base` role into its theme, for
+    /// what base draws itself (scrollbars, text selection, inputs). Roles with
+    /// no match here keep base's default for the same appearance.
+    fn install_base_tokens(&self, cx: &mut App) {
+        let c = &self.colors;
+        let base = gpui_kit::base::Theme::global_mut(cx);
+        let (appearance, mut colors) = match self.mode {
+            Mode::Light => (
+                gpui_kit::base::ThemeAppearance::Light,
+                gpui_kit::base::ColorTokens::light(),
+            ),
+            Mode::Dark => (
+                gpui_kit::base::ThemeAppearance::Dark,
+                gpui_kit::base::ColorTokens::dark(),
+            ),
+        };
+        base.appearance = appearance;
+
+        colors.background = c.background;
+        colors.foreground = c.text;
+        colors.surface = c.surface;
+        colors.surface_foreground = c.text;
+        colors.primary = c.violet;
+        colors.primary_foreground = c.on_violet;
+        colors.muted_foreground = c.text_muted;
+        colors.accent = c.surface_raised;
+        colors.accent_foreground = c.text;
+        colors.destructive = c.red;
+        colors.border = c.border;
+        colors.input = c.border_strong;
+        colors.ring = c.violet;
+        colors.selection = c.violet_soft;
+
+        let tokens = &mut base.tokens;
+        tokens.colors = colors;
+        tokens.radius.sm = self.radius.sm;
+        tokens.radius.md = self.radius.md;
+        tokens.radius.lg = self.radius.lg;
+        tokens.spacing.xs = self.space.xs;
+        tokens.spacing.sm = self.space.sm;
+        tokens.spacing.md = self.space.md;
+        tokens.spacing.lg = self.space.lg;
+        tokens.spacing.xl = self.space.xl;
+        tokens.spacing.xxl = self.space.xxl;
+        tokens.typography.sans = self.fonts.ui.clone();
+        tokens.typography.mono = self.fonts.mono.clone();
     }
 }
 
@@ -255,4 +305,76 @@ pub fn follow_reduce_motion<T: 'static>(window: &mut Window, cx: &mut Context<T>
             gpui_kit::base::apply_system_reduce_motion(cx);
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+
+    fn assert_base_matches(cx: &App, mode: Mode) {
+        let ours = cx.theme();
+        assert_eq!(ours.mode, mode);
+        let base = gpui_kit::base::Theme::global(cx);
+        let want = match mode {
+            Mode::Light => gpui_kit::base::ThemeAppearance::Light,
+            Mode::Dark => gpui_kit::base::ThemeAppearance::Dark,
+        };
+        assert_eq!(base.appearance, want);
+
+        let (c, b) = (&ours.colors, &base.tokens.colors);
+        assert_eq!(b.background, c.background);
+        assert_eq!(b.foreground, c.text);
+        assert_eq!(b.surface, c.surface);
+        assert_eq!(b.surface_foreground, c.text);
+        assert_eq!(b.primary, c.violet);
+        assert_eq!(b.primary_foreground, c.on_violet);
+        assert_eq!(b.muted_foreground, c.text_muted);
+        assert_eq!(b.accent, c.surface_raised);
+        assert_eq!(b.accent_foreground, c.text);
+        assert_eq!(b.destructive, c.red);
+        assert_eq!(b.border, c.border);
+        assert_eq!(b.input, c.border_strong);
+        assert_eq!(b.ring, c.violet);
+        assert_eq!(b.selection, c.violet_soft);
+        assert!(b.selection.a < 1., "selection is drawn under the glyphs");
+
+        let base_default = match mode {
+            Mode::Light => gpui_kit::base::ColorTokens::light(),
+            Mode::Dark => gpui_kit::base::ColorTokens::dark(),
+        };
+        assert_eq!(b.secondary, base_default.secondary, "no role of ours");
+        assert_eq!(b.muted, base_default.muted, "no role of ours");
+
+        let t = &base.tokens;
+        assert_eq!(
+            (t.radius.sm, t.radius.md, t.radius.lg),
+            (ours.radius.sm, ours.radius.md, ours.radius.lg)
+        );
+        assert_eq!(t.spacing.xs, ours.space.xs);
+        assert_eq!(t.spacing.xxl, ours.space.xxl);
+        assert_eq!(t.typography.sans, ours.fonts.ui);
+        assert_eq!(t.typography.mono, ours.fonts.mono);
+    }
+
+    #[gpui_kit::test]
+    fn init_mirrors_the_palette_into_base_tokens(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        cx.update(|cx| {
+            let mode = cx.theme().mode;
+            assert_base_matches(cx, mode);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn apply_mirrors_light_and_dark_into_base_tokens(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        for mode in [Mode::Dark, Mode::Light, Mode::Dark] {
+            cx.update(|cx| {
+                Theme::new(mode).apply(cx);
+                assert_base_matches(cx, mode);
+            });
+        }
+    }
 }

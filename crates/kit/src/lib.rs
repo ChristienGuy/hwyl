@@ -38,5 +38,5 @@ use gpui_kit::App;
 pub fn init(cx: &mut App) {
     gpui_kit::base::init(cx);
     gpui_kit::base::Root::register_plugin(cx, tooltip::Layer::new);
-    cx.set_global(Theme::for_appearance(cx.window_appearance()));
+    Theme::for_appearance(cx.window_appearance()).apply(cx);
 }
