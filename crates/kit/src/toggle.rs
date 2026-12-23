@@ -1,12 +1,12 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, div, prelude::FluentBuilder as _, px,
+    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::{Switch, Transition, transition};
 
-use crate::{ActiveTheme, focus_ring};
+use crate::{ActiveTheme, interaction::Focus};
 
 type ChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
@@ -63,6 +63,7 @@ impl Toggle {
 
 impl RenderOnce for Toggle {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = Focus::of(&self.id, window, cx);
         let progress: f32 = transition(
             ElementId::from((self.id.clone(), "thumb")),
             if self.checked { 1.0 } else { 0.0 },
@@ -83,6 +84,7 @@ impl RenderOnce for Toggle {
         };
 
         Switch::new(self.id)
+            .track_focus(&focus.handle)
             .checked(self.checked)
             .disabled(self.disabled)
             .when_some(self.label, |s, l| s.accessibility_label(l))
@@ -97,7 +99,6 @@ impl RenderOnce for Toggle {
             .bg(track)
             .when(self.disabled, |s| s.opacity(0.45))
             .when(!self.disabled, |s| s.cursor_pointer())
-            .focus_visible(|s| s.shadow(focus_ring(c.violet_soft)))
             .child(
                 // Always white: a theme-coloured thumb vanished (went black) in dark mode.
                 div()
@@ -112,5 +113,6 @@ impl RenderOnce for Toggle {
                             .blur_radius(px(2.)),
                     ]),
             )
+            .children(focus.ring(px(TRACK_H / 2.), px(0.), cx))
     }
 }
