@@ -24,6 +24,8 @@ pub struct StatusDot {
 }
 
 impl StatusDot {
+    /// `id` must be unique among its siblings: dots that share one share a
+    /// fade, and never settle if their statuses differ.
     pub fn new(id: impl Into<ElementId>, status: Status) -> Self {
         Self {
             id: id.into(),
@@ -53,7 +55,7 @@ impl Mix {
         transition((id, "mix"), target, fade, window, cx)
     }
 
-    fn color(self, cx: &App) -> Hsla {
+    pub fn color(self, cx: &App) -> Hsla {
         let c = cx.theme().colors;
         // At rest, the token exactly.
         for (share, color) in [

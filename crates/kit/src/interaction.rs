@@ -81,11 +81,14 @@ impl Press {
                 }
             }
         };
-        let (down, up, up_out) = (set(true), set(false), set(false));
+        let (down, up, left_out, right_out) = (set(true), set(false), set(false), set(false));
         control
             .on_mouse_down(MouseButton::Left, move |_, _, cx| down(cx))
-            .on_mouse_up(MouseButton::Left, move |_, _, cx| up(cx))
-            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| up_out(cx))
+            // Any button, as macOS ends a press as a right one if Ctrl went
+            // down meanwhile. Captured, so no handler can keep it from here.
+            .capture_any_mouse_up(move |_, _, cx| up(cx))
+            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| left_out(cx))
+            .on_mouse_up_out(MouseButton::Right, move |_, _, cx| right_out(cx))
     }
 }
 

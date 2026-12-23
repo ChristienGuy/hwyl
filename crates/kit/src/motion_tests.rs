@@ -3,11 +3,15 @@
 use std::time::Duration;
 
 use gpui::{
-    Bounds, Context, Entity, IntoElement, Modifiers, MouseButton, ParentElement as _, Pixels,
+    Bounds, Context, Entity, Hsla, IntoElement, Modifiers, MouseButton, ParentElement as _, Pixels,
     Point, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
-use crate::{ActiveTheme as _, Segmented, Status, Theme, Toggle, status_dot::Mix, theme::Motion};
+use crate::{
+    ActiveTheme as _, Segmented, Status, Theme, Toggle,
+    status_dot::Mix,
+    theme::{Motion, Palette},
+};
 
 const FRAME: Duration = Duration::from_millis(1);
 
@@ -17,11 +21,18 @@ struct Stage {
     option: usize,
     status: Status,
     mix: Option<Mix>,
+    /// What `mix` comes to in the current theme.
+    color: Option<Hsla>,
+    /// The toggle's handler keeps the click to itself.
+    stops_clicks: bool,
 }
 
 impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.mix = Some(Mix::of("dot".into(), self.status, window, cx));
+        let mix = Mix::of("dot".into(), self.status, window, cx);
+        self.mix = Some(mix);
+        self.color = Some(mix.color(cx));
+        let stops_clicks = self.stops_clicks;
         let at = |y: f32| div().absolute().top(px(y)).left(px(0.)).flex();
         let stage = cx.entity();
         div()
@@ -30,6 +41,9 @@ impl Render for Stage {
                 at(0.).child(Toggle::new("toggle").checked(self.on).on_change({
                     let stage = stage.clone();
                     move |on, _, cx| {
+                        if stops_clicks {
+                            cx.stop_propagation();
+                        }
                         stage.update(cx, |stage, cx| {
                             stage.on = on;
                             cx.notify();
@@ -63,17 +77,20 @@ fn stage(cx: &mut TestAppContext) -> (Entity<Stage>, &mut VisualTestContext) {
         option: 0,
         status: Status::Error,
         mix: None,
+        color: None,
+        stops_clicks: false,
     });
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     (stage, cx)
 }
 
-/// Moves the clock and draws again, as an animation frame would.
-fn wait(stage: &Entity<Stage>, cx: &mut VisualTestContext, time: Duration) {
+/// Moves the clock and runs the next frame, if anything asked for one.
+fn wait(cx: &mut VisualTestContext, time: Duration) -> bool {
     cx.executor().advance_clock(time);
-    stage.update(cx, |_, cx| cx.notify());
+    let asked = cx.update(|window, cx| window.simulate_next_frame(cx));
     cx.run_until_parked();
+    asked > 0
 }
 
 fn motion(cx: &mut VisualTestContext) -> Motion {
@@ -100,13 +117,13 @@ fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
 
 #[gpui::test]
 fn toggle_thumb_slides(cx: &mut TestAppContext) {
-    let (stage, cx) = stage(cx);
+    let (_, cx) = stage(cx);
     let slide = motion(cx).slide;
     let off = thumb(cx);
     click(cx, TOGGLE);
-    wait(&stage, cx, slide / 2);
+    wait(cx, slide / 2);
     let halfway = thumb(cx);
-    wait(&stage, cx, slide);
+    wait(cx, slide);
     let on = thumb(cx);
     assert!(off.left() < halfway.left() && halfway.left() < on.left());
     assert_eq!(on.left(), px(16.));
@@ -123,11 +140,11 @@ fn toggle_thumb_stretches_while_pressed(cx: &mut TestAppContext) {
             cx.notify();
         });
         cx.run_until_parked();
-        wait(&stage, cx, slide);
+        wait(cx, slide);
         let rest = thumb(cx);
         cx.simulate_mouse_down(TOGGLE, MouseButton::Left, Modifiers::default());
         cx.run_until_parked();
-        wait(&stage, cx, slide);
+        wait(cx, slide);
         let pressed = thumb(cx);
         assert_eq!(pressed.size.width, rest.size.width + px(4.));
         assert_eq!(pressed.size.height, rest.size.height);
@@ -142,30 +159,98 @@ fn toggle_thumb_stretches_while_pressed(cx: &mut TestAppContext) {
         cx.simulate_mouse_move(away, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(away, MouseButton::Left, Modifiers::default());
         cx.run_until_parked();
-        wait(&stage, cx, slide);
+        wait(cx, slide);
         assert_eq!(thumb(cx), rest);
     }
 }
 
 #[gpui::test]
-fn segmented_fill_slides_to_the_clicked_option(cx: &mut TestAppContext) {
+fn toggle_lets_go_however_the_press_ends(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
+    let slide = motion(cx).slide;
+    let rest = thumb(cx).size;
+    let away = point(px(300.), px(300.));
+    // Pressing Ctrl meanwhile makes macOS end it as a right click.
+    for at in [TOGGLE, away] {
+        cx.simulate_mouse_down(TOGGLE, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        wait(cx, slide);
+        assert_ne!(thumb(cx).size, rest);
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::control());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::control());
+        cx.run_until_parked();
+        wait(cx, slide);
+        assert_eq!(thumb(cx).size, rest, "let go at {at:?}");
+    }
+    // A handler that keeps the click to itself.
+    stage.update(cx, |stage, cx| {
+        stage.stops_clicks = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let on = stage.read_with(cx, |stage, _| stage.on);
+    click(cx, TOGGLE);
+    assert_ne!(stage.read_with(cx, |stage, _| stage.on), on);
+    wait(cx, slide);
+    assert_eq!(thumb(cx).size, rest);
+}
+
+#[gpui::test]
+fn nothing_draws_once_it_has_arrived(cx: &mut TestAppContext) {
+    let (stage, cx) = stage(cx);
+    let longest = motion(cx).fade;
+    // GPUI asks for one itself when a window opens.
+    wait(cx, FRAME);
+    assert!(!wait(cx, FRAME), "at first");
+    click(cx, TOGGLE);
+    click(cx, SECOND);
+    stage.update(cx, |stage, cx| {
+        stage.status = Status::Ok;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(wait(cx, longest));
+    assert!(!wait(cx, FRAME));
+}
+
+#[gpui::test]
+fn segmented_fill_slides_to_the_clicked_option(cx: &mut TestAppContext) {
+    let (_, cx) = stage(cx);
     let slide = motion(cx).slide;
     assert_eq!(fill(cx), None);
     click(cx, SECOND);
     let start = fill(cx).unwrap();
     // Exactly over the first option: inside the border and padding.
     assert_eq!(start.origin, point(px(3.), px(103.)));
-    wait(&stage, cx, slide / 2);
+    wait(cx, slide / 2);
     let halfway = fill(cx).unwrap();
     assert!(start.left() < halfway.left());
 
     // Changing one's mind turns it round from where it is.
     click(cx, FIRST);
     assert_eq!(fill(cx), Some(halfway));
-    wait(&stage, cx, slide / 2);
+    wait(cx, slide / 2);
     assert!(fill(cx).unwrap().left() < halfway.left());
-    wait(&stage, cx, slide);
+    wait(cx, slide);
+    assert_eq!(fill(cx), None);
+
+    click(cx, SECOND);
+    wait(cx, slide - FRAME);
+    let end = fill(cx).unwrap();
+    assert!((end.left() - start.right() - px(2.)).abs() < px(0.1));
+    wait(cx, FRAME);
+    assert_eq!(fill(cx), None);
+}
+
+#[gpui::test]
+fn segmented_slides_only_for_its_own_click(cx: &mut TestAppContext) {
+    let (stage, cx) = stage(cx);
+    click(cx, TOGGLE);
+    stage.update(cx, |stage, cx| {
+        stage.option = 2;
+        cx.notify();
+    });
+    cx.run_until_parked();
     assert_eq!(fill(cx), None);
 }
 
@@ -174,7 +259,7 @@ fn segmented_arrow_keys_are_instant(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     click(cx, SECOND);
     let slide = motion(cx).slide;
-    wait(&stage, cx, slide);
+    wait(cx, slide);
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
     assert_eq!(stage.read_with(cx, |stage, _| stage.option), 2);
@@ -192,18 +277,19 @@ fn status_dot_fades_between_statuses_but_not_themes(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    wait(&stage, cx, fade / 2);
+    wait(cx, fade / 2);
     let halfway = mix(cx);
     assert!(halfway.ok > 0. && halfway.ok < 1., "{halfway:?}");
     assert!((halfway.ok + halfway.error - 1.).abs() < 0.001);
-    wait(&stage, cx, fade);
+    wait(cx, fade);
     let ok = mix(cx);
     assert_eq!((ok.ok, ok.error), (1., 0.));
     assert_ne!(ok, error);
 
     cx.update(|_, cx| Theme::new(crate::Mode::Dark).apply(cx));
     cx.run_until_parked();
-    assert_eq!(mix(cx), ok);
+    let color = stage.read_with(cx, |stage, _| stage.color);
+    assert_eq!(color, Some(Palette::dark().green), "the first frame");
 }
 
 #[gpui::test]
@@ -212,12 +298,12 @@ fn reduce_motion_makes_everything_instant(cx: &mut TestAppContext) {
     cx.update(|_, cx| cx.set_reduce_motion(true));
 
     click(cx, TOGGLE);
-    wait(&stage, cx, FRAME);
+    wait(cx, FRAME);
     assert_eq!(thumb(cx).left(), px(16.));
 
     cx.simulate_mouse_down(TOGGLE, MouseButton::Left, Modifiers::default());
     cx.run_until_parked();
-    wait(&stage, cx, FRAME);
+    wait(cx, FRAME);
     assert_eq!(thumb(cx).size.width, px(18.));
 
     click(cx, SECOND);

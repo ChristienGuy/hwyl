@@ -9,7 +9,8 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Global, Hsla, Pixels, SharedString, Subscription, Window, WindowAppearance, px, rgb, rgba,
+    App, Context, Global, Hsla, Pixels, SharedString, Subscription, Window, WindowAppearance, px,
+    rgb, rgba,
 };
 
 /// Which palette a [`Theme`] carries.
@@ -254,11 +255,24 @@ pub fn sync_system(cx: &mut App) {
     }
 }
 
-/// Applies `window`'s appearance now and on every system light/dark change.
+/// Applies `window`'s appearance now and on every system light/dark change,
+/// and Reduce Motion whenever the window comes to the front: macOS doesn't say
+/// when that changes, but it is changed in another app.
 /// Keep the subscription alive for as long as the theme should follow.
-pub fn follow_system(window: &mut Window, cx: &mut App) -> Subscription {
+pub fn follow_system<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Subscription {
     Theme::for_appearance(window.appearance()).apply(cx);
-    window.observe_window_appearance(|window, cx| {
+    let appearance = window.observe_window_appearance(|window, cx| {
         Theme::for_appearance(window.appearance()).apply(cx);
+    });
+    Subscription::join(appearance, follow_reduce_motion(window, cx))
+}
+
+/// The Reduce Motion half of [`follow_system`], for a window with a theme of
+/// its own.
+pub fn follow_reduce_motion<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Subscription {
+    cx.observe_window_activation(window, |_, window, cx| {
+        if window.is_window_active() {
+            gpui_base::apply_system_reduce_motion(cx);
+        }
     })
 }
