@@ -15,6 +15,7 @@
 
 #[cfg(test)]
 mod checks;
+mod design;
 mod example;
 mod foundations;
 mod settings;

@@ -1,4 +1,4 @@
-//! The theme's tokens. Each group is destructured with no `..`, so a new
+//! The theme's tokens, with their jobs from `DESIGN.md`. Each group is destructured with no `..`, so a new
 //! colour, font, space or radius doesn't compile until it is shown here.
 
 use gpui::{
@@ -7,7 +7,7 @@ use gpui::{
 };
 use gpui_base::{ReducedMotion, Transition, transition};
 
-use super::{Page, Story};
+use super::{Page, Story, design::job};
 use crate::{
     ActiveTheme as _, Button, Theme,
     mini_screen::{SCREEN, WINDOW},
@@ -81,41 +81,29 @@ fn palette(cx: &App) -> AnyElement {
         red,
     } = t.colors;
     let rows = [
-        ("background", background, "Window background"),
-        ("surface", surface, "Floating panels, like the HUD"),
-        (
-            "surface_raised",
-            surface_raised,
-            "Tooltips, and hover on quiet buttons",
-        ),
-        ("border", border, "Dividers and panel edges"),
-        (
-            "border_strong",
-            border_strong,
-            "Edges: keycaps, outline buttons, mini screens",
-        ),
-        ("track_off", track_off, "A toggle that is off"),
-        ("text", text, "Body text"),
-        ("text_muted", text_muted, "Secondary text"),
-        (
-            "violet",
-            violet,
-            "Hyper, primary action, selection, focus, whole-window moves",
-        ),
-        ("on_violet", on_violet, "Text on a violet fill"),
-        ("violet_soft", violet_soft, "Behind the selected option"),
-        ("teal", teal, "Halves and thirds"),
-        ("amber", amber, "Display moves, warnings"),
-        ("green", green, "Working"),
-        ("red", red, "Not working"),
+        ("background", background),
+        ("surface", surface),
+        ("surface_raised", surface_raised),
+        ("border", border),
+        ("border_strong", border_strong),
+        ("track_off", track_off),
+        ("text", text),
+        ("text_muted", text_muted),
+        ("violet", violet),
+        ("on_violet", on_violet),
+        ("violet_soft", violet_soft),
+        ("teal", teal),
+        ("amber", amber),
+        ("green", green),
+        ("red", red),
     ];
     column(t)
-        .children(rows.map(|(name, color, job)| {
+        .children(rows.map(|(name, color)| {
             line(t)
                 .child(swatch(color, t))
                 .child(token(name, t))
                 .child(value(hex(color), t).w(px(96.)))
-                .child(job)
+                .child(job(&format!("colors.{name}")))
         }))
         .into_any_element()
 }
@@ -285,7 +273,13 @@ fn spacing(cx: &App) -> AnyElement {
             line(t)
                 .child(token(name, t))
                 .child(value(step.to_string(), t).w(px(48.)))
-                .child(div().w(step).h(t.space.lg).bg(t.colors.violet))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(48.))
+                        .child(div().w(step).h(t.space.lg).bg(t.colors.violet)),
+                )
+                .child(job(&format!("space.{name}")))
         }))
         .into_any_element()
 }
@@ -293,15 +287,11 @@ fn spacing(cx: &App) -> AnyElement {
 fn radii(cx: &App) -> AnyElement {
     let t = cx.theme();
     let Radii { sm, md, lg } = t.radius;
-    let steps = [
-        ("sm", sm, "Keycaps, segments"),
-        ("md", md, "Buttons, tooltips"),
-        ("lg", lg, "Notices"),
-    ];
+    let steps = [("sm", sm), ("md", md), ("lg", lg)];
     div()
         .flex()
         .gap(t.space.xl)
-        .children(steps.map(|(name, radius, job)| {
+        .children(steps.map(|(name, radius)| {
             div()
                 .flex()
                 .flex_col()
@@ -309,7 +299,7 @@ fn radii(cx: &App) -> AnyElement {
                 .text_size(t.fonts.ui_size)
                 .child(bordered(radius, t.colors.border_strong).size(px(96.)))
                 .child(value(format!("{name}  {radius}"), t))
-                .child(job)
+                .child(job(&format!("radius.{name}")))
         }))
         .into_any_element()
 }
@@ -367,14 +357,10 @@ fn edges(cx: &App) -> AnyElement {
 fn durations(window: &mut Window, cx: &mut App) -> AnyElement {
     let t = cx.theme().clone();
     let Motion { enter, slide, fade } = t.motion;
-    let rows = [
-        ("enter", enter, "A tooltip appears"),
-        ("slide", slide, "A toggle or selected fill moves"),
-        ("fade", fade, "A status dot changes colour"),
-    ];
+    let rows = [("enter", enter), ("slide", slide), ("fade", fade)];
     let (track, block) = (px(160.), px(24.));
     column(&t)
-        .children(rows.map(|(name, duration, job)| {
+        .children(rows.map(|(name, duration)| {
             let played =
                 window.use_keyed_state((ElementId::from(name), "played"), cx, |_, _| false);
             let at: f32 = transition(
@@ -411,7 +397,7 @@ fn durations(window: &mut Window, cx: &mut App) -> AnyElement {
                             played.write(cx, now);
                         }),
                 )
-                .child(job)
+                .child(job(&format!("motion.{name}")))
         }))
         .into_any_element()
 }
