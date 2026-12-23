@@ -9,6 +9,7 @@ pub(crate) fn page() -> Page {
         "A setting that is on or off and applies at once. It draws no text, so put the \
          setting's name beside it and pass the same name to label for screen readers.",
     )
+    .moves("The knob slides across (`slide`), and stretches towards the other side while pressed.")
     .child(Story::new(
         "On and off",
         example! { |window, cx|
@@ -26,17 +27,22 @@ pub(crate) fn page() -> Page {
         },
     ))
     .child(
-        States::new(&[State::Default, State::Focus, State::Disabled])
-            .row("On", |state| {
-                Toggle::new("on")
-                    .label("On")
-                    .checked(true)
-                    .disabled(state.is_disabled())
-            })
-            .row("Off", |state| {
-                Toggle::new("off")
-                    .label("Off")
-                    .disabled(state.is_disabled())
-            }),
+        States::new(&[
+            State::Default,
+            State::Pressed,
+            State::Focus,
+            State::Disabled,
+        ])
+        .row("On", |state| {
+            Toggle::new("on")
+                .label("On")
+                .checked(true)
+                .disabled(state.is_disabled())
+        })
+        .row("Off", |state| {
+            Toggle::new("off")
+                .label("Off")
+                .disabled(state.is_disabled())
+        }),
     )
 }

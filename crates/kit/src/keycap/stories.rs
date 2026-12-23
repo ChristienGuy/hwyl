@@ -9,6 +9,7 @@ pub(crate) fn page() -> Page {
         "One key of a shortcut, always the same square. Hovering shows the key's full name, \
          which screen readers get too. Not a button: it shows a key, it doesn't press one.",
     )
+    .moves("Nothing moves: it shows a key, so there is no change to follow.")
     .child(Story::new(
         "Shortcut",
         example! {

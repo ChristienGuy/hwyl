@@ -14,6 +14,10 @@ pub(crate) fn page() -> Page {
          straight away, and Escape hides it. Text and dots take no focus, so theirs needs a \
          pointer. A screen reader may miss it, so never the only place something is said.",
     )
+    .moves(
+        "The first one fades in and rises (`enter`). Neighbours, keyboard focus and closing \
+         are instant.",
+    )
     .child(Story::new(
         "On any element",
         example! {
@@ -24,7 +28,7 @@ pub(crate) fn page() -> Page {
                 .with_tooltip("save-tip", "Nothing has changed"),
             // The text says what is wrong; the tooltip only adds to it.
             div().flex().items_center().gap(px(8.))
-                .child(StatusDot::new(Status::Warn))
+                .child(StatusDot::new("status", Status::Warn))
                 .child("Needs approval")
                 .with_tooltip("status-tip", "In System Settings, under Login Items"),
             "Plain text"

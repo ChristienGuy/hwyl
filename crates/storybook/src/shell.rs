@@ -257,7 +257,15 @@ impl Render for Shell {
                                     .line_height(px(20.))
                                     .text_color(c.text_muted)
                                     .child(page.usage()),
-                            ),
+                            )
+                            .children(page.motion().map(|motion| {
+                                div()
+                                    .max_w(px(560.))
+                                    .text_size(t.fonts.ui_size)
+                                    .line_height(px(20.))
+                                    .text_color(c.text_muted)
+                                    .child(motion)
+                            })),
                     )
                     .children(stories),
             )

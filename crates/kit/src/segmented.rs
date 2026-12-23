@@ -1,10 +1,12 @@
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Axis, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, prelude::FluentBuilder as _, px,
+    App, Axis, Bounds, ElementId, InteractiveElement as _, IntoElement, ParentElement, Pixels,
+    Point, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
-use gpui_base::{Radio, RadioGroup};
+use gpui_base::{Interpolate as _, Radio, RadioGroup, animation::ease_out_cubic};
 
 use crate::{
     ActiveTheme,
@@ -17,7 +19,8 @@ pub(crate) mod stories;
 type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// A single-choice segmented control (radio-group semantics: one tab stop,
-/// arrow keys move and select).
+/// arrow keys move and select). The fill slides to an option picked with the
+/// pointer.
 ///
 /// ```ignore
 /// Segmented::new("mode")
@@ -68,6 +71,58 @@ impl Segmented {
     }
 }
 
+/// The selected fill's slide from one option to another. At rest each option
+/// draws its own fill, so nothing waits on a measurement.
+#[derive(Default)]
+struct Fill {
+    selected: usize,
+    /// The control's inner edge, and the options from there, as last drawn.
+    origin: Point<Pixels>,
+    options: Vec<Bounds<Pixels>>,
+    /// Where it left from, and when.
+    slide: Option<(Bounds<Pixels>, Instant)>,
+}
+
+impl Fill {
+    /// Takes the selection for this frame. Returns where the fill is if it is
+    /// between options.
+    fn select(
+        &mut self,
+        selected: usize,
+        options: usize,
+        animate: bool,
+        now: Instant,
+        duration: Duration,
+    ) -> Option<Bounds<Pixels>> {
+        if self.options.len() != options {
+            *self = Self {
+                selected,
+                options: vec![Bounds::default(); options],
+                ..Self::default()
+            };
+        }
+        if self.selected != selected {
+            let from = self
+                .sliding(now, duration)
+                .or_else(|| self.options.get(self.selected).copied());
+            self.selected = selected;
+            self.slide = from.filter(|_| animate).map(|from| (from, now));
+        }
+        let at = self.sliding(now, duration);
+        if at.is_none() {
+            self.slide = None;
+        }
+        at
+    }
+
+    fn sliding(&self, now: Instant, duration: Duration) -> Option<Bounds<Pixels>> {
+        let (from, start) = self.slide?;
+        let progress = now.duration_since(start).div_duration_f32(duration);
+        let to = self.options.get(self.selected)?;
+        (progress < 1.).then(|| from.interpolate(to, ease_out_cubic(progress)))
+    }
+}
+
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
@@ -76,9 +131,20 @@ impl RenderOnce for Segmented {
             .iter()
             .map(|label| Focus::of(&(id.clone(), label.clone()).into(), window, cx))
             .collect();
+        let n = self.options.len();
+        let fill = window.use_keyed_state((id.clone(), "fill"), cx, |_, _| Fill::default());
+        // Arrow keys repeat, so the fill keeps up with them.
+        let animate = !window.last_input_was_keyboard() && !cx.reduce_motion();
+        let now = cx.background_executor().now();
+        let duration = cx.theme().motion.slide;
+        let sliding = fill.update(cx, |fill, _| {
+            fill.select(self.selected, n, animate, now, duration)
+        });
+        if sliding.is_some() {
+            window.request_animation_frame();
+        }
         let t = cx.theme();
         let c = t.colors;
-        let n = self.options.len();
 
         // One ring round the whole control: it is one tab stop, and on the
         // checked option the ring would match its fill.
@@ -97,6 +163,21 @@ impl RenderOnce for Segmented {
             .rounded(t.radius.md)
             .border_1()
             .border_color(c.border)
+            .child(measure({
+                let fill = fill.clone();
+                move |bounds, cx| fill.update(cx, |fill, _| fill.origin = bounds.origin)
+            }))
+            .children(sliding.map(|at| {
+                div()
+                    .debug_selector(|| "segmented-fill".into())
+                    .absolute()
+                    .left(at.origin.x)
+                    .top(at.origin.y)
+                    .w(at.size.width)
+                    .h(at.size.height)
+                    .rounded(t.radius.sm)
+                    .bg(c.violet_soft)
+            }))
             .children(
                 self.options
                     .into_iter()
@@ -105,6 +186,7 @@ impl RenderOnce for Segmented {
                     .map(|(i, (label, focus))| {
                         let checked = i == self.selected;
                         let on_select = self.on_select.clone();
+                        let fill = fill.clone();
                         Radio::new(ElementId::from((id.clone(), label.clone())))
                             .track_focus(&focus.handle)
                             .checked(checked)
@@ -121,10 +203,32 @@ impl RenderOnce for Segmented {
                             .cursor_pointer()
                             .text_color(c.text_muted)
                             .when(!checked, |r| r.hover_style(|s| s.text_color(c.text)))
-                            .styles(|s| s.checked(|s| s.text_color(c.violet).bg(c.violet_soft)))
+                            .styles(|s| {
+                                s.checked(|s| {
+                                    let s = s.text_color(c.violet);
+                                    if sliding.is_none() {
+                                        s.bg(c.violet_soft)
+                                    } else {
+                                        s
+                                    }
+                                })
+                            })
+                            .relative()
+                            .child(measure(move |bounds, cx| {
+                                fill.update(cx, |fill, _| {
+                                    fill.options[i] = bounds - fill.origin;
+                                });
+                            }))
                             .child(label)
                     }),
             )
             .children(ring)
     }
+}
+
+/// Reports the inner bounds of the `relative()` element it is put in.
+fn measure(f: impl FnOnce(Bounds<Pixels>, &mut App) + 'static) -> impl IntoElement {
+    canvas(move |bounds, _, cx| f(bounds, cx), |_, _, _, _| {})
+        .absolute()
+        .inset_0()
 }

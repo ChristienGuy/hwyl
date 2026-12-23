@@ -6,6 +6,8 @@
 //! let t = cx.theme();                               // read tokens in render
 //! ```
 
+use std::time::Duration;
+
 use gpui::{
     App, Global, Hsla, Pixels, SharedString, Subscription, Window, WindowAppearance, px, rgb, rgba,
 };
@@ -168,6 +170,27 @@ impl Default for Radii {
     }
 }
 
+/// How long things take, by what they do. All of them ease out.
+#[derive(Clone, Copy, Debug)]
+pub struct Motion {
+    /// Something appears.
+    pub enter: Duration,
+    /// Something moves.
+    pub slide: Duration,
+    /// A colour changes in place.
+    pub fade: Duration,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            enter: Duration::from_millis(125),
+            slide: Duration::from_millis(150),
+            fade: Duration::from_millis(200),
+        }
+    }
+}
+
 /// All tokens. Set as a global by [`crate::init`]; read with [`ActiveTheme::theme`].
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -176,6 +199,7 @@ pub struct Theme {
     pub fonts: Fonts,
     pub space: Spacing,
     pub radius: Radii,
+    pub motion: Motion,
 }
 
 impl Global for Theme {}
@@ -191,6 +215,7 @@ impl Theme {
             fonts: Fonts::default(),
             space: Spacing::default(),
             radius: Radii::default(),
+            motion: Motion::default(),
         }
     }
 

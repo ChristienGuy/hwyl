@@ -12,13 +12,13 @@ use gpui::{
 use gpui_base::{Placement, Positioner, Root, RootPlugin};
 
 use super::TooltipContent;
+use crate::ActiveTheme as _;
 
 /// Hover time before the first tooltip shows.
 pub(super) const DELAY: Duration = Duration::from_millis(500);
 /// After the last tooltip closes, others still show without delay for this long.
 pub(super) const SKIP_WINDOW: Duration = Duration::from_millis(300);
-/// The first tooltip's fade and rise.
-const ENTER: Duration = Duration::from_millis(125);
+/// How far the first tooltip rises as it fades in.
 const RISE: Pixels = px(4.);
 /// Between the element and its tooltip, clear of the focus ring.
 pub(super) const GAP: Pixels = px(6.);
@@ -350,7 +350,8 @@ impl Render for Layer {
                     .child(tooltip)
                     .with_animation(
                         ("enter", open.trigger.as_ptr() as usize),
-                        Animation::new(ENTER).with_easing(gpui_base::animation::ease_out_cubic),
+                        Animation::new(cx.theme().motion.enter)
+                            .with_easing(gpui_base::animation::ease_out_cubic),
                         move |tooltip, progress| {
                             // Rises away from its element. The side is known a
                             // frame late, while the tooltip is still clear.

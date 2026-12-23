@@ -3,6 +3,7 @@
 //!
 //! ```ignore
 //! Page::new("Button", "One primary per view.")
+//!     .moves("Nothing. Hover and press change at once.")
 //!     .child(Story::new("Variants", example! {
 //!         Button::primary("save").child("Save"),
 //!         Button::outline("cancel").child("Cancel"),
@@ -59,6 +60,7 @@ pub struct Page {
     group: &'static str,
     name: &'static str,
     usage: &'static str,
+    motion: Option<&'static str>,
     stories: Vec<Story>,
 }
 
@@ -68,8 +70,15 @@ impl Page {
             group: "",
             name,
             usage,
+            motion: None,
             stories: Vec::new(),
         }
+    }
+
+    /// What moves and when, or why nothing does. Every component says.
+    pub(crate) fn moves(mut self, motion: &'static str) -> Self {
+        self.motion = Some(motion);
+        self
     }
 
     pub(crate) fn child(mut self, story: impl Into<Story>) -> Self {
@@ -89,6 +98,10 @@ impl Page {
     /// When to reach for the component.
     pub fn usage(&self) -> &'static str {
         self.usage
+    }
+
+    pub fn motion(&self) -> Option<&'static str> {
+        self.motion
     }
 
     /// The name on the command line: `mini-screen`.
@@ -170,6 +183,17 @@ mod tests {
     fn slugs_split_words() {
         assert_eq!(slug("MiniScreen"), "mini-screen");
         assert_eq!(slug("Long label"), "long-label");
+    }
+
+    #[test]
+    fn components_say_what_moves() {
+        for page in pages() {
+            assert!(
+                page.group() != "Components" || page.motion().is_some(),
+                "{}",
+                page.name()
+            );
+        }
     }
 
     #[test]
