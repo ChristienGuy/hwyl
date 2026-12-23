@@ -51,6 +51,12 @@ kit-check:
 hooks:
     git config core.hooksPath .githooks
 
+# Formatting and clippy, with and without the stories
+lint:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy -p kit -p storybook --all-targets --features storybook/snapshot -- -D warnings
+
 # Compare every kit story with its baseline PNG (diffs go to target/stories)
 stories-check:
     cargo run -q -p storybook --features snapshot -- --check

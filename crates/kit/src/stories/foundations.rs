@@ -28,12 +28,8 @@ pub(super) fn pages() -> Vec<Page> {
         .child(Story::drawn("Palette", |_, cx| palette(cx)))
         .child(Story::drawn("Text contrast", |_, cx| text_contrast(cx)))
         .child(Story::drawn("Shape contrast", |_, cx| shape_contrast(cx))),
-        Page::new(
-            "Type",
-            "The UI face for reading, mono for short fixed text: letter keys, options, version \
-             numbers.",
-        )
-        .child(Story::drawn("Styles", |_, cx| type_styles(cx))),
+        Page::new("Type", "Two faces, each with its own size.")
+            .child(Story::drawn("Styles", |_, cx| type_styles(cx))),
         Page::new(
             "Spacing",
             "Gaps and padding. `margin` is the window's edge.",
@@ -237,6 +233,7 @@ fn type_styles(cx: &App) -> AnyElement {
                 .flex_col()
                 .gap(t.space.sm)
                 .child(value(format!("{name}  {family}  {size}"), t))
+                .child(job(&format!("fonts.{name}")))
                 .child(
                     div()
                         .max_w(px(420.))

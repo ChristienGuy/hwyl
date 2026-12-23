@@ -1,4 +1,5 @@
-//! Design tokens for the "Quiet Tool" look, held as a GPUI global.
+//! Design tokens for the "Quiet Tool" look, held as a GPUI global. What each
+//! one is for is in `DESIGN.md`.
 //!
 //! ```ignore
 //! kit::init(cx);                                    // light/dark from the system
@@ -35,26 +36,21 @@ impl From<WindowAppearance> for Mode {
     }
 }
 
-/// Colour tokens. Accents carry meaning: violet = Hyper/primary/selection and
-/// whole-window actions, teal = halves & thirds, amber = display moves,
-/// green/red = status.
+/// Colour tokens. Accents carry meaning.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub background: Hsla,
     pub surface: Hsla,
     pub surface_raised: Hsla,
     pub border: Hsla,
-    /// Edges of keycaps, outline buttons and mini screens. Pale, as what is
-    /// inside identifies them.
+    /// Pale, as what is inside the edge identifies it.
     pub border_strong: Hsla,
-    /// The track of a control that is off.
     pub track_off: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
     pub violet: Hsla,
-    /// Text/icon colour on a violet fill.
     pub on_violet: Hsla,
-    /// Translucent violet behind the selected option.
+    /// See-through.
     pub violet_soft: Hsla,
     pub teal: Hsla,
     pub amber: Hsla,
@@ -107,13 +103,9 @@ impl Palette {
 /// Font families and the two text sizes the look uses.
 #[derive(Clone, Debug)]
 pub struct Fonts {
-    /// Action names, body text.
     pub ui: SharedString,
-    /// Letter keycaps, segmented options, version number.
     pub mono: SharedString,
-    /// Action names (~14pt).
     pub ui_size: Pixels,
-    /// Segmented options, version number (~11pt).
     pub mono_size: Pixels,
 }
 
@@ -140,7 +132,6 @@ pub struct Spacing {
     pub lg: Pixels,
     pub xl: Pixels,
     pub xxl: Pixels,
-    /// Window margin.
     pub margin: Pixels,
 }
 
@@ -176,14 +167,11 @@ impl Default for Radii {
     }
 }
 
-/// How long things take, by what they do. All of them ease out.
+/// How long things take. All of them ease out.
 #[derive(Clone, Copy, Debug)]
 pub struct Motion {
-    /// Something appears.
     pub enter: Duration,
-    /// Something moves.
     pub slide: Duration,
-    /// A colour changes in place.
     pub fade: Duration,
 }
 

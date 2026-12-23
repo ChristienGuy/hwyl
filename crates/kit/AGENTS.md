@@ -4,13 +4,14 @@ Helm's own components, on `gpui-base`. `gpui-base` gives behaviour (focus, keys,
 
 ## Adding a component
 
-1. **Look for one first.** `pub use` in `src/lib.rs` lists them, and `src/<name>/stories.rs` says when to use each. A new arrangement of existing components is a layout in the view that needs it, not a component.
-2. **Write `src/<name>.rs`**, following the rules below. `button.rs` is the fullest example.
+1. **Look for one first.** `pub use` in `src/lib.rs` lists them, and `src/<name>/stories.rs` says when to use each. An arrangement of existing ones becomes a component when it has behaviour of its own (a value, keys, one focus stop) or a second place needs it. Until then it is a layout in the view.
+2. **Write `src/<name>.rs`**, following the rules below. Copy from `toggle.rs` for a value the caller owns, `segmented.rs` for arrow keys, `button.rs` for children and variants.
 3. **Write its page, `src/<name>/stories.rs`**, and list it in `pages()` in `src/stories.rs`.
-4. **Make its pictures:** `just stories-accept`, then open every new or changed PNG in `screenshots/`, light and dark, and check it against the page's words. Accepting unseen makes a bug the baseline.
-5. **Run `just test` and `just stories-check`.** Done when both pass and only pictures you meant to change have changed.
+4. **If it is interactive, add it to `CONTROLS`** in `src/control_tests.rs`, which tests its focus ring and screen-reader names. Test its own keys and clicks there too.
+5. **Make its pictures:** `just stories-accept`, then open every new or changed PNG in `screenshots/`, light and dark, and check it against the page's words. Accepting unseen makes a bug the baseline.
+6. **Run `just lint`, `just test` and `just stories-check`.** Done when all pass and only pictures you meant to change have changed.
 
-Changing a component means steps 3 to 5 again: a new option needs a story, and the page's words must still be true.
+Changing a component means steps 3 to 6 again: a new option needs a story, and the page's words must still be true.
 
 ## Component rules
 
@@ -19,6 +20,7 @@ Changing a component means steps 3 to 5 again: a new option needs a story, and t
 - **Controlled.** The caller owns the value and passes it back in: `checked(on)` with `on_change`.
 - Colours, type, spacing, corners and durations come from `cx.theme()`. A number of its own is for a component's own proportions, named and with a reason.
 - Hover, press and focus go through `interaction.rs` (`hover_style`, `Press`, `Focus`), so the States story can draw them.
+- One control is one tab stop. Inside it, keys do what macOS's own control does.
 - Give it a screen-reader name: from its text, or a `label` option when it draws none.
 - Moving parts use `gpui_base::transition` with a `theme().motion` duration, and are tested in `motion_tests.rs`: midway, at rest, and with Reduce Motion.
 
@@ -33,7 +35,7 @@ Written for someone deciding whether to use it, then copying from it.
 - `example!` shows its source as written, comments included. Comment only what a copier would get wrong.
 - Interactive examples work: keep the value with `window.use_state`.
 
-`just kit-check` fails when a component has no page, an option is in no story, an interactive one has no States, a picture is missing, or a token isn't in `DESIGN.md`. It can't tell whether a story is any good. That part is yours.
+`just kit-check` fails when a component has no page, an option is in no story, an interactive one has no States or isn't in `CONTROLS`, a picture is missing, or a token isn't in `DESIGN.md`. It can't tell whether a story is any good. That part is yours.
 
 ## Good to know
 
