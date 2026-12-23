@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use gpui::{
+use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, HeadlessAppContext, Pixels, Render,
     Size, Window,
 };
@@ -34,9 +34,9 @@ impl Windowless {
     /// Sets up an app with the kit initialised.
     pub fn new() -> Self {
         let mut cx = HeadlessAppContext::with_platform(
-            gpui_platform::current_platform(true).text_system(),
+            gpui_kit::platform::current_platform(true).text_system(),
             Arc::new(()),
-            gpui_platform::current_headless_renderer,
+            gpui_kit::platform::current_headless_renderer,
         );
         cx.update(crate::init);
         Self(cx)

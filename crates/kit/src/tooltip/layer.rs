@@ -4,12 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-use gpui::{
+use gpui_kit::base::{Placement, Positioner, Root, RootPlugin};
+use gpui_kit::{
     Animation, AnimationExt as _, App, Bounds, Context, Entity, FocusHandle, IntoElement,
     KeystrokeEvent, MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
     Styled as _, Subscription, Task, Window, canvas, deferred, div, px,
 };
-use gpui_base::{Placement, Positioner, Root, RootPlugin};
 
 use super::TooltipContent;
 use crate::ActiveTheme as _;
@@ -23,7 +23,7 @@ const RISE: Pixels = px(4.);
 /// Between the element and its tooltip, clear of the focus ring.
 pub(super) const GAP: Pixels = px(6.);
 /// Above every other layer.
-const PRIORITY: usize = gpui_base::TOP_PRIORITY + 1;
+const PRIORITY: usize = gpui_kit::base::TOP_PRIORITY + 1;
 
 /// A trigger on screen. The window keeps it for as long as the element is
 /// drawn, so a dead [`Weak`] means the element has gone.
@@ -351,7 +351,7 @@ impl Render for Layer {
                     .with_animation(
                         ("enter", open.trigger.as_ptr() as usize),
                         Animation::new(cx.theme().motion.enter)
-                            .with_easing(gpui_base::animation::ease_out_cubic),
+                            .with_easing(gpui_kit::base::animation::ease_out_cubic),
                         move |tooltip, progress| {
                             // Rises away from its element. The side is known a
                             // frame late, while the tooltip is still clear.

@@ -2,12 +2,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{
+use gpui_kit::base::Root;
+use gpui_kit::{
     AnyElement, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement, Modifiers,
     MouseButton, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, Styled as _,
     TestAppContext, VisualTestContext, Window, div, point, px,
 };
-use gpui_base::Root;
 
 use super::layer::{DELAY, GAP, SKIP_WINDOW};
 use super::{Tooltip, WithTooltip as _};
@@ -80,7 +80,7 @@ fn buttons() -> AnyElement {
         .into_any_element()
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn any_element_shows_one_after_the_delay(cx: &mut TestAppContext) {
     let triggers: [(&str, Build); 4] = [
         ("button", || {
@@ -119,7 +119,7 @@ fn any_element_shows_one_after_the_delay(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn sits_centred_above_and_below_when_there_is_no_room(cx: &mut TestAppContext) {
     let cx = stage(cx, || {
         div()
@@ -146,7 +146,7 @@ fn sits_centred_above_and_below_when_there_is_no_room(cx: &mut TestAppContext) {
     assert!(tip.top() > px(40.) + GAP, "{tip:?}");
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn first_one_rises_unless_motion_is_reduced(cx: &mut TestAppContext) {
     for reduced in [false, true] {
         let cx = stage(cx, pair);
@@ -168,7 +168,7 @@ fn first_one_rises_unless_motion_is_reduced(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn trigger_keeps_its_place_in_the_layout(cx: &mut TestAppContext) {
     let cx = stage(cx, || {
         div()
@@ -182,7 +182,7 @@ fn trigger_keeps_its_place_in_the_layout(cx: &mut TestAppContext) {
     assert_eq!(bounds.size.width, px(200.));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn innermost_tooltip_wins(cx: &mut TestAppContext) {
     let cx = stage(cx, || {
         div()
@@ -201,7 +201,7 @@ fn innermost_tooltip_wins(cx: &mut TestAppContext) {
     assert!(open(cx, "outer").is_some());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn neighbour_shows_at_once_while_warm(cx: &mut TestAppContext) {
     let cx = stage(cx, pair);
     hover(cx, 110., 110.);
@@ -221,7 +221,7 @@ fn neighbour_shows_at_once_while_warm(cx: &mut TestAppContext) {
     assert!(open(cx, "a").is_none(), "cold again");
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn keyboard_focus_shows_it_at_once(cx: &mut TestAppContext) {
     let cx = stage(cx, buttons);
     cx.simulate_keystrokes("tab");
@@ -236,7 +236,7 @@ fn keyboard_focus_shows_it_at_once(cx: &mut TestAppContext) {
     assert!(open(cx, "b").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn click_focus_does_not_show_it(cx: &mut TestAppContext) {
     let cx = stage(cx, buttons);
     hover(cx, 105., 105.);
@@ -246,7 +246,7 @@ fn click_focus_does_not_show_it(cx: &mut TestAppContext) {
     assert!(open(cx, "a").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn returning_to_the_window_does_not_show_it(cx: &mut TestAppContext) {
     let cx = stage(cx, buttons);
     cx.simulate_keystrokes("tab");
@@ -262,7 +262,7 @@ fn returning_to_the_window_does_not_show_it(cx: &mut TestAppContext) {
     assert!(open(cx, "b").is_some());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn escape_hides_it_until_the_next_trigger(cx: &mut TestAppContext) {
     let cx = stage(cx, buttons);
     cx.simulate_keystrokes("tab");
@@ -275,7 +275,7 @@ fn escape_hides_it_until_the_next_trigger(cx: &mut TestAppContext) {
     assert!(open(cx, "b").is_some());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn escape_on_a_hovered_one_goes_no_further(cx: &mut TestAppContext) {
     let cx = stage(cx, pair);
     let escapes = Rc::new(Cell::new(0));
@@ -297,7 +297,7 @@ fn escape_on_a_hovered_one_goes_no_further(cx: &mut TestAppContext) {
     assert_eq!(escapes.get(), 1);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn leaving_the_window_hides_it(cx: &mut TestAppContext) {
     // Under the window's corner, where the test window then puts the pointer.
     let cx = stage(cx, || {
@@ -316,7 +316,7 @@ fn leaving_the_window_hides_it(cx: &mut TestAppContext) {
     assert!(open(cx, "a").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn resting_fingers_do_not_hide_it(cx: &mut TestAppContext) {
     let cx = stage(cx, pair);
     hover(cx, 110., 110.);
@@ -330,7 +330,7 @@ fn resting_fingers_do_not_hide_it(cx: &mut TestAppContext) {
     assert!(open(cx, "a").is_some());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn an_occluding_element_shows_its_own(cx: &mut TestAppContext) {
     let cx = stage(cx, || {
         div()
@@ -344,7 +344,7 @@ fn an_occluding_element_shows_its_own(cx: &mut TestAppContext) {
     assert!(open(cx, "tip").is_some());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn nothing_inside_a_tooltip_has_one(cx: &mut TestAppContext) {
     let cx = stage(cx, || {
         div()
@@ -368,7 +368,7 @@ fn nothing_inside_a_tooltip_has_one(cx: &mut TestAppContext) {
     assert!(open(cx, "content").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn focus_out_of_sight_shows_nothing(cx: &mut TestAppContext) {
     let cx = stage(cx, || {
         div()
@@ -386,7 +386,7 @@ fn focus_out_of_sight_shows_nothing(cx: &mut TestAppContext) {
     assert!(open(cx, "a").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn press_and_scroll_dismiss_it(cx: &mut TestAppContext) {
     let at = point(px(110.), px(110.));
     let press = |cx: &mut VisualTestContext| {
@@ -421,7 +421,7 @@ fn press_and_scroll_dismiss_it(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn goes_with_its_element(cx: &mut TestAppContext) {
     cx.update(crate::init);
     let mut stage = None;

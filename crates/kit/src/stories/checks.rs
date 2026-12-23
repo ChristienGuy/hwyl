@@ -545,7 +545,7 @@ fn is_test(attrs: &[Attribute]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{IntoElement as _, div};
+    use gpui_kit::{IntoElement as _, div};
 
     use super::*;
     use crate::stories::Story;
@@ -741,12 +741,15 @@ mod tests {
 
     #[test]
     fn parts_are_excused_until_they_go() {
-        let kit = source(&[("a.rs", "pub struct Part; impl gpui::Element for Part {}")]);
+        let kit = source(&[(
+            "a.rs",
+            "pub struct Part; impl gpui_kit::Element for Part {}",
+        )]);
         assert_problems(page_problems(&kit, &[], &[]), &["Part (a.rs) has no page"]);
         let whole = source(&[(
             "a.rs",
-            "#[derive(gpui::IntoElement)] pub struct Whole; pub struct Part; \
-             impl gpui::Element for Part {}",
+            "#[derive(gpui_kit::IntoElement)] pub struct Whole; pub struct Part; \
+             impl gpui_kit::Element for Part {}",
         )]);
         let pages = [page("Whole", &["One"])];
         let parts = [("Part", "Whole", "")];
@@ -761,7 +764,7 @@ mod tests {
     fn element_functions_fail() {
         let kit = source(&[(
             "a.rs",
-            "pub fn row() -> impl IntoElement {} pub fn cell() -> gpui::Div {} \
+            "pub fn row() -> impl IntoElement {} pub fn cell() -> gpui_kit::Div {} \
              pub fn width() -> Pixels {} fn private() -> Div {}",
         )]);
         assert_problems(

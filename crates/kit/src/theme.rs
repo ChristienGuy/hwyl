@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use gpui::{
+use gpui_kit::{
     App, Context, Global, Hsla, Pixels, SharedString, Subscription, Window, WindowAppearance, px,
     rgb, rgba,
 };
@@ -252,7 +252,7 @@ pub fn follow_system<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Su
 pub fn follow_reduce_motion<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Subscription {
     cx.observe_window_activation(window, |_, window, cx| {
         if window.is_window_active() {
-            gpui_base::apply_system_reduce_motion(cx);
+            gpui_kit::base::apply_system_reduce_motion(cx);
         }
     })
 }

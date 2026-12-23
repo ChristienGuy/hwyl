@@ -79,7 +79,7 @@ Named by what happens, not by speed. All ease out.
 - Hover, pressing a button and arrow keys show at once. They repeat, and waiting for them feels slow.
 - Something moves when it changed place or state, never for decoration. Things repeated down a list stay still.
 - Moving parts never push their neighbours.
-- With Reduce Motion on, components land at once. `gpui_base::transition` does this.
+- With Reduce Motion on, components land at once. `gpui_kit::base::transition` does this.
 - An animation can be interrupted: it carries on from where it is.
 - Every component's page says what moves, or why nothing does.
 

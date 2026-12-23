@@ -1,4 +1,4 @@
-use gpui::{ParentElement as _, px, size};
+use gpui_kit::{ParentElement as _, px, size};
 
 use super::{Direction, DisplayMove, MiniScreen, Region};
 use crate::{

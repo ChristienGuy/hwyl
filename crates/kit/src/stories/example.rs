@@ -1,6 +1,6 @@
 //! `example!`: elements plus the source text that builds them.
 
-use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, Window, div};
 
 use crate::ActiveTheme as _;
 
@@ -16,7 +16,7 @@ macro_rules! example {
             (line!(), column!()),
             |$window, $cx| {
                 let _ = (&$window, &$cx);
-                vec![$(gpui::IntoElement::into_any_element($element)),+]
+                vec![$(gpui_kit::IntoElement::into_any_element($element)),+]
             },
         )
     };
@@ -129,39 +129,39 @@ fn dedent(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use gpui::ParentElement as _;
+    use gpui_kit::ParentElement as _;
 
     #[test]
     fn code_is_the_source_as_written() {
         let example = example! {
             // Braces in text don't end it: }
-            gpui::div()
+            gpui_kit::div()
                 .child("} \" {")
                 .child('}'.to_string())
                 .child('\u{7d}'.to_string())
                 .child('\''.to_string()),
-            gpui::div(),
+            gpui_kit::div(),
         };
         assert_eq!(
             example.code(),
             r#"// Braces in text don't end it: }
-gpui::div()
+gpui_kit::div()
     .child("} \" {")
     .child('}'.to_string())
     .child('\u{7d}'.to_string())
     .child('\''.to_string()),
-gpui::div(),"#
+gpui_kit::div(),"#
         );
     }
 
     #[test]
     fn arguments_are_not_shown() {
         let example = example! { |_window, cx|
-            gpui::div().child(cx.windows().len().to_string()),
+            gpui_kit::div().child(cx.windows().len().to_string()),
         };
         assert_eq!(
             example.code(),
-            "gpui::div().child(cx.windows().len().to_string()),"
+            "gpui_kit::div().child(cx.windows().len().to_string()),"
         );
     }
 }

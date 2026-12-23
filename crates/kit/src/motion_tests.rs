@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui::{
+use gpui_kit::{
     Bounds, Context, Entity, Hsla, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
     ParentElement as _, Pixels, Point, Render, Styled as _, TestAppContext, VisualTestContext,
     Window, div, point, px,
@@ -133,7 +133,7 @@ fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.run_until_parked();
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn toggle_thumb_slides(cx: &mut TestAppContext) {
     let (_, cx) = stage(cx);
     let slide = motion(cx).slide;
@@ -148,7 +148,7 @@ fn toggle_thumb_slides(cx: &mut TestAppContext) {
     assert_eq!(on.size, off.size);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn toggle_thumb_stretches_while_pressed(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     let slide = motion(cx).slide;
@@ -182,7 +182,7 @@ fn toggle_thumb_stretches_while_pressed(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn toggle_lets_go_however_the_press_ends(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     let slide = motion(cx).slide;
@@ -213,7 +213,7 @@ fn toggle_lets_go_however_the_press_ends(cx: &mut TestAppContext) {
     assert_eq!(thumb(cx).size, rest);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn nothing_draws_once_it_has_arrived(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     let longest = motion(cx).fade;
@@ -231,7 +231,7 @@ fn nothing_draws_once_it_has_arrived(cx: &mut TestAppContext) {
     assert!(!wait(cx, FRAME));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn segmented_fill_slides_to_the_clicked_option(cx: &mut TestAppContext) {
     let (_, cx) = stage(cx);
     let slide = motion(cx).slide;
@@ -260,7 +260,7 @@ fn segmented_fill_slides_to_the_clicked_option(cx: &mut TestAppContext) {
     assert_eq!(fill(cx), None);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn segmented_slides_only_for_its_own_click(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     click(cx, TOGGLE);
@@ -278,7 +278,7 @@ fn button(cx: &mut VisualTestContext) -> Bounds<Pixels> {
     cx.debug_bounds("button-fill").unwrap()
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn button_shrinks_while_pressed(cx: &mut TestAppContext) {
     let (_, cx) = stage(cx);
     let slide = motion(cx).slide;
@@ -308,7 +308,7 @@ fn button_shrinks_while_pressed(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn every_button_gets_shorter_when_pressed(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     let slide = motion(cx).slide;
@@ -334,7 +334,7 @@ fn every_button_gets_shorter_when_pressed(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn disabled_button_stays_put(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     stage.update(cx, |stage, cx| {
@@ -348,7 +348,7 @@ fn disabled_button_stays_put(cx: &mut TestAppContext) {
     assert_eq!(button(cx), rest);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn segmented_arrow_keys_are_instant(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     click(cx, SECOND);
@@ -360,7 +360,7 @@ fn segmented_arrow_keys_are_instant(cx: &mut TestAppContext) {
     assert_eq!(fill(cx), None);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn status_dot_fades_between_statuses_but_not_themes(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     let fade = motion(cx).fade;
@@ -386,7 +386,7 @@ fn status_dot_fades_between_statuses_but_not_themes(cx: &mut TestAppContext) {
     assert_eq!(color, Some(Palette::dark().green), "the first frame");
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn reduce_motion_makes_everything_instant(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
     cx.update(|_, cx| cx.set_reduce_motion(true));

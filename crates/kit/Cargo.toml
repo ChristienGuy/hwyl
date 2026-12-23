@@ -7,23 +7,20 @@ description = "Helm's own copy-in GPUI components on gpui-base."
 
 [dependencies]
 log.workspace = true
-gpui.workspace = true
-gpui-base.workspace = true
+gpui-kit.workspace = true
 smallvec = "1"
-# Only for snapshot mode: the windowless renderer and `render_to_image` need its test-support.
-gpui_platform = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }
 # Only for snapshot mode: PNG encoding of `render_to_image` output.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [dev-dependencies]
 # Test windows with simulated input.
-gpui = { workspace = true, features = ["test-support"] }
+gpui-kit = { workspace = true, features = ["test-support"] }
 # Reads the kit's source, to check that every component has a story.
 syn = { version = "2", features = ["full", "visit"] }
 
 [features]
 # Story pages and the forced-state hook, for `crates/storybook`. Never on in Helm.app.
 stories = []
-# In-process screenshots via `Window::render_to_image` (gpui test-support).
-snapshot = ["gpui/test-support", "gpui-base/test-support", "dep:gpui_platform", "gpui_platform/test-support", "dep:image", "dep:anyhow"]
+# In-process screenshots via `Window::render_to_image` and the windowless renderer (test-support).
+snapshot = ["gpui-kit/test-support", "dep:image", "dep:anyhow"]

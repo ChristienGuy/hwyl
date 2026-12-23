@@ -1,11 +1,11 @@
 //! The theme's tokens, with their jobs from `DESIGN.md`. Each group is destructured with no `..`, so a new
 //! colour, font, space or radius doesn't compile until it is shown here.
 
-use gpui::{
+use gpui_kit::base::{ReducedMotion, Transition, transition};
+use gpui_kit::{
     AnyElement, App, Div, ElementId, Hsla, IntoElement as _, ParentElement as _, Pixels, Rgba,
     SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_base::{ReducedMotion, Transition, transition};
 
 use super::{Page, Story, design::job};
 use crate::{
@@ -496,7 +496,7 @@ fn luminance(color: Hsla) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{rgb, rgba};
+    use gpui_kit::{rgb, rgba};
 
     use super::*;
 

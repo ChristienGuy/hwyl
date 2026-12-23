@@ -1,7 +1,7 @@
-use gpui::{
+use gpui_kit::base::{Interpolate, Transition, transition};
+use gpui_kit::{
     App, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, Rgba, Styled, Window, div, px,
 };
-use gpui_base::{Interpolate, Transition, transition};
 
 use crate::ActiveTheme;
 

@@ -29,7 +29,7 @@ pub(crate) use states::is_forced;
 pub(crate) use states::with_forced;
 pub(crate) use states::{State, States};
 
-use gpui::{AnyElement, App, Window};
+use gpui_kit::{AnyElement, App, Window};
 
 use crate::Mode;
 

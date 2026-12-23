@@ -11,12 +11,10 @@ publish = false
 geometry = { path = "crates/geometry" }
 platform = { path = "crates/platform" }
 kit = { path = "crates/kit" }
-# UI: the prototype (helm-2 branch) built with gpui-kit 1.1 (gpui 0.3). Pin here as crates adopt them.
-gpui-kit = "1.1.0"
-gpui-base = "1.1.0"
-# gpui-kit 1.1 / gpui-base 1.1 pin gpui (gpui-pre) =0.3.0; match it so crates can mix.
-gpui = "=0.3.0"
-gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+# The only GPUI dependency: GPUI is `gpui_kit::*`, gpui-base `gpui_kit::base`, the platform
+# `gpui_kit::platform` (font-kit and runtime_shaders on via gpui-kit). Default features off:
+# gpui-component, gpui-kit-assets, x11 and web threads aren't used.
+gpui-kit = { version = "1.1.0", default-features = false, features = ["gpui-pre"] }
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-app-kit = "0.3"

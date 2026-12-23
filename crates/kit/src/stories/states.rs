@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use gpui::{
+use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
     InteractiveElement as _, IntoElement, LayoutId, ParentElement as _, Pixels, Styled as _,
     Window, div, px,

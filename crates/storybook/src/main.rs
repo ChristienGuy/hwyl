@@ -15,7 +15,7 @@ mod shell;
 mod snapshots;
 
 use anyhow::{Context as _, Result, bail};
-use gpui::{
+use gpui_kit::{
     App, AppContext as _, Bounds, Pixels, Size, TitlebarOptions, WindowBounds, WindowOptions, px,
     size,
 };
@@ -78,7 +78,7 @@ fn main() -> Result<()> {
     if args.png.is_some() {
         return png(args);
     }
-    gpui_platform::application().run(move |cx| open(args, cx));
+    gpui_kit::application().run(move |cx| open(args, cx));
     Ok(())
 }
 
@@ -105,7 +105,7 @@ fn open(args: Args, cx: &mut App) {
     };
     let opened = cx.open_window(options, move |window, cx| {
         let shell = cx.new(|cx| Shell::new(args.page, args.mode, window, cx));
-        cx.new(|cx| gpui_base::Root::new(shell, window, cx))
+        cx.new(|cx| gpui_kit::base::Root::new(shell, window, cx))
     });
     cx.spawn(async move |cx| {
         if let Err(err) = opened.await {
