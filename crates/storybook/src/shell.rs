@@ -120,6 +120,7 @@ impl Shell {
         const MODES: [Option<Mode>; 3] = [Some(Mode::Light), Some(Mode::Dark), None];
         let view = cx.entity();
         Segmented::new("theme")
+            .label("Theme")
             .option("light")
             .option("dark")
             .option("system")

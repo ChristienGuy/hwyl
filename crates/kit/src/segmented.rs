@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Axis, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
-    prelude::FluentBuilder as _, px,
+    App, Axis, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, Styled, Window, prelude::FluentBuilder as _, px,
 };
 use gpui_base::{Radio, RadioGroup};
 
@@ -20,6 +20,7 @@ type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 /// Segmented::new("mode")
 ///     .option("auto").option("light").option("dark")
 ///     .selected(1)
+///     .label("Theme")
 ///     .on_select(|ix, _, cx| …)
 /// ```
 #[derive(IntoElement)]
@@ -27,6 +28,7 @@ pub struct Segmented {
     id: ElementId,
     options: Vec<SharedString>,
     selected: usize,
+    label: Option<SharedString>,
     on_select: Option<SelectHandler>,
 }
 
@@ -36,6 +38,7 @@ impl Segmented {
             id: id.into(),
             options: Vec::new(),
             selected: 0,
+            label: None,
             on_select: None,
         }
     }
@@ -47,6 +50,12 @@ impl Segmented {
 
     pub fn selected(mut self, index: usize) -> Self {
         self.selected = index;
+        self
+    }
+
+    /// Accessible name of the whole control. The options name themselves.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -71,6 +80,7 @@ impl RenderOnce for Segmented {
 
         RadioGroup::new(self.id)
             .axis(Axis::Horizontal)
+            .when_some(self.label, |g, l| g.aria_label(l))
             .flex()
             .flex_none()
             .p(px(2.))
@@ -89,6 +99,7 @@ impl RenderOnce for Segmented {
                         Radio::new(ElementId::from((id.clone(), label.clone())))
                             .track_focus(&focus.handle)
                             .checked(checked)
+                            .accessibility_label(label.clone())
                             .set_position(i + 1, n)
                             .when_some(on_select, |r, f| {
                                 r.on_change(move |_, _, w, cx| f(i, w, cx))
@@ -101,7 +112,7 @@ impl RenderOnce for Segmented {
                             .cursor_pointer()
                             .text_color(c.text_muted)
                             .relative()
-                            .hover_style(|s| s.text_color(c.text))
+                            .when(!checked, |r| r.hover_style(|s| s.text_color(c.text)))
                             .styles(|s| s.checked(|s| s.text_color(c.violet).bg(c.violet_soft)))
                             .child(label)
                             .children(focus.ring(t.radius.sm, px(0.), cx))

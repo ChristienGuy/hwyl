@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, Pixels, RenderOnce, Styled,
-    Window, div, prelude::FluentBuilder as _, px, relative,
+    AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, Pixels, RenderOnce,
+    SharedString, Styled, Window, div, prelude::FluentBuilder as _, px, relative,
 };
 use smallvec::SmallVec;
 
@@ -30,7 +30,8 @@ pub enum ButtonSize {
     Medium,
 }
 
-/// A push button. Pick the variant by constructor; children are the label.
+/// A push button. Pick the variant by constructor; children are the label, and
+/// the text among them its name for screen readers.
 ///
 /// `Button::primary("open").size(ButtonSize::Small).child("Open Settings").on_click(…)`
 #[derive(IntoElement)]
@@ -96,7 +97,9 @@ impl ParentElement for Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // GPUI keeps plain text out of the accessibility tree.
+        let name: Vec<SharedString> = self.children.iter_mut().filter_map(plain_text).collect();
         let focus = Focus::of(&self.id, window, cx);
         let t = cx.theme();
         let c = t.colors;
@@ -132,6 +135,7 @@ impl RenderOnce for Button {
         gpui_base::Button::new(self.id)
             .track_focus(&focus.handle)
             .disabled(self.disabled)
+            .when(!name.is_empty(), |b| b.accessibility_label(name.join(" ")))
             .when_some(self.on_click, |b, f| {
                 b.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -151,7 +155,7 @@ impl RenderOnce for Button {
             .font_family(t.fonts.ui.clone())
             .text_size(text)
             .font_weight(gpui::FontWeight::MEDIUM)
-            .cursor_pointer()
+            .when(!self.disabled, |b| b.cursor_pointer())
             .hover_style(|s| s.bg(hover_bg).text_color(hover_fg))
             .pressed_style(|s| s.opacity(0.85))
             .styles(|s| s.disabled(|s| s.opacity(0.4)))
@@ -166,4 +170,11 @@ impl RenderOnce for Button {
             )
             .children(focus.ring(t.radius.md, px(1.), cx))
     }
+}
+
+fn plain_text(element: &mut AnyElement) -> Option<SharedString> {
+    if let Some(text) = element.downcast_mut::<&'static str>() {
+        return Some((*text).into());
+    }
+    element.downcast_mut::<SharedString>().cloned()
 }

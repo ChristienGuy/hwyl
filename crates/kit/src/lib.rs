@@ -4,6 +4,8 @@
 //! motion); every visual decision lives here, read from [`Theme`].
 
 mod button;
+#[cfg(test)]
+mod control_tests;
 mod interaction;
 mod keycap;
 mod mini_screen;

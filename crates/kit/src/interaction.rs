@@ -3,6 +3,10 @@
 //! Components use these instead of GPUI's `hover` / `active` /
 //! `focus_visible`, so a story can draw a state without a pointer or keyboard
 //! (GPUI has no public way to force one).
+//!
+//! A real hover or press draws over a `gpui-base` control's `styles` (checked,
+//! disabled); a forced one draws under them. Where both set the same property,
+//! give `hover_style` only to the controls it is for.
 
 use gpui::{
     App, Div, ElementId, FocusHandle, InteractiveElement, Pixels, StatefulInteractiveElement,
@@ -79,6 +83,7 @@ impl Focus {
     pub fn ring(&self, radius: Pixels, border: Pixels, cx: &App) -> Option<Div> {
         self.visible.then(|| {
             div()
+                .debug_selector(|| "focus-ring".into())
                 .absolute()
                 .inset(-(RING + border))
                 .rounded(radius + RING)
