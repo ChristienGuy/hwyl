@@ -31,7 +31,7 @@
 //! 7. Quit with Ctrl-C (SIGINT) or `kill <pid>` (SIGTERM): Caps Lock restored.
 //! 8. `kill -9 <pid>`: Caps Lock stays as F18 (the mapping outlives the
 //!    process). Run `target/debug/helm --restore-caps`: Caps Lock works again,
-//!    `hidutil property --get UserKeyMapping` is empty.
+//!    `hidutil property --get UserKeyMapping` no longer lists it (other remaps stay).
 
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
