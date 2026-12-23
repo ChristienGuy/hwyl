@@ -12,6 +12,7 @@ mod mini_screen;
 #[cfg(test)]
 mod motion_tests;
 mod segmented;
+mod shortcut;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
 mod status_dot;
@@ -26,6 +27,7 @@ pub use button::{Button, ButtonSize};
 pub use keycap::{Key, Keycap};
 pub use mini_screen::{Direction, DisplayMove, MiniScreen, Region};
 pub use segmented::Segmented;
+pub use shortcut::Shortcut;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
 pub use toggle::Toggle;

@@ -8,7 +8,12 @@
 //! missing, `settings-granted-{light,dark}.png` with everything granted, then
 //! `settings-config-swap.png` after replacing the `Config` global (checks the
 //! shortcuts list re-renders; Accessibility missing, launch at login
-//! unavailable), calls `open` again (logs the window count: stays 1), then quits.
+//! unavailable), `settings-recording-{light,dark}.png` (a row recording,
+//! after a plain key) and `settings-moved-{light,dark}.png` (Maximise took
+//! Left: steal notice with Undo, saved tint, Reset, Left half unbound), calls
+//! `open` again (logs the window count: stays 1), then quits.
+//!
+//! Recording shots don't write the config: the recorder is set directly.
 
 use std::time::Duration;
 
@@ -18,7 +23,9 @@ use kit::{Mode, Theme};
 use platform::keys::KeyCode;
 use platform::login_item;
 
-use super::view::{Settings, Snapshot};
+use super::Settings;
+use super::recorder::{Hint, Moved, Recorder};
+use super::status::Snapshot;
 use crate::config::{Binding, Config};
 
 pub fn requested() -> bool {
@@ -115,6 +122,53 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
         });
     });
     shoot(handle, &format!("{dir}/settings-config-swap.png"), cx).await;
+
+    // Recording, after a plain key.
+    cx.update(|cx| {
+        cx.set_global(Config::default());
+        view.update(cx, |v, cx| {
+            v.force_status(granted, cx);
+            v.force_recorder(
+                Recorder {
+                    recording: Some(Action::Centre),
+                    hint: Some((Action::Centre, Hint::HoldHyper)),
+                    ..Recorder::default()
+                },
+                cx,
+            );
+        });
+    });
+    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+        cx.update(|cx| Theme::new(mode).apply(cx));
+        shoot(handle, &format!("{dir}/settings-recording-{name}.png"), cx).await;
+    }
+
+    // Maximise took Left from Left half, just now.
+    cx.update(|cx| {
+        let config =
+            crate::config::parse("[bindings]\nmaximise = \"left\"\nsnap-left = \"none\"\n")
+                .expect("valid config");
+        cx.set_global(config);
+        view.update(cx, |v, cx| {
+            v.force_recorder(
+                Recorder {
+                    moved: Some(Moved {
+                        to: Action::Maximise,
+                        from: Action::SnapLeft,
+                        key: KeyCode::LEFT,
+                        previous: Some(KeyCode::SPACE),
+                    }),
+                    saved: Some(Action::Maximise),
+                    ..Recorder::default()
+                },
+                cx,
+            )
+        });
+    });
+    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+        cx.update(|cx| Theme::new(mode).apply(cx));
+        shoot(handle, &format!("{dir}/settings-moved-{name}.png"), cx).await;
+    }
 
     // Single instance: a second `open` focuses rather than opening another.
     cx.update(super::open);

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use gpui_kit::{App, Global};
 use platform::hidutil;
-use platform::hyper::{ChordKeys, HyperTap, KeyCode};
+use platform::hyper::{Chord, ChordKeys, HyperTap};
 use platform::permissions;
 
 use crate::config::Config;
@@ -20,7 +20,7 @@ use crate::state::AppState;
 /// CLI flag that undoes the Caps Lock remap left behind by a `kill -9`.
 pub const RESTORE_CAPS_FLAG: &str = "--restore-caps";
 
-type OnChord = Arc<dyn Fn(KeyCode) + Send + Sync>;
+type OnChord = Arc<dyn Fn(Chord) + Send + Sync>;
 
 /// Running Hyper key. Dropping it stops the tap and restores Caps Lock.
 pub struct Hyper {
@@ -58,7 +58,7 @@ struct HyperGlobal(Option<Hyper>);
 impl Global for HyperGlobal {}
 
 /// Start the Hyper tap and keep it in step with Pause, permission grants and quit.
-pub fn init(cx: &mut App, on_chord: impl Fn(KeyCode) + Send + Sync + 'static) {
+pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
     // Dev flag: run without touching the keyboard (no hidutil remap, no event tap).
     if std::env::args().any(|a| a == "--no-hyper") {
         log::info!("--no-hyper: Hyper disabled");
@@ -134,6 +134,31 @@ pub fn init(cx: &mut App, on_chord: impl Fn(KeyCode) + Send + Sync + 'static) {
     .detach();
 }
 
+/// While alive, Hyper + any key is recorded (reported as [`Chord::Record`])
+/// instead of run. Dropping it, as a closing settings window does, ends that.
+pub struct Recording(Option<ChordKeys>);
+
+impl Recording {
+    pub fn start(cx: &App) -> Self {
+        let keys = cx
+            .try_global::<HyperGlobal>()
+            .and_then(|h| h.0.as_ref())
+            .map(|h| h.keys.clone());
+        if let Some(keys) = &keys {
+            keys.set_recording(true);
+        }
+        Self(keys)
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        if let Some(keys) = &self.0 {
+            keys.set_recording(false);
+        }
+    }
+}
+
 /// Both permissions granted, checked without prompting (safe to poll).
 fn permissions_ready() -> bool {
     permissions::accessibility_trusted(false) && permissions::input_monitoring_granted()
@@ -142,7 +167,7 @@ fn permissions_ready() -> bool {
 impl Hyper {
     /// Not yet running; call `resume` to request permissions and start the tap.
     /// Chords are Hyper + a member of `keys`.
-    pub fn new(keys: ChordKeys, on_chord: impl Fn(KeyCode) + Send + Sync + 'static) -> Self {
+    pub fn new(keys: ChordKeys, on_chord: impl Fn(Chord) + Send + Sync + 'static) -> Self {
         install_restore_hooks();
         Hyper {
             tap: None,

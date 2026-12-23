@@ -21,10 +21,11 @@ use geometry::{Action, LastSnap, Rect};
 use gpui_kit::{App, AsyncApp, Global};
 use objc2::MainThreadMarker;
 use platform::ax::{self, WindowKey};
-use platform::keys::KeyCode;
+use platform::hyper::Chord;
 use platform::{displays, permissions};
 
 use crate::config::{self, Config};
+use crate::settings;
 use crate::state::AppState;
 
 /// Longest any AX call waits on an unresponsive app.
@@ -46,11 +47,19 @@ pub fn init(cx: &mut App) {
 }
 
 /// A chord callback for the Hyper tap thread: forwards each chord to the
-/// main thread, where it's mapped through `Config.bindings` and run.
-pub fn chord_handler(cx: &mut App) -> impl Fn(KeyCode) + Send + Sync + 'static {
-    let (tx, mut rx) = mpsc::unbounded::<KeyCode>();
+/// main thread, where it's mapped through `Config.bindings` and run, or,
+/// while recording, handed to the settings window.
+pub fn chord_handler(cx: &mut App) -> impl Fn(Chord) + Send + Sync + 'static {
+    let (tx, mut rx) = mpsc::unbounded::<Chord>();
     cx.spawn(async move |cx| {
-        while let Some(key) = rx.next().await {
+        while let Some(chord) = rx.next().await {
+            let key = match chord {
+                Chord::Run(key) => key,
+                Chord::Record(key) => {
+                    cx.update(|cx| settings::record(key, cx));
+                    continue;
+                }
+            };
             match cx.update(|cx| cx.global::<Config>().action_for(key)) {
                 Some(action) => perform(action, cx),
                 None => log::debug!("hyper {key:?}: unbound"),
@@ -58,8 +67,8 @@ pub fn chord_handler(cx: &mut App) -> impl Fn(KeyCode) + Send + Sync + 'static {
         }
     })
     .detach();
-    move |key| {
-        let _ = tx.unbounded_send(key);
+    move |chord| {
+        let _ = tx.unbounded_send(chord);
     }
 }
 

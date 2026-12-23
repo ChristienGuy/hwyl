@@ -10,7 +10,11 @@ pub(crate) fn page() -> Page {
          which screen readers get too.",
     )
     .not_for("something to click", "Button")
-    .moves("The key never moves, as it never changes. Its name fades in like any tooltip.")
+    .not_for("a shortcut someone can change", "Shortcut")
+    .moves(
+        "The key never moves. Highlighted, its violet tint fades in and out (`fade`). Its name \
+         fades in like any tooltip.",
+    )
     .child(Story::new(
         "Shortcut",
         example! {
@@ -47,6 +51,31 @@ pub(crate) fn page() -> Page {
             Keycap::new("eszett", Key::char('ß')),
             Keycap::new("ya", Key::char('я')),
             Keycap::new("kanji", Key::char('漢')),
+        },
+    ))
+    .child(Story::new(
+        "Highlighted",
+        example! { |window, cx|
+            {
+                let saved = window.use_state(cx, |_, _| true);
+                let on = *saved.read(cx);
+                div().flex().items_center().gap(px(8.))
+                    // Just saved: on for about a second, then off again.
+                    .child(Keycap::hyper("hyper").highlighted(on))
+                    .child(Keycap::new("key", Key::char('t')).highlighted(on))
+                    .child(
+                        crate::Button::ghost("again")
+                            .child(if on { "Fade back" } else { "Save" })
+                            .on_click(move |_, _, cx| saved.write(cx, !on)),
+                    )
+            },
+        },
+    ))
+    .child(Story::new(
+        "No key",
+        example! {
+            // A shortcut with no key, in a `Shortcut`.
+            Keycap::record("record"),
         },
     ))
 }

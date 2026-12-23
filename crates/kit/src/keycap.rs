@@ -1,6 +1,7 @@
+use gpui_kit::base::{Transition, transition};
 use gpui_kit::{
-    App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
+    App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, Rgba,
+    Role, SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
 use crate::{ActiveTheme, WithTooltip as _};
@@ -138,27 +139,101 @@ fn setting(key: &Key) -> Setting {
 #[derive(IntoElement)]
 pub struct Keycap {
     id: ElementId,
-    key: Key,
+    /// `None`: the dashed "Record" cap of a shortcut with no key.
+    key: Option<Key>,
+    highlighted: bool,
 }
 
 impl Keycap {
     pub fn new(id: impl Into<ElementId>, key: Key) -> Self {
-        Self { id: id.into(), key }
+        Self {
+            id: id.into(),
+            key: Some(key),
+            highlighted: false,
+        }
     }
 
     /// The Hyper key (Caps Lock): a violet ✦.
     pub fn hyper(id: impl Into<ElementId>) -> Self {
         Self::new(id, Key::HYPER)
     }
+
+    /// Where a shortcut has no key: a dashed cap reading "Record".
+    pub fn record(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            key: None,
+            highlighted: false,
+        }
+    }
+
+    /// Tinted violet, as just after the shortcut was saved. Fades in and out.
+    pub fn highlighted(mut self, highlighted: bool) -> Self {
+        self.highlighted = highlighted;
+        self
+    }
+}
+
+/// How far a keycap is tinted, 0 to 1, fading (`fade`) towards `highlighted`.
+pub(crate) fn tint(id: ElementId, highlighted: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let fade = Transition::new(cx.theme().motion.fade);
+    let target = if highlighted { 1. } else { 0. };
+    transition((id, "tint"), target, fade, window, cx)
+}
+
+/// `from` blended towards `to`; exactly each at 0 and 1.
+fn blend(from: Hsla, to: Hsla, amount: f32) -> Hsla {
+    if amount <= 0. {
+        return from;
+    }
+    if amount >= 1. {
+        return to;
+    }
+    let (a, b) = (Rgba::from(from), Rgba::from(to));
+    let mix = |x: f32, y: f32| x + (y - x) * amount;
+    Rgba {
+        r: mix(a.r, b.r),
+        g: mix(a.g, b.g),
+        b: mix(a.b, b.b),
+        a: mix(a.a, b.a),
+    }
+    .into()
 }
 
 impl RenderOnce for Keycap {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Some(key) = self.key else {
+            let t = cx.theme();
+            return div()
+                .id(self.id)
+                .role(Role::Label)
+                .aria_value(SharedString::new_static("No shortcut"))
+                .flex_none()
+                .h(px(SIZE))
+                .px(t.space.sm)
+                .flex()
+                .items_center()
+                .rounded(t.radius.sm)
+                .border_1()
+                .border_dashed()
+                .border_color(t.colors.border_strong)
+                .text_color(t.colors.text_muted)
+                .font_family(t.fonts.ui.clone())
+                .text_size(t.text.small)
+                .child("Record")
+                .into_any_element();
+        };
+        let tint = tint(self.id.clone(), self.highlighted, window, cx);
         let t = cx.theme();
         let c = t.colors;
-        let hyper = self.key == Key::HYPER;
-        let s = setting(&self.key);
-        let name = self.key.name.clone();
+        let hyper = key == Key::HYPER;
+        let s = setting(&key);
+        let name = key.name.clone();
+        let (border, text) = if hyper {
+            (c.violet.opacity(0.45), c.violet)
+        } else {
+            (c.border_strong, c.text)
+        };
         div()
             .id(self.id.clone())
             .role(Role::Label)
@@ -171,12 +246,9 @@ impl RenderOnce for Keycap {
             .justify_center()
             .rounded(t.radius.sm)
             .border_1()
-            .border_color(if hyper {
-                c.violet.opacity(0.45)
-            } else {
-                c.border_strong
-            })
-            .text_color(if hyper { c.violet } else { c.text })
+            .border_color(blend(border, c.violet, tint))
+            .bg(c.violet_soft.opacity(tint))
+            .text_color(blend(text, c.violet, tint))
             .child(
                 div()
                     .font_family(if s.mono {
@@ -188,9 +260,10 @@ impl RenderOnce for Keycap {
                     .line_height(px(s.size))
                     .relative()
                     .top(px(s.nudge_y))
-                    .child(self.key.glyph),
+                    .child(key.glyph),
             )
             .with_tooltip(self.id, name)
+            .into_any_element()
     }
 }
 

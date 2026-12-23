@@ -10,6 +10,9 @@
 //!   fresh keyDown is reported once to the `on_chord` callback.
 //! - Everything else passes through, unbound Hyper chords with the four
 //!   modifiers.
+//! - While recording ([`ChordKeys::set_recording`], the settings window's
+//!   shortcut recorder), Hyper + any key is a chord, reported as
+//!   [`Chord::Record`] instead of being run.
 //! - Secure Event Input (password fields, Terminal's Secure Keyboard Entry)
 //!   hides key events from session taps without disabling them, so an F18
 //!   keyUp can be missed. A keyDown while "held" checks F18's physical state
@@ -112,6 +115,17 @@ pub enum Verdict {
     Swallow,
     /// Drop it and report the chord.
     Chord(KeyCode),
+    /// Drop it and report the chord as recorded, not to be run.
+    Record(KeyCode),
+}
+
+/// A chord the tap reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chord {
+    /// Hyper + a bound key: run its action.
+    Run(KeyCode),
+    /// Hyper + any key while recording: the shortcut being recorded.
+    Record(KeyCode),
 }
 
 /// Set of macOS virtual key codes (all < 128).
@@ -128,31 +142,50 @@ impl FromIterator<KeyCode> for KeySet {
     }
 }
 
+/// What makes a chord: the bound keys, or any key while recording.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chords {
+    pub keys: KeySet,
+    pub recording: bool,
+}
+
 /// The keys bound to chords, shared with a running tap: [`ChordKeys::set`]
-/// takes effect from the next event, without restarting the tap.
+/// and [`ChordKeys::set_recording`] take effect from the next event, without
+/// restarting the tap.
 #[derive(Clone, Debug, Default)]
-pub struct ChordKeys(Arc<Mutex<KeySet>>);
+pub struct ChordKeys(Arc<Mutex<Chords>>);
 
 impl ChordKeys {
     pub fn new(keys: impl IntoIterator<Item = KeyCode>) -> Self {
-        Self(Arc::new(Mutex::new(keys.into_iter().collect())))
+        Self(Arc::new(Mutex::new(Chords {
+            keys: keys.into_iter().collect(),
+            recording: false,
+        })))
     }
 
     pub fn set(&self, keys: impl IntoIterator<Item = KeyCode>) {
-        *self.lock() = keys.into_iter().collect();
+        self.lock().keys = keys.into_iter().collect();
     }
 
-    pub fn get(&self) -> KeySet {
+    /// While on, Hyper + any key is recorded instead of run.
+    pub fn set_recording(&self, recording: bool) {
+        self.lock().recording = recording;
+    }
+
+    pub fn get(&self) -> Chords {
         *self.lock()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, KeySet> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Chords> {
         // A plain `Copy` value can't be left half-written: ignore poisoning.
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
 impl KeySet {
+    /// Every key code.
+    pub const ALL: KeySet = KeySet(u128::MAX);
+
     pub fn contains_key(self, key: KeyCode) -> bool {
         self.contains(key.0)
     }
@@ -249,6 +282,20 @@ pub fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdic
     (next, verdict)
 }
 
+/// [`decide`] for the tap's current [`Chords`]: while recording, Hyper + any
+/// key is a [`Verdict::Record`], and nothing is run.
+pub fn decide_chords(state: State, event: KeyEvent, chords: Chords) -> (State, Verdict) {
+    if !chords.recording {
+        return decide(state, event, chords.keys);
+    }
+    let (next, verdict) = decide(state, event, KeySet::ALL);
+    let verdict = match verdict {
+        Verdict::Chord(key) => Verdict::Record(key),
+        other => other,
+    };
+    (next, verdict)
+}
+
 #[derive(Debug)]
 pub enum Error {
     /// `CGEventTapCreate` returned null: Accessibility/Input Monitoring missing.
@@ -291,7 +338,7 @@ impl HyperTap {
     /// handle while the tap runs.
     pub fn start(
         bindings: ChordKeys,
-        on_chord: impl Fn(KeyCode) + Send + 'static,
+        on_chord: impl Fn(Chord) + Send + 'static,
     ) -> Result<Self, Error> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
@@ -340,13 +387,13 @@ impl Drop for HyperTap {
 struct Ctx {
     state: RefCell<State>,
     bindings: ChordKeys,
-    on_chord: Box<dyn Fn(KeyCode) + Send>,
+    on_chord: Box<dyn Fn(Chord) + Send>,
     port: OnceCell<CFRetained<CFMachPort>>,
 }
 
 fn run_tap(
     bindings: ChordKeys,
-    on_chord: Box<dyn Fn(KeyCode) + Send>,
+    on_chord: Box<dyn Fn(Chord) + Send>,
     stop: Arc<AtomicBool>,
     started: mpsc::Sender<Result<SendRunLoop, Error>>,
 ) {
@@ -442,7 +489,7 @@ unsafe extern "C-unwind" fn tap_callback(
         ..key_event
     };
 
-    let (next, verdict) = decide(state, key_event, ctx.bindings.get());
+    let (next, verdict) = decide_chords(state, key_event, ctx.bindings.get());
     *ctx.state.borrow_mut() = next;
 
     match verdict {
@@ -452,9 +499,13 @@ unsafe extern "C-unwind" fn tap_callback(
             pass
         }
         Verdict::Swallow => null_mut(),
-        Verdict::Chord(key) => {
+        Verdict::Chord(key) | Verdict::Record(key) => {
+            let chord = match verdict {
+                Verdict::Record(_) => Chord::Record(key),
+                _ => Chord::Run(key),
+            };
             // A panicking callback must not unwind into CoreGraphics.
-            let _ = catch_unwind(AssertUnwindSafe(|| (ctx.on_chord)(key)));
+            let _ = catch_unwind(AssertUnwindSafe(|| (ctx.on_chord)(chord)));
             null_mut()
         }
     }
@@ -802,10 +853,66 @@ mod tests {
     fn chord_keys_update_in_place() {
         let keys = ChordKeys::new([KeyCode::LEFT]);
         let shared = keys.clone();
-        assert!(shared.get().contains_key(KeyCode::LEFT));
+        assert!(shared.get().keys.contains_key(KeyCode::LEFT));
         keys.set([KeyCode(KVK_T)]);
-        assert!(!shared.get().contains_key(KeyCode::LEFT));
-        assert!(shared.get().contains_key(KeyCode(KVK_T)));
+        assert!(!shared.get().keys.contains_key(KeyCode::LEFT));
+        assert!(shared.get().keys.contains_key(KeyCode(KVK_T)));
+        keys.set_recording(true);
+        assert!(shared.get().recording);
+        // Recording keeps the bound keys for afterwards.
+        keys.set_recording(false);
+        assert_eq!(shared.get().keys, [KeyCode(KVK_T)].into_iter().collect());
+    }
+
+    fn recording() -> Chords {
+        Chords {
+            keys: all(),
+            recording: true,
+        }
+    }
+
+    #[test]
+    fn recording_reports_any_hyper_key_instead_of_running_it() {
+        // Bound and unbound keys alike, Esc and ⌫ included.
+        for kc in [KeyCode::LEFT.0, KVK_T, KVK_F5, 0x35, 0x33] {
+            let (s, v) = decide_chords(held(), down(kc), recording());
+            assert_eq!(v, Verdict::Record(KeyCode(kc)), "{kc:#x}");
+            // Its repeats and keyUp are swallowed like a chord's.
+            let (s, v) = decide_chords(s, repeat(kc), recording());
+            assert_eq!(v, Verdict::Swallow);
+            let (_, v) = decide_chords(s, up(kc), recording());
+            assert_eq!(v, Verdict::Swallow);
+        }
+    }
+
+    #[test]
+    fn recording_passes_plain_keys_and_extra_modifiers() {
+        // Plain keys reach the settings window, which says to hold Caps Lock.
+        let (_, v) = decide_chords(State::default(), down(KVK_T), recording());
+        assert_eq!(v, Verdict::Pass);
+        // Hyper + Shift + key isn't a chord: it passes with the modifiers.
+        let (_, v) = decide_chords(
+            held(),
+            ev(EventKind::KeyDown, KVK_T, flags::SHIFT, false),
+            recording(),
+        );
+        assert_eq!(v, Verdict::SetFlags(flags::HYPER));
+        // Caps Lock itself is never recorded.
+        let (s, v) = decide_chords(State::default(), down(KVK_F18), recording());
+        assert!(s.held);
+        assert_eq!(v, Verdict::Swallow);
+    }
+
+    #[test]
+    fn not_recording_runs_bound_chords() {
+        let chords = Chords {
+            keys: all(),
+            recording: false,
+        };
+        let (_, v) = decide_chords(held(), down(KeyCode::LEFT.0), chords);
+        assert_eq!(v, Verdict::Chord(KeyCode::LEFT));
+        let (_, v) = decide_chords(held(), down(KVK_T), chords);
+        assert_eq!(v, Verdict::SetFlags(flags::HYPER));
     }
 
     #[test]

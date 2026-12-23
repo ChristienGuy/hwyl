@@ -6,7 +6,7 @@ use gpui_kit::{
     Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
-use crate::{Button, Key, Keycap, Segmented, Toggle};
+use crate::{Button, Key, Keycap, Segmented, Shortcut, Toggle};
 
 type Build = fn() -> AnyElement;
 
@@ -47,6 +47,12 @@ pub(crate) const CONTROLS: &[(&str, &[&str], Build)] = &[
             .option("dark")
             .into_any_element()
     }),
+    ("Shortcut", &["Left half shortcut"], || {
+        Shortcut::new("x")
+            .label("Left half shortcut")
+            .child(Keycap::hyper("h"))
+            .into_any_element()
+    }),
 ];
 
 #[gpui_kit::test]
@@ -77,6 +83,33 @@ fn keycap_is_read_by_its_full_name(cx: &mut TestAppContext) {
     let cx = stage(cx, || Keycap::new("x", Key::LEFT).into_any_element());
     let tree = accessibility_tree(cx);
     assert!(tree.contains(r#""value": "Left Arrow""#), "{tree}");
+}
+
+/// Unbound: the dashed cap says so to screen readers too.
+#[gpui_kit::test]
+fn record_keycap_reads_as_no_shortcut(cx: &mut TestAppContext) {
+    let cx = stage(cx, || Keycap::record("x").into_any_element());
+    let tree = accessibility_tree(cx);
+    assert!(tree.contains(r#""value": "No shortcut""#), "{tree}");
+}
+
+/// Return and Space come from `gpui-base`'s `Button`, tested there.
+#[gpui_kit::test]
+fn shortcut_clicks(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    thread_local! {
+        static CLICKS: Cell<u32> = const { Cell::new(0) };
+    }
+    let cx = stage(cx, || {
+        Shortcut::new("x")
+            .label("Left half shortcut")
+            .child(Keycap::hyper("h"))
+            .on_click(|_, _, _| CLICKS.set(CLICKS.get() + 1))
+            .into_any_element()
+    });
+    cx.simulate_click(point(px(8.), px(8.)), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(CLICKS.get(), 1);
 }
 
 #[gpui_kit::test]

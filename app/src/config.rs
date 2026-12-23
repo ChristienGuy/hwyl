@@ -12,7 +12,7 @@
 //! default key. A missing file means defaults (it isn't created until a
 //! binding is written). Key names are [`platform::keys::KEYS`].
 //!
-//! [`set_binding`] / [`reset_binding`] edit one action's line with
+//! [`set_bindings`] edits actions' lines with
 //! `toml_edit` (comments and order kept, only non-defaults written); the
 //! watcher then reloads the file like any other edit.
 
@@ -29,6 +29,8 @@ use gpui_kit::{App, Global};
 use notify::{RecursiveMode, Watcher};
 use platform::keys::KeyCode;
 use serde::Deserialize;
+
+use crate::catalog::{self, ACTIONS};
 
 /// One Hyper chord bound to a window action: Hyper (and no other modifier)
 /// plus a physical key.
@@ -52,10 +54,10 @@ impl Default for Config {
         Self {
             gap: 0.0,
             bindings: ACTIONS
-                .into_iter()
-                .map(|action| Binding {
-                    action,
-                    key: default_key(action),
+                .iter()
+                .map(|info| Binding {
+                    action: info.action,
+                    key: info.default_key,
                 })
                 .collect(),
         }
@@ -72,7 +74,6 @@ impl Config {
     }
 
     /// The key bound to `action`, if any.
-    #[allow(dead_code)] // HELM-19's shortcut recorder.
     pub fn key_for(&self, action: Action) -> Option<KeyCode> {
         self.bindings
             .iter()
@@ -88,43 +89,16 @@ impl Config {
 
 /// The key `action` is bound to when the config doesn't say.
 pub fn default_key(action: Action) -> KeyCode {
-    match action {
-        Action::SnapLeft => KeyCode::LEFT,
-        Action::SnapRight => KeyCode::RIGHT,
-        Action::Maximise => KeyCode::SPACE,
-        Action::Centre => KeyCode::DOWN,
-        Action::Restore => KeyCode::UP,
-        Action::PrevDisplay => KeyCode::LEFT_BRACKET,
-        Action::NextDisplay => KeyCode::RIGHT_BRACKET,
-    }
+    catalog::info(action).default_key
 }
-
-/// Every action, in config/default order.
-pub const ACTIONS: [Action; 7] = [
-    Action::SnapLeft,
-    Action::SnapRight,
-    Action::Maximise,
-    Action::Centre,
-    Action::Restore,
-    Action::PrevDisplay,
-    Action::NextDisplay,
-];
 
 /// Config-file / CLI name of an action.
 pub fn action_name(action: Action) -> &'static str {
-    match action {
-        Action::SnapLeft => "snap-left",
-        Action::SnapRight => "snap-right",
-        Action::Maximise => "maximise",
-        Action::Centre => "centre",
-        Action::Restore => "restore",
-        Action::PrevDisplay => "prev-display",
-        Action::NextDisplay => "next-display",
-    }
+    catalog::info(action).name
 }
 
 pub fn parse_action(name: &str) -> Option<Action> {
-    ACTIONS.into_iter().find(|&a| action_name(a) == name)
+    catalog::parse(name)
 }
 
 /// Config value that unbinds an action.
@@ -179,7 +153,7 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
     }
     config
         .bindings
-        .sort_by_key(|b| ACTIONS.iter().position(|&a| a == b.action));
+        .sort_by_key(|b| ACTIONS.iter().position(|i| i.action == b.action));
     for (i, b) in config.bindings.iter().enumerate() {
         if let Some(other) = config.bindings[i + 1..].iter().find(|o| o.key == b.key) {
             anyhow::bail!(
@@ -211,20 +185,13 @@ pub fn load(path: &Path) -> anyhow::Result<Config> {
     }
 }
 
-/// Binds `action` to Hyper + `key` (`None` unbinds it) in the file at
-/// `path`. Any other action on `key` is unbound in the same write, so this
-/// never makes a clash. Returns the config as written; the file watcher
+/// Binds each action to Hyper + its key (`None` unbinds it) in the file at
+/// `path`, in order and in one write. Any other action on a key is unbound
+/// in the same write, so this never makes a clash; undoing a steal puts both
+/// actions back at once. Returns the config as written; the file watcher
 /// reloads it into the `Config` global.
-#[allow(dead_code)] // HELM-19's shortcut recorder.
-pub fn set_binding(path: &Path, action: Action, key: Option<KeyCode>) -> anyhow::Result<Config> {
-    edit_file(path, |text| edit_binding(text, action, key))
-}
-
-/// Puts `action` back on its default key (removes its line). Any other
-/// action on that key is unbound, as with [`set_binding`].
-#[allow(dead_code)] // HELM-19's shortcut recorder.
-pub fn reset_binding(path: &Path, action: Action) -> anyhow::Result<Config> {
-    set_binding(path, action, Some(default_key(action)))
+pub fn set_bindings(path: &Path, bindings: &[(Action, Option<KeyCode>)]) -> anyhow::Result<Config> {
+    edit_file(path, |text| edit_bindings(text, bindings))
 }
 
 /// Applies `edit` to the file's text (empty if missing) and writes the result.
@@ -275,6 +242,15 @@ fn write_replacing(path: &Path, text: &str) -> anyhow::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     })?;
     Ok(())
+}
+
+/// [`edit_binding`] for each pair in order.
+pub fn edit_bindings(text: &str, bindings: &[(Action, Option<KeyCode>)]) -> anyhow::Result<String> {
+    let mut text = text.to_owned();
+    for &(action, key) in bindings {
+        text = edit_binding(&text, action, key)?;
+    }
+    Ok(text)
 }
 
 /// `text` with `action` bound to `key` (`None`: unbound). Only lines whose
@@ -656,6 +632,31 @@ maximise = "t"
     }
 
     #[test]
+    fn undoing_a_steal_puts_both_back() {
+        // Maximise took Left from Left half; undo gives each its key back.
+        let stolen = edit_binding(COMMENTED, Action::Maximise, key("left")).unwrap();
+        let undone = edit_bindings(
+            &stolen,
+            &[
+                (Action::Maximise, key("space")),
+                (Action::SnapLeft, key("left")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(undone, COMMENTED);
+        // In the other order the second write would steal back: same result.
+        let undone = edit_bindings(
+            &stolen,
+            &[
+                (Action::SnapLeft, key("left")),
+                (Action::Maximise, key("space")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(undone, COMMENTED);
+    }
+
+    #[test]
     fn write_handles_inline_bindings_table() {
         let out =
             edit_binding("bindings = { centre = \"c\" }\n", Action::Centre, key("x")).unwrap();
@@ -675,7 +676,7 @@ maximise = "t"
         let path = dir.join("helm/config.toml");
 
         // Missing file and dir: created.
-        let config = set_binding(&path, Action::Maximise, key("t")).unwrap();
+        let config = set_bindings(&path, &[(Action::Maximise, key("t"))]).unwrap();
         assert_eq!(config.action_for(key("t").unwrap()), Some(Action::Maximise));
         assert_eq!(load(&path).unwrap(), config);
 
@@ -684,7 +685,7 @@ maximise = "t"
             format!("# keep me\n{}", std::fs::read_to_string(&path).unwrap()),
         )
         .unwrap();
-        let config = reset_binding(&path, Action::Maximise).unwrap();
+        let config = set_bindings(&path, &[(Action::Maximise, key("space"))]).unwrap();
         assert_eq!(config, Config::default());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
@@ -696,7 +697,7 @@ maximise = "t"
         std::fs::write(&real, "").unwrap();
         let link = dir.join("link.toml");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        set_binding(&link, Action::Centre, None).unwrap();
+        set_bindings(&link, &[(Action::Centre, None)]).unwrap();
         assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
         assert_eq!(
             std::fs::read_to_string(&real).unwrap(),
@@ -717,7 +718,7 @@ maximise = "t"
 
         // A clash in the file is an error and nothing is written.
         std::fs::write(&path, "[bindings]\nmaximise = \"left\"\n").unwrap();
-        assert!(set_binding(&path, Action::Centre, key("t")).is_err());
+        assert!(set_bindings(&path, &[(Action::Centre, key("t"))]).is_err());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "[bindings]\nmaximise = \"left\"\n"
@@ -727,7 +728,7 @@ maximise = "t"
 
     #[test]
     fn action_names_round_trip() {
-        for a in ACTIONS {
+        for a in ACTIONS.map(|i| i.action) {
             assert_eq!(parse_action(action_name(a)), Some(a));
         }
     }

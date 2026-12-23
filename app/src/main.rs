@@ -4,9 +4,11 @@
 //! - `tray` + `state`: menu-bar icon + menu, shared app state (HELM-4)
 //! - `hyper`: wiring platform's Hyper tap into the app (HELM-6)
 //! - `actions` + `config`: action loop, AX moves, config file (HELM-7)
+//! - `catalog`: every action's name, label, drawing and default key
 //! - `settings`: settings window (HELM-10)
 
 mod actions;
+mod catalog;
 mod config;
 mod hyper;
 mod settings;
