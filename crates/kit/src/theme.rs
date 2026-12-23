@@ -32,8 +32,9 @@ impl From<WindowAppearance> for Mode {
     }
 }
 
-/// Colour tokens. Accents carry meaning: violet = Hyper/primary/selection,
-/// teal = halves & thirds, amber = display moves, green/red = status.
+/// Colour tokens. Accents carry meaning: violet = Hyper/primary/selection and
+/// whole-window actions, teal = halves & thirds, amber = display moves,
+/// green/red = status.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub background: Hsla,
