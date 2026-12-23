@@ -68,6 +68,7 @@ fn palette(cx: &App) -> AnyElement {
         surface_raised,
         border,
         border_strong,
+        track_off,
         text,
         text_muted,
         violet,
@@ -92,15 +93,16 @@ fn palette(cx: &App) -> AnyElement {
             border_strong,
             "Control edges: keycaps, outline buttons",
         ),
+        ("track_off", track_off, "A toggle that is off"),
         ("text", text, "Body text"),
         ("text_muted", text_muted, "Secondary text"),
         (
             "violet",
             violet,
-            "Hyper, the primary action, selection, whole-window moves",
+            "Hyper, the primary action, selection, focus rings, whole-window moves",
         ),
         ("on_violet", on_violet, "Text on a violet fill"),
-        ("violet_soft", violet_soft, "Focus rings, selected fill"),
+        ("violet_soft", violet_soft, "Behind the selected option"),
         ("teal", teal, "Halves and thirds"),
         ("amber", amber, "Display moves, warnings"),
         ("green", green, "Working"),
@@ -117,65 +119,84 @@ fn palette(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn text_contrast(cx: &App) -> AnyElement {
-    let t = cx.theme();
-    let c = &t.colors;
+/// A colour on what it sits on, both named.
+type Pair = [(&'static str, Hsla); 2];
+
+fn text_pairs(c: &Palette) -> Vec<Pair> {
     let page = ("background", c.background);
     let panel = ("surface", c.surface);
     let raised = ("surface_raised", c.surface_raised);
-    let rows = [
-        ("text", c.text, page),
-        ("text", c.text, panel),
-        ("text", c.text, raised),
-        ("text_muted", c.text_muted, page),
-        ("text_muted", c.text_muted, panel),
-        ("violet", c.violet, page),
-        ("violet", c.violet, ("violet_soft", c.violet_soft)),
-        ("on_violet", c.on_violet, ("violet", c.violet)),
-    ];
+    let text = ("text", c.text);
+    let muted = ("text_muted", c.text_muted);
+    let violet = ("violet", c.violet);
+    vec![
+        [text, page],
+        [text, panel],
+        [text, raised],
+        [muted, page],
+        [muted, panel],
+        [violet, page],
+        // See-through fills sit on the window background.
+        [violet, ("violet_soft", c.background.blend(c.violet_soft))],
+        [("on_violet", c.on_violet), violet],
+    ]
+}
+
+/// Shapes on the window background. A miss comes with the reason it is fine.
+fn shapes(c: &Palette) -> Vec<(&'static str, Hsla, Option<&'static str>)> {
+    vec![
+        ("violet", c.violet, None),
+        ("teal", c.teal, None),
+        ("amber", c.amber, None),
+        ("green", c.green, None),
+        ("red", c.red, None),
+        ("track_off", c.track_off, None),
+        (
+            "border_strong",
+            c.border_strong,
+            Some("Fine: the text inside identifies the control"),
+        ),
+    ]
+}
+
+fn text_contrast(cx: &App) -> AnyElement {
+    let t = cx.theme();
     column(t)
-        .children(rows.map(|(name, color, (on, fill))| {
-            // See-through fills sit on the window background.
-            let fill = c.background.blend(fill);
-            line(t)
-                .child(
-                    div()
-                        .w(px(220.))
-                        .flex_none()
-                        .px(t.space.md)
-                        .py(t.space.sm)
-                        .rounded(t.radius.md)
-                        .border_1()
-                        .border_color(c.border)
-                        .bg(fill)
-                        .text_color(color)
-                        .child("Move to the next display"),
-                )
-                .child(ratio(contrast(color, fill), TEXT_MIN, t))
-                .child(value(format!("{name} on {on}"), t))
-        }))
+        .children(
+            text_pairs(&t.colors)
+                .into_iter()
+                .map(|[(name, color), (on, fill)]| {
+                    line(t)
+                        .child(
+                            div()
+                                .w(px(220.))
+                                .flex_none()
+                                .px(t.space.md)
+                                .py(t.space.sm)
+                                .rounded(t.radius.md)
+                                .border_1()
+                                .border_color(t.colors.border)
+                                .bg(fill)
+                                .text_color(color)
+                                .child("Move to the next display"),
+                        )
+                        .child(ratio(contrast(color, fill), TEXT_MIN, t))
+                        .child(value(format!("{name} on {on}"), t))
+                }),
+        )
         .into_any_element()
 }
 
 fn shape_contrast(cx: &App) -> AnyElement {
     let t = cx.theme();
-    let c = &t.colors;
-    let rows = [
-        ("violet", c.violet),
-        ("teal", c.teal),
-        ("amber", c.amber),
-        ("green", c.green),
-        ("red", c.red),
-        ("border_strong", c.border_strong),
-        ("violet_soft", c.violet_soft),
-    ];
+    let background = t.colors.background;
     column(t)
-        .children(rows.map(|(name, color)| {
-            let seen = c.background.blend(color);
+        .children(shapes(&t.colors).into_iter().map(|(name, color, excuse)| {
             line(t)
                 .child(swatch(color, t))
-                .child(ratio(contrast(seen, c.background), SHAPE_MIN, t))
-                .child(value(format!("{name} on background"), t))
+                .child(ratio(contrast(color, background), SHAPE_MIN, t))
+                .child(value(format!("{name} on background"), t).w(px(192.)))
+                .children(excuse)
         }))
         .into_any_element()
 }
@@ -476,6 +497,20 @@ mod tests {
         assert!((contrast(white, rgb(0x767676).into()) - 4.54).abs() < 0.01);
         // Not a grey, so it needs the right weight on each channel.
         assert!((contrast(rgb(0x7c3aed).into(), white) - 5.70).abs() < 0.01);
+    }
+
+    #[test]
+    fn colours_keep_their_contrast() {
+        for c in [Palette::light(), Palette::dark()] {
+            for [(name, color), (on, fill)] in text_pairs(&c) {
+                let ratio = contrast(color, fill);
+                assert!(ratio >= TEXT_MIN, "{name} on {on}: {ratio}");
+            }
+            for (name, color, excuse) in shapes(&c) {
+                let ratio = contrast(color, c.background);
+                assert_eq!(ratio < SHAPE_MIN, excuse.is_some(), "{name}: {ratio}");
+            }
+        }
     }
 
     #[test]

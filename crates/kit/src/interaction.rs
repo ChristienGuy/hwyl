@@ -92,8 +92,10 @@ impl Press {
     }
 }
 
-/// Width of the focus ring, outside the control's edge.
-const RING: Pixels = px(3.);
+/// Width of the focus ring, and the gap that keeps it apart from a fill of the
+/// same violet.
+const RING: Pixels = px(2.);
+const RING_GAP: Pixels = px(2.);
 
 /// A control's focus handle, and whether the keyboard put focus there.
 pub(crate) struct Focus {
@@ -119,13 +121,14 @@ impl Focus {
     /// shadows under the whole element.
     pub fn ring(&self, radius: Pixels, border: Pixels, cx: &App) -> Option<Div> {
         self.visible.then(|| {
+            let outset = RING + RING_GAP;
             div()
                 .debug_selector(|| "focus-ring".into())
                 .absolute()
-                .inset(-(RING + border))
-                .rounded(radius + RING)
+                .inset(-(outset + border))
+                .rounded(radius + outset)
                 .border(RING)
-                .border_color(cx.theme().colors.violet_soft)
+                .border_color(cx.theme().colors.violet)
         })
     }
 }

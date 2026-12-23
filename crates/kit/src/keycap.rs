@@ -67,9 +67,13 @@ impl Key {
         Self::new(label.clone(), label)
     }
 
-    /// A character key: letters show upper case; punctuation is named.
+    /// A character key: letters show upper case, unless that takes two (`ß`);
+    /// punctuation is named.
     pub fn char(ch: char) -> Self {
-        let upper: String = ch.to_uppercase().collect();
+        let mut upper = ch.to_uppercase().to_string();
+        if upper.chars().count() > 1 {
+            upper = ch.into();
+        }
         let name = match ch {
             '[' => "Left Bracket",
             ']' => "Right Bracket",
@@ -206,6 +210,8 @@ mod tests {
     #[test]
     fn char_keys() {
         assert_eq!(Key::char('t'), Key::new("T", "T"));
+        assert_eq!(Key::char('é'), Key::new("É", "É"));
+        assert_eq!(Key::char('ß'), Key::new("ß", "ß"));
         assert_eq!(Key::char('7'), Key::new("7", "7"));
         assert_eq!(Key::char('['), Key::new("[", "Left Bracket"));
     }

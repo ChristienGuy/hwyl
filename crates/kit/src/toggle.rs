@@ -97,7 +97,7 @@ impl RenderOnce for Toggle {
         let thumb = THUMB + stretch;
         let travel = TRACK_W - thumb - INSET * 2.;
         // Track blends grey → violet with the thumb so the two move together.
-        let off = c.border_strong;
+        let off = c.track_off;
         let track = gpui::Hsla {
             h: c.violet.h,
             s: off.s + (c.violet.s - off.s) * progress,
