@@ -9,6 +9,10 @@
 //!   chord: its keyDown, autorepeats and keyUp are all swallowed, and the
 //!   fresh keyDown is reported once to the `on_chord` callback.
 //! - Everything else passes through, Hyper chords with the four modifiers.
+//! - Secure Event Input (password fields, Terminal's Secure Keyboard Entry)
+//!   hides key events from session taps without disabling them, so an F18
+//!   keyUp can be missed. A keyDown while "held" checks F18's physical state
+//!   and, if it's up, forgets the stale state and passes the key plain.
 //!
 //! The decision logic is the pure [`decide`]; the tap only adapts `CGEvent`s.
 //!
@@ -32,6 +36,9 @@
 //! 8. `kill -9 <pid>`: Caps Lock stays as F18 (the mapping outlives the
 //!    process). Run `target/debug/helm --restore-caps`: Caps Lock works again,
 //!    `hidutil property --get UserKeyMapping` no longer lists it (other remaps stay).
+//! 9. Turn on Terminal → Secure Keyboard Entry. In another app, hold Caps,
+//!    click the Terminal window, release Caps, click back. Type `A`: plain
+//!    `A`, not ⌃⌥⇧⌘A (the F18 keyUp was hidden from the tap).
 
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
@@ -47,8 +54,8 @@ use objc2_core_foundation::{
     CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
 };
 use objc2_core_graphics::{
-    CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventTapOptions,
-    CGEventTapPlacement, CGEventTapProxy, CGEventType,
+    CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
+    CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
 };
 
 /// Carbon `kVK_F18`: what Caps Lock sends once [`crate::hidutil::apply`] ran.
@@ -119,6 +126,17 @@ pub struct KeyEvent {
     pub keycode: u16,
     pub flags: u64,
     pub autorepeat: bool,
+    /// F18 (Caps Lock) is physically down, per the HID system state. Only
+    /// consulted on a non-F18 keyDown while [`State::held`]; the tap only
+    /// queries it then and passes `true` otherwise.
+    pub f18_down: bool,
+}
+
+impl KeyEvent {
+    /// Whether [`decide`] reads [`KeyEvent::f18_down`] for this event in `state`.
+    pub fn needs_f18_state(&self, state: &State) -> bool {
+        state.held && self.kind == EventKind::KeyDown && self.keycode != KVK_F18
+    }
 }
 
 /// What the tap does with an event.
@@ -186,6 +204,12 @@ pub fn decide(state: State, event: KeyEvent, bindings: &[HyperKey]) -> (State, V
         EventKind::KeyDown | EventKind::KeyUp if kc == KVK_F18 => {
             next.held = event.kind == EventKind::KeyDown;
             Verdict::Swallow
+        }
+        EventKind::KeyDown if event.needs_f18_state(&state) && !event.f18_down => {
+            // F18's keyUp was missed (Secure Input): Hyper isn't really held,
+            // and other keyUps may be missing too.
+            next.reset();
+            Verdict::Pass
         }
         EventKind::KeyDown => {
             if state.consumed.contains(kc) {
@@ -408,9 +432,15 @@ unsafe extern "C-unwind" fn tap_callback(
         flags: CGEvent::flags(Some(ev)).0,
         autorepeat: CGEvent::integer_value_field(Some(ev), CGEventField::KeyboardEventAutorepeat)
             != 0,
+        f18_down: true,
+    };
+    let state = *ctx.state.borrow();
+    let key_event = KeyEvent {
+        f18_down: !key_event.needs_f18_state(&state)
+            || CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, KVK_F18),
+        ..key_event
     };
 
-    let state = *ctx.state.borrow();
     let (next, verdict) = decide(state, key_event, &ctx.bindings);
     *ctx.state.borrow_mut() = next;
 
@@ -444,6 +474,14 @@ mod tests {
             keycode,
             flags,
             autorepeat,
+            f18_down: true,
+        }
+    }
+    /// A keyDown seen while F18 is physically up (its keyUp was missed).
+    fn down_f18_up(kc: u16) -> KeyEvent {
+        KeyEvent {
+            f18_down: false,
+            ..down(kc)
         }
     }
     fn down(kc: u16) -> KeyEvent {
@@ -723,6 +761,49 @@ mod tests {
         assert_eq!(decide(s, down(chord), ALL).1, Verdict::Pass);
         assert_eq!(decide(s, down(KVK_A), ALL).1, Verdict::Pass);
         assert_eq!(decide(s, up(KVK_A), ALL).1, Verdict::Pass);
+    }
+
+    #[test]
+    fn missed_f18_key_up_clears_held_on_next_key_down() {
+        // Secure Input hid F18's keyUp: the next key passes plain.
+        let (s, v) = decide(held(), down_f18_up(KVK_A), ALL);
+        assert_eq!(v, Verdict::Pass);
+        assert_eq!(s, State::default());
+        let (s, v) = decide(s, up(KVK_A), ALL);
+        assert_eq!(v, Verdict::Pass);
+        assert_eq!(s, State::default());
+    }
+
+    #[test]
+    fn missed_f18_key_up_is_not_a_chord() {
+        let left = HyperKey::Left.keycode();
+        let (s, v) = decide(held(), down_f18_up(left), ALL);
+        assert_eq!(v, Verdict::Pass);
+        assert!(!s.held);
+    }
+
+    #[test]
+    fn missed_f18_key_up_forgets_stale_keys() {
+        // `A`'s keyUp was hidden too: once Hyper is found stale, `A` is plain again.
+        let (s, _) = decide(held(), down(KVK_A), ALL);
+        let (s, v) = decide(s, down_f18_up(HyperKey::Up.keycode()), ALL);
+        assert_eq!(v, Verdict::Pass);
+        assert_eq!(s, State::default());
+        assert_eq!(decide(s, down(KVK_A), ALL).1, Verdict::Pass);
+    }
+
+    #[test]
+    fn f18_state_is_only_needed_for_key_down_while_held() {
+        assert!(down(KVK_A).needs_f18_state(&held()));
+        assert!(!down(KVK_A).needs_f18_state(&State::default()));
+        assert!(!up(KVK_A).needs_f18_state(&held()));
+        assert!(!down(KVK_F18).needs_f18_state(&held()));
+        // Ignored when not needed: F18 keyDown, keyUp, plain keyDown.
+        let (s, v) = decide(State::default(), down_f18_up(KVK_A), ALL);
+        assert_eq!((s, v), (State::default(), Verdict::Pass));
+        let (s, v) = decide(State::default(), down_f18_up(KVK_F18), ALL);
+        assert!(s.held);
+        assert_eq!(v, Verdict::Swallow);
     }
 
     #[test]
