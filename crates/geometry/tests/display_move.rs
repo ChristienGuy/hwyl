@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use geometry::{Action::*, Display, DisplayId, Fraction, Rect, RegionKind, Side, SnapState, plan};
+use geometry::{Action::*, Display, DisplayId, Fraction, Rect, Side, SnapState, plan};
 
 #[test]
 fn snapped_window_keeps_its_snap_on_the_next_display() {
@@ -14,14 +14,6 @@ fn snapped_window_keeps_its_snap_on_the_next_display() {
     let p = &plans[1];
     assert_eq!(p.target_frame, Rect::new(1920.0, 25.0, 1280.0, 1415.0));
     assert_eq!(p.display, RIGHT);
-    assert_eq!(
-        p.region.kind,
-        RegionKind::DisplayMove {
-            from: MAIN,
-            to: RIGHT
-        }
-    );
-    assert_eq!(p.region.rect, Rect::new(0.0, 0.0, 0.5, 1.0));
     let last = p.next_last.unwrap();
     assert_eq!(
         last.state,
@@ -113,13 +105,6 @@ fn free_window_maps_proportionally() {
     let p = plan(NextDisplay, free_window(), &ds, None, 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(2187.0, 193.0, 1066.0, 804.0));
     assert_eq!(p.display, RIGHT);
-    assert_eq!(
-        p.region.kind,
-        RegionKind::DisplayMove {
-            from: MAIN,
-            to: RIGHT
-        }
-    );
     let last = p.next_last.unwrap();
     assert_eq!(last.state, SnapState::Free);
     assert_eq!(last.restore_frame, free_window());
@@ -179,8 +164,6 @@ fn restore_after_original_display_is_unplugged_centres_on_current_display() {
     let p = plan(Restore, plans[0].target_frame, &remaining, Some(&last), 0.0).unwrap();
     assert_eq!(p.display, MAIN);
     assert_eq!(p.target_frame, Rect::new(560.0, 253.0, 800.0, 600.0));
-    let r = p.region.rect;
-    assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= 1.0 && r.bottom() <= 1.0);
 }
 
 #[test]
@@ -201,13 +184,7 @@ fn straddling_window_moves_from_the_display_holding_its_centre() {
     // Centre x = 1800: on MAIN, though it crosses onto RIGHT.
     let w = Rect::new(1400.0, 100.0, 800.0, 400.0);
     let p = plan(NextDisplay, w, &ds, None, 0.0).unwrap();
-    assert_eq!(
-        p.region.kind,
-        RegionKind::DisplayMove {
-            from: MAIN,
-            to: RIGHT
-        }
-    );
+    assert_eq!(p.display, RIGHT);
     let p = plan(SnapLeft, w, &ds, None, 0.0).unwrap();
     assert_eq!(p.display, MAIN);
     assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 960.0, 1055.0));

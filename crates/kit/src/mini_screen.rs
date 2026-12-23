@@ -1,6 +1,5 @@
 //! Small display drawings: one screen ([`MiniScreen`]) and a display move
-//! ([`DisplayMove`], two overlapping screens). The settings rows and the HUD
-//! both draw with these.
+//! ([`DisplayMove`], two overlapping screens), drawn in the settings rows.
 
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, Size,
@@ -52,7 +51,7 @@ const ROW_SIZE: Size<Pixels> = Size {
 
 /// Corner and inset treatment, scaled from the screen's height. Ratios come
 /// from the 36pt row screen (10 / 6 / 4); floors keep tiny screens legible and
-/// caps keep big ones (the HUD) from turning into pills.
+/// caps keep big ones from turning into pills.
 #[derive(Clone, Copy)]
 struct Look {
     radius: f32,

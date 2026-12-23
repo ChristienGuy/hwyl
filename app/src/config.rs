@@ -4,8 +4,6 @@
 //!
 //! ```toml
 //! gap = 0
-//! [hud]
-//! enabled = true
 //! [bindings]          # keys: left right up down space [ ]  ("none" unbinds)
 //! snap-left = "left"
 //! ```
@@ -36,7 +34,6 @@ pub struct Binding {
 pub struct Config {
     /// Points between snapped windows and screen edges.
     pub gap: f64,
-    pub hud_enabled: bool,
     pub bindings: Vec<Binding>,
 }
 
@@ -49,7 +46,6 @@ impl Default for Config {
         let b = |action, key| Binding { action, key };
         Self {
             gap: 0.0,
-            hud_enabled: true,
             bindings: vec![
                 b(SnapLeft, K::Left),
                 b(SnapRight, K::Right),
@@ -118,15 +114,10 @@ fn parse_key(name: &str) -> Option<HyperKey> {
 #[serde(deny_unknown_fields)]
 struct File {
     gap: Option<f64>,
-    hud: Option<HudFile>,
+    /// The removed HUD's table (HELM-40): still accepted, so old files load.
+    hud: Option<toml::Value>,
     #[serde(default)]
     bindings: BTreeMap<String, String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HudFile {
-    enabled: Option<bool>,
 }
 
 /// Largest accepted `gap`. Beyond this, ⅓ snaps and Centre on small displays
@@ -145,8 +136,8 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
         );
         config.gap = gap;
     }
-    if let Some(enabled) = file.hud.and_then(|h| h.enabled) {
-        config.hud_enabled = enabled;
+    if file.hud.is_some() {
+        log::warn!("config: [hud] is ignored; the HUD was removed");
     }
     for (action, key) in &file.bindings {
         let action =
@@ -275,8 +266,6 @@ mod tests {
         let config = parse(
             r#"
             gap = 8
-            [hud]
-            enabled = false
             [bindings]
             snap-left = "left"
             snap-right = "right"
@@ -289,7 +278,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.gap, 8.0);
-        assert!(!config.hud_enabled);
         assert_eq!(config.action_for(HyperKey::Up), Some(Action::Maximise));
         assert_eq!(config.action_for(HyperKey::Space), Some(Action::Restore));
         assert_eq!(config.bindings.len(), 7);
@@ -300,10 +288,15 @@ mod tests {
         assert_eq!(parse("gap = 100").unwrap().gap, MAX_GAP);
         let config = parse("gap = 4.5\n[bindings]\nmaximise = \"none\"\n").unwrap();
         assert_eq!(config.gap, 4.5);
-        assert!(config.hud_enabled);
         assert_eq!(config.action_for(HyperKey::Space), None);
         assert_eq!(config.action_for(HyperKey::Left), Some(Action::SnapLeft));
         assert_eq!(config.bindings.len(), 6);
+    }
+
+    #[test]
+    fn old_hud_table_is_ignored() {
+        let config = parse("gap = 2\n[hud]\nenabled = false\n").unwrap();
+        assert_eq!(config.gap, 2.0);
     }
 
     #[test]
@@ -321,7 +314,6 @@ mod tests {
             "gap = -1",                        // negative
             "gap = 101",                       // too large
             "colour = \"red\"",                // unknown field
-            "[hud]\nopacity = 1",              // unknown hud field
             "[bindings]\nfly = \"left\"",      // unknown action
             "[bindings]\nmaximise = \"f1\"",   // unknown key
             "[bindings]\nmaximise = \"left\"", // clashes with snap-left

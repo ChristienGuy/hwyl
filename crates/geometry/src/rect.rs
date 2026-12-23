@@ -74,17 +74,6 @@ impl Rect {
     pub fn inset(&self, d: f64) -> Rect {
         Rect::new(self.x + d, self.y + d, self.w - 2.0 * d, self.h - 2.0 * d)
     }
-
-    /// This rect expressed in `frame`'s unit space: `(0, 0)` is `frame`'s
-    /// top-left and `(1, 1)` its bottom-right.
-    pub fn normalised_in(&self, frame: &Rect) -> Rect {
-        Rect::new(
-            (self.x - frame.x) / frame.w,
-            (self.y - frame.y) / frame.h,
-            self.w / frame.w,
-            self.h / frame.h,
-        )
-    }
 }
 
 fn round_half_up(v: f64) -> f64 {

@@ -1,14 +1,12 @@
 mod common;
 
 use common::*;
-use geometry::{Action::*, Rect, RegionKind, SnapState, plan};
+use geometry::{Action::*, Rect, SnapState, plan};
 
 #[test]
 fn maximise_fills_visible_frame() {
     let p = plan(Maximise, free_window(), &three_displays(), None, 0.0).unwrap();
     assert_eq!(p.target_frame, main_display().visible_frame);
-    assert_eq!(p.region.kind, RegionKind::Maximised);
-    assert_eq!(p.region.rect, Rect::new(0.0, 0.0, 1.0, 1.0));
     let last = p.next_last.unwrap();
     assert_eq!(last.state, SnapState::Maximised);
     assert_eq!(last.restore_frame, free_window());
@@ -40,7 +38,6 @@ fn centre_keeps_size_and_centres_in_visible_frame() {
     let p = plan(Centre, free_window(), &three_displays(), None, 0.0).unwrap();
     // y = 25 + (1055 - 600) / 2 = 252.5: edges round half up to 253..853.
     assert_eq!(p.target_frame, Rect::new(560.0, 253.0, 800.0, 600.0));
-    assert_eq!(p.region.kind, RegionKind::Centred);
     assert_eq!(p.next_last.unwrap().state, SnapState::Centred);
 }
 
@@ -80,11 +77,6 @@ fn restore_after_several_snaps_returns_to_pre_snap_frame() {
     let p = plans.last().unwrap();
     assert_eq!(p.target_frame, free_window());
     assert_eq!(p.display, MAIN);
-    assert_eq!(p.region.kind, RegionKind::Restored);
-    assert_eq!(
-        p.region.rect,
-        free_window().normalised_in(&main_display().visible_frame)
-    );
     assert_eq!(p.next_last, None);
 }
 

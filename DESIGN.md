@@ -2,7 +2,7 @@
 
 How Helm looks and moves, and why. Values are in `crates/kit/src/theme.rs`; this file says what each one is for. See them drawn with `just storybook`.
 
-The look is called Quiet Tool. Helm is glanced at, not lived in: a settings window opened now and then, and a HUD seen for a second. So:
+The look is called Quiet Tool. Helm is glanced at, not lived in: a settings window opened now and then. So:
 
 - Near-neutral surfaces with a hint of violet. Colour is kept for meaning.
 - Space and alignment group things. A box is for something that floats, or something wrong.
@@ -15,10 +15,10 @@ Pick by job, not by looks: two tokens that look alike today can change apart. Wr
 
 ### Colour
 
-Accents say what kind of thing something is, the same everywhere: a teal drawing in settings and a teal HUD are both a half or a third.
+Accents say what kind of thing something is, the same everywhere: a teal drawing is a half or a third, an amber one a display move.
 
 - `colors.background`: Window background
-- `colors.surface`: Floating panels, like the HUD
+- `colors.surface`: Panels set apart from the background
 - `colors.surface_raised`: Tooltips, mini screens, hover on quiet buttons
 - `colors.border`: Dividers and panel edges
 - `colors.border_strong`: Edges: keycaps, outline buttons, mini screens
@@ -64,7 +64,7 @@ The bigger the box, the bigger the corner.
 - `radius.md`: Buttons, tooltips
 - `radius.lg`: Notices
 
-The HUD card and mini screens set their own.
+Mini screens set their own, scaled to their size.
 
 ### Motion
 
@@ -82,11 +82,10 @@ Named by what happens, not by speed. All ease out.
 - With Reduce Motion on, components land at once. `gpui_base::transition` does this.
 - An animation can be interrupted: it carries on from where it is.
 - Every component's page says what moves, or why nothing does.
-- The HUD's fade is timed on its own, in `app/src/hud/timeline.rs`.
 
 ## Depth
 
-Flat, with hairlines. Of the panels, only those over other content have a shadow: the HUD and tooltips.
+Flat, with hairlines. Of the panels, only those over other content have a shadow: tooltips.
 
 ## Decided, and what lost
 

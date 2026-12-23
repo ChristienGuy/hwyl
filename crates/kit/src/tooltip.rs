@@ -117,7 +117,7 @@ impl<F: Fn() -> Tooltip + 'static> TooltipContent for F {
 /// ```
 ///
 /// The window's root view must be a `gpui_base::Root`; in any other window
-/// (the HUD) nothing shows. Whatever covers part of a window should
+/// nothing shows. Whatever covers part of a window should
 /// `.occlude()`, or elements behind it show theirs through it. Inside a
 /// tooltip, only the content shows, never a second tooltip.
 pub trait WithTooltip: IntoElement + Sized {
