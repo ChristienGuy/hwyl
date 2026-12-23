@@ -1,5 +1,5 @@
-//! The theme's tokens. Each page destructures its struct with no `..`, so a
-//! new token doesn't compile until it is shown here.
+//! The theme's tokens. Each group is destructured with no `..`, so a new
+//! colour, font, space or radius doesn't compile until it is shown here.
 
 use gpui::{
     AnyElement, App, Div, Hsla, IntoElement as _, ParentElement as _, Pixels, Rgba, SharedString,
@@ -28,7 +28,8 @@ pub(super) fn pages() -> Vec<Page> {
         .child(Story::drawn("Shape contrast", |_, cx| shape_contrast(cx))),
         Page::new(
             "Type",
-            "The UI face for anything read as a sentence, mono for labels, counts and keys.",
+            "The UI face for reading, mono for short fixed text: letter keys, options, version \
+             numbers.",
         )
         .child(Story::drawn("Styles", |_, cx| type_styles(cx))),
         Page::new(
@@ -36,12 +37,15 @@ pub(super) fn pages() -> Vec<Page> {
             "Gaps and padding. `margin` is the window's edge.",
         )
         .child(Story::drawn("Scale", |_, cx| spacing(cx))),
-        Page::new("Radii", "The bigger the box, the bigger the corner.")
-            .child(Story::drawn("Scale", |_, cx| radii(cx))),
+        Page::new(
+            "Radii",
+            "The bigger the box, the bigger the corner. The HUD sets its own.",
+        )
+        .child(Story::drawn("Scale", |_, cx| radii(cx))),
         Page::new(
             "Surfaces",
-            "Three fills and two edges. Only what floats over other content, the HUD and tooltips, \
-             adds a shadow.",
+            "Three fills and two edges. Of the panels, only those floating over other content, the \
+             HUD and tooltips, have a shadow.",
         )
         .child(Story::drawn("Nested", |_, cx| nested(cx)))
         .child(Story::drawn("Edges", |_, cx| edges(cx))),
@@ -82,7 +86,11 @@ fn palette(cx: &App) -> AnyElement {
         ),
         ("text", text, "Body text"),
         ("text_muted", text_muted, "Secondary text"),
-        ("violet", violet, "Hyper, the primary action, selection"),
+        (
+            "violet",
+            violet,
+            "Hyper, the primary action, selection, whole-window moves",
+        ),
         ("on_violet", on_violet, "Text on a violet fill"),
         ("violet_soft", violet_soft, "Focus rings, selected fill"),
         ("teal", teal, "Halves and thirds"),
@@ -406,6 +414,8 @@ mod tests {
         let white = rgb(0xffffff).into();
         assert!((contrast(rgb(0x000000).into(), white) - 21.).abs() < 0.01);
         assert!((contrast(white, rgb(0x767676).into()) - 4.54).abs() < 0.01);
+        // Not a grey, so it needs the right weight on each channel.
+        assert!((contrast(rgb(0x7c3aed).into(), white) - 5.70).abs() < 0.01);
     }
 
     #[test]
