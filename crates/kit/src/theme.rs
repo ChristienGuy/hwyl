@@ -256,8 +256,8 @@ pub fn sync_system(cx: &mut App) {
 }
 
 /// Applies `window`'s appearance now and on every system light/dark change,
-/// and Reduce Motion whenever the window comes to the front: macOS doesn't say
-/// when that changes, but it is changed in another app.
+/// and Reduce Motion whenever the window comes to the front: `gpui-base`
+/// doesn't follow it on macOS, but it is changed in another app.
 /// Keep the subscription alive for as long as the theme should follow.
 pub fn follow_system<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Subscription {
     Theme::for_appearance(window.appearance()).apply(cx);
