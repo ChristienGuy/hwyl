@@ -9,9 +9,10 @@ use crate::{
 pub(crate) fn page() -> Page {
     Page::new(
         "Tooltip",
-        "A hint on any element, after half a second's hover. Neighbours then show theirs at \
-         once. Keyboard and screen reader users don't get it, so never the only place \
-         something is said.",
+        "A hint on any element: above it, or below when there is no room. Hovering waits half a \
+         second, then neighbours show theirs at once. Reaching a control with Tab shows it \
+         straight away, and Escape hides it. Text and dots take no focus, so theirs needs a \
+         pointer. A screen reader may miss it, so never the only place something is said.",
     )
     .child(Story::new(
         "On any element",
@@ -33,7 +34,7 @@ pub(crate) fn page() -> Page {
     .child(Story::new(
         "Composed content",
         example! {
-            // A closure, as an open tooltip is drawn again on every frame.
+            // A closure, as an open tooltip is built again on every frame.
             Button::outline("left").child("Left half")
                 .with_tooltip("left-tip", || {
                     Tooltip::new()

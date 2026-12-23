@@ -31,8 +31,10 @@ pub use tooltip::{Tooltip, TooltipContent, Trigger as TooltipTrigger, WithToolti
 
 use gpui::App;
 
-/// Initializes `gpui-base` and sets a [`Theme`] for the current system appearance.
+/// Initializes `gpui-base`, gives every `Root` window tooltips, and sets a
+/// [`Theme`] for the current system appearance.
 pub fn init(cx: &mut App) {
     gpui_base::init(cx);
+    gpui_base::Root::register_plugin(cx, tooltip::Layer::new);
     cx.set_global(Theme::for_appearance(cx.window_appearance()));
 }
