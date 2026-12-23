@@ -19,6 +19,8 @@ image = { version = "0.25", default-features = false, features = ["png"], option
 [dev-dependencies]
 # Test windows with simulated input.
 gpui = { workspace = true, features = ["test-support"] }
+# Reads the kit's source, to check that every component has a story.
+syn = { version = "2", features = ["full", "visit"] }
 
 [features]
 # Story pages and the forced-state hook, for `crates/storybook`. Never on in Helm.app.

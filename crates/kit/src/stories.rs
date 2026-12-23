@@ -13,6 +13,8 @@
 //!     }))
 //! ```
 
+#[cfg(test)]
+mod checks;
 mod example;
 mod foundations;
 mod settings;
@@ -26,6 +28,8 @@ pub(crate) use states::with_forced;
 pub(crate) use states::{State, States};
 
 use gpui::{AnyElement, App, Window};
+
+use crate::Mode;
 
 /// Every page, in sidebar order. Add new ones here.
 pub fn pages() -> Vec<Page> {
@@ -111,6 +115,12 @@ impl Page {
 
     pub fn stories(&self) -> &[Story] {
         &self.stories
+    }
+
+    /// Where a story's picture is kept: `button/sizes-light.png`.
+    pub fn picture(&self, story: &Story, mode: Mode) -> String {
+        let mode = if mode.is_dark() { "dark" } else { "light" };
+        format!("{}/{}-{mode}.png", self.slug(), story.slug())
     }
 }
 

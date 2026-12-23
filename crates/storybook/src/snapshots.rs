@@ -102,8 +102,8 @@ fn shots() -> Result<Shots> {
     let mut shots = Vec::new();
     for (page_ix, page) in pages().iter().enumerate() {
         for (story_ix, story) in page.stories().iter().enumerate() {
-            for (mode, mode_name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-                let name = format!("{}/{}-{mode_name}.png", page.slug(), story.slug());
+            for mode in [Mode::Light, Mode::Dark] {
+                let name = page.picture(story, mode);
                 let image = windowless
                     .render(size(px(WIDTH), px(MAX_HEIGHT)), |_, cx| {
                         Theme::new(mode).apply(cx);

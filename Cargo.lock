@@ -4331,6 +4331,7 @@ dependencies = [
  "image",
  "log",
  "smallvec",
+ "syn 2.0.119",
 ]
 
 [[package]]

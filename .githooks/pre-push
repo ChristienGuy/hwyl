@@ -1,0 +1,15 @@
+#!/bin/sh
+# Every kit component has a story. Turned on by `just hooks`.
+# Checks the files as they are on disk, not each commit being pushed.
+export PATH="$PATH:$HOME/.cargo/bin:/opt/homebrew/bin"
+
+if ! output=$(just kit-check 2>&1); then
+    echo "$output"
+    echo "Push stopped: just kit-check failed."
+    exit 1
+fi
+
+if [ -n "$(git status --porcelain -- crates/kit app/src)" ]; then
+    echo "Note: just kit-check passed, but counted uncommitted files:"
+    git status --short -- crates/kit app/src
+fi

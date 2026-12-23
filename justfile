@@ -43,6 +43,14 @@ test:
     cargo test --workspace
     cargo test -p kit -p storybook --features storybook/snapshot
 
+# The kit's fast rules: every component has a story, with pictures
+kit-check:
+    cargo test -q -p kit -p storybook --features storybook/snapshot stories::
+
+# Run `just kit-check` before every `git push` (once per clone)
+hooks:
+    git config core.hooksPath .githooks
+
 # Compare every kit story with its baseline PNG (diffs go to target/stories)
 stories-check:
     cargo run -q -p storybook --features snapshot -- --check

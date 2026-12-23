@@ -29,6 +29,20 @@ pub(crate) fn page() -> Page {
             Button::outline("small").size(ButtonSize::Small).child("Allow…"),
         },
     ))
+    .child(Story::new(
+        "Clicks",
+        example! { |window, cx|
+            {
+                let clicks = window.use_state(cx, |_, _| 0);
+                Button::outline("count")
+                    .child(format!("Clicked {} times", clicks.read(cx)))
+                    .on_click(move |_, _, cx| clicks.update(cx, |clicks, cx| {
+                        *clicks += 1;
+                        cx.notify();
+                    }))
+            },
+        },
+    ))
     .child(
         States::new(State::ALL)
             .row("Primary", |state| {

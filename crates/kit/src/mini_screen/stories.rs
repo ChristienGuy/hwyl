@@ -1,4 +1,4 @@
-use gpui::{px, size};
+use gpui::{ParentElement as _, px, size};
 
 use super::{Direction, DisplayMove, MiniScreen, Region};
 use crate::{
@@ -39,6 +39,14 @@ pub(crate) fn mini_screen() -> Page {
                 .accent(cx.theme().colors.amber)
                 .region(Region::FULL)
                 .active(),
+        },
+    ))
+    .child(Story::new(
+        "Children",
+        example! {
+            // Centred, on top of any window.
+            MiniScreen::new().child("1"),
+            MiniScreen::new().active().child("2"),
         },
     ))
     .child(Story::new(
