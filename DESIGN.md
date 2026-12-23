@@ -13,6 +13,8 @@ The look is called Quiet Tool. Helm is glanced at, not lived in: a settings wind
 
 Pick by job, not by looks: two tokens that look alike today can change apart. Write each as it is here, on `cx.theme()`: `t.colors.violet`. The storybook shows these lines, so keep each to a few words.
 
+`Theme::apply` also copies colours, corners, spacing and font families into `gpui-base`'s own tokens, for what base draws itself (scrollbars, text selection, inputs): `violet` is its primary and ring, `violet_soft` its selection, `surface_raised` its accent. Base roles with no match here keep base's defaults.
+
 ### Colour
 
 Accents say what kind of thing something is, the same everywhere: a teal drawing is a half or a third, an amber one a display move.
