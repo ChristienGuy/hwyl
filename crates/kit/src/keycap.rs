@@ -22,7 +22,7 @@ pub struct Key {
 macro_rules! keys {
     ($($(#[$doc:meta])* $id:ident = $glyph:literal, $name:literal;)*) => {
         $( $(#[$doc])* pub const $id: Key = Key::fixed($glyph, $name); )*
-        /// Every named (non-character) key, for galleries and tests.
+        /// Every named (non-character) key, for the Keycap page and tests.
         pub const NAMED: &[Key] = &[$(Key::$id),*];
     };
 }

@@ -101,11 +101,11 @@ impl Palette {
 pub struct Fonts {
     /// Action names, body text.
     pub ui: SharedString,
-    /// Labels, counts, keycaps.
+    /// Letter keycaps, segmented options, version number.
     pub mono: SharedString,
     /// Action names (~14pt).
     pub ui_size: Pixels,
-    /// Section labels, counts, status text.
+    /// Segmented options, version number (~11pt).
     pub mono_size: Pixels,
 }
 
@@ -176,8 +176,6 @@ pub struct Theme {
     pub fonts: Fonts,
     pub space: Spacing,
     pub radius: Radii,
-    /// Height of a [`crate::Row`].
-    pub row_height: Pixels,
 }
 
 impl Global for Theme {}
@@ -193,7 +191,6 @@ impl Theme {
             fonts: Fonts::default(),
             space: Spacing::default(),
             radius: Radii::default(),
-            row_height: px(38.),
         }
     }
 

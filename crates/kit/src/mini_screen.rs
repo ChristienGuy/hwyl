@@ -207,35 +207,17 @@ pub enum Direction {
 
 /// A window moving to another display: the display it leaves outlined behind,
 /// the one it lands on in front, filled, with an arrow the way it moved.
-/// The pair is centred in `size`. Always amber, the colour of display moves.
+/// Always amber, the colour of display moves.
 ///
 /// `DisplayMove::new(Direction::Right)`
 #[derive(IntoElement)]
 pub struct DisplayMove {
     direction: Direction,
-    size: Size<Pixels>,
-    backdrop: Option<Hsla>,
 }
 
 impl DisplayMove {
     pub fn new(direction: Direction) -> Self {
-        Self {
-            direction,
-            size: ROW_SIZE,
-            backdrop: None,
-        }
-    }
-
-    pub fn size(mut self, size: Size<Pixels>) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The colour behind the drawing (default: the window background), so
-    /// the front screen hides the back one and the arrow reads on the fill.
-    pub fn backdrop(mut self, color: Hsla) -> Self {
-        self.backdrop = Some(color);
-        self
+        Self { direction }
     }
 }
 
@@ -243,22 +225,21 @@ impl RenderOnce for DisplayMove {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let accent = t.colors.amber;
-        let backdrop = self.backdrop.unwrap_or(t.colors.background);
-        let (w, h) = (f32::from(self.size.width), f32::from(self.size.height));
-        // Proportions of the 56×36 row slot: 38×25 screens, offset 18 across
-        // and 7 down, the pair's box centred vertically.
-        let (sw, sh) = ((w * 38. / 56.).round(), (h * 25. / 36.).round());
-        let dy = (h * 7. / 36.).round();
-        let top = ((h - sh - dy) / 2.).round();
+        // Behind the front screen, so it hides the back one, and the arrow's
+        // colour, so it reads on the fill.
+        let backdrop = t.colors.background;
+        // 38×25 screens in the 56×36 slot, offset 18 across and 7 down, the
+        // pair centred vertically.
+        let (sw, sh, dx, dy, top) = (38., 25., 18., 7., 2.);
         let right = self.direction == Direction::Right;
-        let (back_x, front_x) = if right { (0., w - sw) } else { (w - sw, 0.) };
+        let (back_x, front_x) = if right { (0., dx) } else { (dx, 0.) };
         let screen = size(px(sw), px(sh));
         let at = |x: f32, y: f32| div().absolute().left(px(x)).top(px(y));
         div()
             .relative()
             .flex_none()
-            .w(self.size.width)
-            .h(self.size.height)
+            .w(ROW_SIZE.width)
+            .h(ROW_SIZE.height)
             .child(at(back_x, top).child(MiniScreen::new().size(screen).accent(accent)))
             .child(
                 at(front_x, top + dy)
@@ -270,16 +251,16 @@ impl RenderOnce for DisplayMove {
                             .accent(accent)
                             .region(Region::FULL)
                             .active()
-                            .child(arrow(self.direction, backdrop, sh, cx)),
+                            .child(arrow(self.direction, backdrop, cx)),
                     ),
             )
     }
 }
 
-fn arrow(direction: Direction, color: Hsla, screen_h: f32, cx: &App) -> Div {
+fn arrow(direction: Direction, color: Hsla, cx: &App) -> Div {
     div()
         .font_family(cx.theme().fonts.ui.clone())
-        .text_size(px((screen_h * 0.52).clamp(11., 20.)))
+        .text_size(px(13.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(color)
         .child(match direction {

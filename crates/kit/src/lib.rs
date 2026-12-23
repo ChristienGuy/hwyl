@@ -9,8 +9,6 @@ mod control_tests;
 mod interaction;
 mod keycap;
 mod mini_screen;
-mod row;
-mod section_label;
 mod segmented;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
@@ -25,8 +23,6 @@ pub mod window_keys;
 pub use button::{Button, ButtonSize};
 pub use keycap::{Key, Keycap};
 pub use mini_screen::{Direction, DisplayMove, MiniScreen, Region};
-pub use row::{Marker, Row};
-pub use section_label::SectionLabel;
 pub use segmented::Segmented;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
