@@ -26,7 +26,10 @@ just install       # bundle + copy to ~/Applications/Helm.app
 just storybook     # kit components, one page each; `just storybook button` opens at one
 just stories-check # compare every story with its picture; `just stories-accept` keeps the new ones
 just test          # every test
+just hooks         # once per clone: check that every component has a story before each push
 just restore-caps  # clear the Caps Lock remap if Helm died mid-session
 ```
+
+`gh stack push` hides why a push was stopped: it only says it failed. `just kit-check` gives the reason.
 
 A stable signing identity keeps the code signature's designated requirement constant across rebuilds, so Accessibility / Input Monitoring grants survive `just bundle`. Menu-bar icon source: `scripts/make-icon.swift` (`just icon` regenerates `resources/tray*.png`).

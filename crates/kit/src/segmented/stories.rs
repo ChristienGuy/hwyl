@@ -17,6 +17,7 @@ pub(crate) fn page() -> Page {
             {
                 let theme = window.use_state(cx, |_, _| 2);
                 Segmented::new("theme")
+                    .label("Theme")
                     .option("light")
                     .option("dark")
                     .option("system")
