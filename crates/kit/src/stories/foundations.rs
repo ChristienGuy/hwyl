@@ -2,14 +2,15 @@
 //! colour, font, space or radius doesn't compile until it is shown here.
 
 use gpui::{
-    AnyElement, App, Div, Hsla, IntoElement as _, ParentElement as _, Pixels, Rgba, SharedString,
-    Styled as _, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Div, ElementId, Hsla, IntoElement as _, ParentElement as _, Pixels, Rgba,
+    SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
+use gpui_base::{ReducedMotion, Transition, transition};
 
 use super::{Page, Story};
 use crate::{
-    ActiveTheme as _, Theme,
-    theme::{Fonts, Palette, Radii, Spacing},
+    ActiveTheme as _, Button, Theme,
+    theme::{Fonts, Motion, Palette, Radii, Spacing},
 };
 
 /// WCAG AA for body text, and for shapes that carry meaning.
@@ -49,6 +50,13 @@ pub(super) fn pages() -> Vec<Page> {
         )
         .child(Story::drawn("Nested", |_, cx| nested(cx)))
         .child(Story::drawn("Edges", |_, cx| edges(cx))),
+        Page::new(
+            "Motion",
+            "Named by what they are for. All ease out: quick to start, slow to settle. Hover, \
+             button presses and arrow keys are instant, and with Reduce Motion on so is \
+             everything else. The samples here play either way.",
+        )
+        .child(Story::drawn("Durations", durations)),
     ]
 }
 
@@ -315,6 +323,58 @@ fn edges(cx: &App) -> AnyElement {
                         },
                     ),
                 )
+        }))
+        .into_any_element()
+}
+
+fn durations(window: &mut Window, cx: &mut App) -> AnyElement {
+    let t = cx.theme().clone();
+    let Motion { enter, slide, fade } = t.motion;
+    let rows = [
+        ("enter", enter, "A tooltip appears"),
+        ("slide", slide, "A toggle or selected fill moves"),
+        ("fade", fade, "A status dot changes colour"),
+    ];
+    let (track, block) = (px(160.), px(24.));
+    column(&t)
+        .children(rows.map(|(name, duration, job)| {
+            let played =
+                window.use_keyed_state((ElementId::from(name), "played"), cx, |_, _| false);
+            let at: f32 = transition(
+                (ElementId::from(name), "at"),
+                if *played.read(cx) { 1. } else { 0. },
+                // Pressing Play is asking to see it.
+                Transition::new(duration).reduced_motion(ReducedMotion::Continue),
+                window,
+                cx,
+            );
+            line(&t)
+                .child(token(name, &t).w(px(48.)))
+                .child(value(format!("{} ms", duration.as_millis()), &t).w(px(56.)))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(track)
+                        .h(block)
+                        .rounded(t.radius.sm)
+                        .bg(t.colors.surface_raised)
+                        .child(
+                            div()
+                                .ml((track - block) * at)
+                                .size(block)
+                                .rounded(t.radius.sm)
+                                .bg(t.colors.violet),
+                        ),
+                )
+                .child(
+                    Button::outline(name)
+                        .child("Play")
+                        .on_click(move |_, _, cx| {
+                            let now = !*played.read(cx);
+                            played.write(cx, now);
+                        }),
+                )
+                .child(job)
         }))
         .into_any_element()
 }

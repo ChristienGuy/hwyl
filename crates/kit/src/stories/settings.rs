@@ -115,7 +115,7 @@ fn permission(t: &Theme) -> gpui::Div {
         .border_color(red.opacity(0.28))
         .bg(red.opacity(if t.mode.is_dark() { 0.10 } else { 0.06 }))
         .text_size(t.fonts.ui_size)
-        .child(StatusDot::new(Status::Error))
+        .child(StatusDot::new("status", Status::Error))
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)

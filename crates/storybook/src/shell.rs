@@ -23,7 +23,7 @@ pub struct Shell {
     mode: Option<Mode>,
     /// The story whose code was just copied, until the timer clears it.
     copied: Option<(usize, Task<()>)>,
-    _appearance: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl Shell {
@@ -38,9 +38,12 @@ impl Shell {
             open,
             mode,
             copied: None,
-            _appearance: cx.observe_window_appearance(window, |this, window, cx| {
-                this.apply_theme(window, cx);
-            }),
+            _subscriptions: [
+                cx.observe_window_appearance(window, |this, window, cx| {
+                    this.apply_theme(window, cx);
+                }),
+                kit::theme::follow_reduce_motion(window, cx),
+            ],
         };
         shell.apply_theme(window, cx);
         shell
@@ -257,7 +260,15 @@ impl Render for Shell {
                                     .line_height(px(20.))
                                     .text_color(c.text_muted)
                                     .child(page.usage()),
-                            ),
+                            )
+                            .children(page.motion().map(|motion| {
+                                div()
+                                    .max_w(px(560.))
+                                    .text_size(t.fonts.ui_size)
+                                    .line_height(px(20.))
+                                    .text_color(c.text_muted)
+                                    .child(motion)
+                            })),
                     )
                     .children(stories),
             )

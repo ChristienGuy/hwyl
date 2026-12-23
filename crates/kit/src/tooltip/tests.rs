@@ -97,7 +97,7 @@ fn any_element_shows_one_after_the_delay(cx: &mut TestAppContext) {
                 .into_any_element()
         }),
         ("status dot", || {
-            StatusDot::new(Status::Ok)
+            StatusDot::new("dot", Status::Ok)
                 .with_tooltip("t", tip("tip"))
                 .into_any_element()
         }),
@@ -144,6 +144,28 @@ fn sits_centred_above_and_below_when_there_is_no_room(cx: &mut TestAppContext) {
     wait(cx, DELAY + Duration::from_secs(1));
     let tip = open(cx, "tip").unwrap();
     assert!(tip.top() > px(40.) + GAP, "{tip:?}");
+}
+
+#[gpui::test]
+fn first_one_rises_unless_motion_is_reduced(cx: &mut TestAppContext) {
+    for reduced in [false, true] {
+        let cx = stage(cx, pair);
+        cx.update(|_, cx| cx.set_reduce_motion(reduced));
+        hover(cx, 110., 110.);
+        wait(cx, DELAY);
+        // The side it goes to is known from the second frame.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let first = open(cx, "a").unwrap();
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let settled = open(cx, "a").unwrap();
+        assert_eq!(first == settled, reduced, "{first:?} {settled:?}");
+        assert!(first.top() >= settled.top());
+        hover(cx, 10., 10.);
+        wait(cx, SKIP_WINDOW);
+    }
 }
 
 #[gpui::test]

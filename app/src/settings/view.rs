@@ -301,7 +301,7 @@ impl Settings {
                 .border_1()
                 .border_color(c.red.opacity(0.28))
                 .bg(c.red.opacity(if t.mode.is_dark() { 0.10 } else { 0.06 }))
-                .child(StatusDot::new(Status::Error))
+                .child(StatusDot::new("status", Status::Error))
                 .child(
                     div()
                         .flex_1()

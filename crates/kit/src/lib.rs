@@ -9,6 +9,8 @@ mod control_tests;
 mod interaction;
 mod keycap;
 mod mini_screen;
+#[cfg(test)]
+mod motion_tests;
 mod segmented;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;

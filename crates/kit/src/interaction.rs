@@ -9,8 +9,8 @@
 //! give `hover_style` only to the controls it is for.
 
 use gpui::{
-    App, Div, ElementId, FocusHandle, InteractiveElement, Pixels, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, div, px,
+    App, Div, ElementId, Entity, FocusHandle, InteractiveElement, MouseButton, Pixels,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px,
 };
 
 use crate::ActiveTheme as _;
@@ -53,6 +53,43 @@ fn refined<E: Styled>(mut element: E, style: &StyleRefinement) -> E {
     use gpui::Refineable as _;
     element.style().refine(style);
     element
+}
+
+/// Whether the mouse button went down on a control and is still held. For
+/// what [`InteractionStyles::pressed_style`] can't do: moving parts.
+pub(crate) struct Press {
+    held: Entity<bool>,
+    pub is_held: bool,
+}
+
+impl Press {
+    /// Kept across frames under `id`; pass the control to [`Self::track`].
+    pub fn of(id: &ElementId, window: &mut Window, cx: &mut App) -> Self {
+        let held = window.use_keyed_state((id.clone(), "press"), cx, |_, _| false);
+        let is_held = *held.read(cx);
+        #[cfg(feature = "stories")]
+        let is_held = is_held || is_forced(State::Pressed);
+        Self { held, is_held }
+    }
+
+    pub fn track<E: InteractiveElement>(&self, control: E) -> E {
+        let set = |to: bool| {
+            let held = self.held.clone();
+            move |cx: &mut App| {
+                if *held.read(cx) != to {
+                    held.write(cx, to);
+                }
+            }
+        };
+        let (down, up, left_out, right_out) = (set(true), set(false), set(false), set(false));
+        control
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| down(cx))
+            // Any button, as macOS ends a press as a right one if Ctrl went
+            // down meanwhile. Captured, so no handler can keep it from here.
+            .capture_any_mouse_up(move |_, _, cx| up(cx))
+            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| left_out(cx))
+            .on_mouse_up_out(MouseButton::Right, move |_, _, cx| right_out(cx))
+    }
 }
 
 /// Width of the focus ring, outside the control's edge.

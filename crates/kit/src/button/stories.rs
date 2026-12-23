@@ -9,6 +9,7 @@ pub(crate) fn page() -> Page {
         "Primary for the one main action in a view, outline for the others, ghost for minor \
          ones such as Reset. For an on/off setting, use a toggle.",
     )
+    .moves("Nothing moves. Hover and press change the colours at once, so it never feels late.")
     .child(Story::new(
         "Variants",
         example! {
