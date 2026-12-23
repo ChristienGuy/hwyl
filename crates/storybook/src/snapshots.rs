@@ -153,6 +153,10 @@ fn trim(image: RgbaImage) -> Result<RgbaImage> {
     if last + 1 == image.height() {
         bail!("story is taller than MAX_HEIGHT, so its end would go unchecked");
     }
+    let right = image.width() - 1;
+    if (0..=last).any(|y| *image.get_pixel(right, y) != background) {
+        bail!("story runs off the right edge, so its end would go unchecked");
+    }
     // Renders are 2x.
     let height = (last + 1 + PADDING as u32 * 2).min(image.height());
     Ok(image::imageops::crop_imm(&image, 0, 0, image.width(), height).to_image())
@@ -238,6 +242,9 @@ mod tests {
     fn trim_refuses_a_drawing_that_is_cut_off() {
         let mut image = RgbaImage::from_pixel(4, 500, WHITE);
         image.put_pixel(2, 499, BLACK);
+        assert!(trim(image).is_err());
+        let mut image = RgbaImage::from_pixel(4, 500, WHITE);
+        image.put_pixel(3, 99, BLACK);
         assert!(trim(image).is_err());
     }
 
