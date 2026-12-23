@@ -84,8 +84,14 @@ fn controls_have_accessible_names(cx: &mut TestAppContext) {
     for (control, names, build) in CONTROLS {
         let cx = stage(cx, *build);
         let tree = accessibility_tree(cx);
+        assert!(
+            !names.is_empty(),
+            "{control}: say what names it should have"
+        );
         for name in *names {
-            assert!(tree.contains(name), "{control}: no {name} in {tree}");
+            // Ids hold names too.
+            let label = format!(r#""label": "{name}""#);
+            assert!(tree.contains(&label), "{control}: no {name} in {tree}");
         }
     }
 }

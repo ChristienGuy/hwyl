@@ -115,7 +115,17 @@ fn page_problems(kit: &Source, pages: &[Page], parts: &[(&str, &str, &str)]) -> 
                 ));
             }
         }
-        if component.is_interactive() && !page.stories().iter().any(|s| s.name() == "States") {
+        for (of, value) in &component.values {
+            let shown = used
+                .get(name.as_str())
+                .is_some_and(|used| used.contains(&(of.clone(), value.clone())));
+            if !shown {
+                problems.push(format!(
+                    "`{of}::{value}` is in none of {name}'s stories. Use it in {stories}."
+                ));
+            }
+        }
+        if component.interactive && !page.stories().iter().any(|s| s.name() == "States") {
             problems.push(format!(
                 "{name} is interactive but shows no states. Add `.child(States::new(…))` in \
                  {stories}."
@@ -151,7 +161,7 @@ fn page_problems(kit: &Source, pages: &[Page], parts: &[(&str, &str, &str)]) -> 
 fn untested_controls(kit: &Source, tested: &[&str]) -> Vec<String> {
     kit.components()
         .into_iter()
-        .filter(|c| c.public && c.is_interactive() && !tested.contains(&c.name.as_str()))
+        .filter(|c| c.public && c.interactive && !tested.contains(&c.name.as_str()))
         .map(|Component { name, .. }| {
             format!(
                 "{name} is interactive but its focus ring and screen-reader name are untested. \
@@ -164,6 +174,7 @@ fn untested_controls(kit: &Source, tested: &[&str]) -> Vec<String> {
 fn stray_components(app: &Source) -> Vec<String> {
     app.components()
         .into_iter()
+        .filter(|c| !c.is_view)
         .map(|Component { name, file, .. }| {
             format!(
                 "{name} ({}) is a component outside the kit. Move it to crates/kit and give it a \
@@ -184,14 +195,15 @@ struct Component {
     name: String,
     file: PathBuf,
     public: bool,
+    /// Implements `Render`: it keeps its own state, as a text field would.
+    is_view: bool,
+    /// Has an `on_*` option, or takes GPUI's own handlers.
+    interactive: bool,
     /// Constructors and builder methods, and `child` if it takes children.
     options: Vec<String>,
-}
-
-impl Component {
-    fn is_interactive(&self) -> bool {
-        self.options.iter().any(|option| option.starts_with("on_"))
-    }
+    /// `ButtonSize::Small`: each value of the public enums its options take,
+    /// apart from the default.
+    values: Vec<(String, String)>,
 }
 
 impl Source {
@@ -235,26 +247,51 @@ impl Source {
         }
     }
 
-    /// Every struct or enum that is an element.
+    /// Every struct or enum that is an element or a view.
     fn components(&self) -> Vec<Component> {
+        let enums = self.public_enums();
         let mut elements = HashSet::new();
+        let mut views = HashSet::new();
+        let mut interactive = HashSet::new();
         let mut options: HashMap<String, Vec<String>> = HashMap::new();
+        let mut values: HashMap<String, Vec<(String, String)>> = HashMap::new();
         for (_, item) in &self.items {
             let Item::Impl(item) = item else { continue };
             let Some(name) = type_name(&item.self_ty) else {
                 continue;
             };
             let Some((_, of, _)) = &item.trait_ else {
-                let methods = item.items.iter().filter_map(|item| match item {
-                    ImplItem::Fn(f) if is_public(&f.vis) => Some(f.sig.ident.to_string()),
-                    _ => None,
-                });
-                options.entry(name).or_default().extend(methods);
+                if is_test(&item.attrs) {
+                    continue;
+                }
+                for item in &item.items {
+                    let ImplItem::Fn(f) = item else { continue };
+                    if !is_public(&f.vis) || is_test(&f.attrs) {
+                        continue;
+                    }
+                    let option = f.sig.ident.to_string();
+                    if option.starts_with("on_") {
+                        interactive.insert(name.clone());
+                    }
+                    options.entry(name.clone()).or_default().push(option);
+                    let mut taken = Names::default();
+                    f.sig.inputs.iter().for_each(|arg| taken.visit_fn_arg(arg));
+                    for (of, variants) in enums.iter().filter(|(of, _)| taken.0.contains(*of)) {
+                        let all = variants.iter().map(|v| (of.clone(), v.clone()));
+                        values.entry(name.clone()).or_default().extend(all);
+                    }
+                }
                 continue;
             };
             match last(of).as_str() {
                 "IntoElement" | "RenderOnce" | "Element" => {
                     elements.insert(name);
+                }
+                "Render" => {
+                    views.insert(name);
+                }
+                "InteractiveElement" | "StatefulInteractiveElement" => {
+                    interactive.insert(name);
                 }
                 "ParentElement" => options.entry(name).or_default().push("child".into()),
                 _ => {}
@@ -268,8 +305,12 @@ impl Source {
                 _ => continue,
             };
             let name = name.to_string();
-            if elements.contains(&name) || derives(attrs, "IntoElement") {
+            let is_element = elements.contains(&name) || derives(attrs, "IntoElement");
+            if is_element || views.contains(&name) {
                 components.push(Component {
+                    is_view: !is_element,
+                    interactive: interactive.contains(&name),
+                    values: values.remove(&name).unwrap_or_default(),
                     options: options.remove(&name).unwrap_or_default(),
                     name,
                     file: file.clone(),
@@ -278,6 +319,25 @@ impl Source {
             }
         }
         components
+    }
+
+    /// Each public enum's values, apart from its default.
+    fn public_enums(&self) -> HashMap<String, Vec<String>> {
+        let enums = self.items.iter().filter_map(|(_, item)| match item {
+            Item::Enum(item) if is_public(&item.vis) => Some(item),
+            _ => None,
+        });
+        enums
+            .map(|item| {
+                let values = item
+                    .variants
+                    .iter()
+                    .filter(|v| !v.attrs.iter().any(|a| a.path().is_ident("default")))
+                    .map(|v| v.ident.to_string())
+                    .collect();
+                (item.ident.to_string(), values)
+            })
+            .collect()
     }
 
     /// Public functions that return an element, which have no name to look up a
@@ -303,21 +363,39 @@ impl Source {
             .collect()
     }
 
-    /// What the file holding each page uses, by the page's name.
+    /// What each page uses, by its name: in the function that makes the page,
+    /// and in the helpers beside it that make none.
     fn used_on_pages(&self) -> HashMap<String, HashSet<(String, String)>> {
-        let mut files: HashMap<&Path, Used> = HashMap::new();
+        let mut files: HashMap<&Path, Vec<Used>> = HashMap::new();
         for (file, item) in &self.items {
-            files.entry(file).or_default().visit_item(item);
+            let mut used = Used::default();
+            used.visit_item(item);
+            files.entry(file).or_default().push(used);
         }
         let mut used: HashMap<String, HashSet<_>> = HashMap::new();
-        for file in files.into_values() {
-            for page in file.pages {
-                used.entry(page)
-                    .or_default()
-                    .extend(file.options.iter().cloned());
+        for items in files.into_values() {
+            let (makers, helpers): (Vec<_>, Vec<_>) =
+                items.into_iter().partition(|item| !item.pages.is_empty());
+            let shared: HashSet<_> = helpers.into_iter().flat_map(|item| item.options).collect();
+            for maker in makers {
+                for page in maker.pages {
+                    let used = used.entry(page).or_default();
+                    used.extend(maker.options.iter().chain(&shared).cloned());
+                }
             }
         }
         used
+    }
+}
+
+/// Every name in a type: `Option<ButtonSize>` → `Option`, `ButtonSize`.
+#[derive(Default)]
+struct Names(HashSet<String>);
+
+impl<'ast> Visit<'ast> for Names {
+    fn visit_path_segment(&mut self, segment: &'ast syn::PathSegment) {
+        self.0.insert(segment.ident.to_string());
+        visit::visit_path_segment(self, segment);
     }
 }
 
@@ -361,14 +439,16 @@ impl<'ast> Visit<'ast> for Used {
         visit::visit_expr_method_call(self, call);
     }
 
-    /// `example!` holds expressions, the first perhaps behind `|window, cx|`.
+    /// `example!` holds expressions, the first perhaps behind `|window, cx|`,
+    /// and `vec!` can be a list of children inside one.
     fn visit_macro(&mut self, call: &'ast syn::Macro) {
-        if last(&call.path) != "example" {
-            return;
-        }
-        let elements = Punctuated::<Expr, Token![,]>::parse_terminated
-            .parse2(call.tokens.clone())
-            .expect("example! holds elements separated by commas");
+        let list = Punctuated::<Expr, Token![,]>::parse_terminated.parse2(call.tokens.clone());
+        let elements = match last(&call.path).as_str() {
+            "example" => list.expect("example! holds elements separated by commas"),
+            // `vec![x; 3]` is no list.
+            "vec" => list.unwrap_or_default(),
+            _ => return,
+        };
         for element in &elements {
             // The borrow ends with this call, unlike the visitor's own.
             let mut inner = Used::default();
@@ -533,6 +613,73 @@ mod tests {
     }
 
     #[test]
+    fn each_page_shows_its_own() {
+        // Two pages in one file, and a helper either may call.
+        let pages_file = r#"
+            fn a() { Page::new("A", "").child(A::new()) }
+            fn b() { Page::new("B", "").child(B::new().child(A::wide())) }
+            fn row() { A::tall() }
+        "#;
+        let kit = source(&[
+            (
+                "a.rs",
+                "#[derive(IntoElement)] pub struct A; #[derive(IntoElement)] pub struct B; \
+                 impl A { pub fn new() {} pub fn wide() {} pub fn tall() {} } \
+                 impl B { pub fn new() {} } impl ParentElement for B {}",
+            ),
+            ("a/stories.rs", pages_file),
+        ]);
+        let pages = [page("A", &["One"]), page("B", &["One"])];
+        assert_problems(
+            page_problems(&kit, &pages, &[]),
+            &["`A::wide` is in none of A's"],
+        );
+    }
+
+    #[test]
+    fn every_value_of_an_option_is_shown() {
+        let kit = source(&[
+            (
+                "dot.rs",
+                "pub enum Size { #[default] Medium, Small, Large } enum Hidden { One } \
+                 #[derive(IntoElement)] pub struct Dot; impl Dot { \
+                 pub fn new() {} pub fn size(self, size: impl Into<Size>) {} \
+                 fn hide(self, how: Hidden) {} }",
+            ),
+            (
+                "dot/stories.rs",
+                r#"fn page() { Page::new("Dot", "").child(example! {
+                    div().children(vec![Dot::new().size(Size::Small)]),
+                }) }"#,
+            ),
+        ]);
+        assert_problems(
+            page_problems(&kit, &[page("Dot", &["One"])], &[]),
+            &["`Size::Large` is in none of Dot's stories"],
+        );
+    }
+
+    #[test]
+    fn views_and_wrappers_are_components() {
+        let kit = source(&[(
+            "field.rs",
+            "pub struct Field; impl Render for Field {} impl Field { pub fn on_change() {} } \
+             pub struct Area; impl Element for Area {} impl InteractiveElement for Area {}",
+        )]);
+        assert_problems(
+            page_problems(&kit, &[], &[]),
+            &[
+                "Area (field.rs) has no page",
+                "Field (field.rs) has no page",
+            ],
+        );
+        assert_problems(
+            untested_controls(&kit, &[]),
+            &["Field is interactive", "Area is interactive"],
+        );
+    }
+
+    #[test]
     fn interactive_components_need_states() {
         let kit = source(&[("slider.rs", SLIDER), ("slider/stories.rs", FULL_PAGE)]);
         let pages = [page("Slider", &["One"])];
@@ -605,9 +752,13 @@ mod tests {
             "a.rs",
             "#[cfg(test)] mod a { pub struct A; impl Element for A {} } \
              #[cfg(all(test, feature = \"x\"))] mod b { pub struct B; impl Element for B {} } \
-             #[cfg(feature = \"test\")] mod c { pub struct C; impl Element for C {} }",
+             #[cfg(feature = \"test\")] mod c { pub struct C; impl Element for C {} \
+             impl C { pub fn new() {} #[cfg(test)] pub fn peek() {} } \
+             #[cfg(test)] impl C { pub fn poke() {} } }",
         )]);
-        let names: Vec<_> = kit.components().into_iter().map(|c| c.name).collect();
-        assert_eq!(names, ["C"]);
+        let components = kit.components();
+        assert_eq!(components.len(), 1);
+        assert_eq!(components[0].name, "C");
+        assert_eq!(components[0].options, ["new"]);
     }
 }
