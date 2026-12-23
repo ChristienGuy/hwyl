@@ -21,7 +21,7 @@ use geometry::{Action, LastSnap, Rect};
 use gpui_kit::{App, AsyncApp, Global};
 use objc2::MainThreadMarker;
 use platform::ax::{self, WindowKey};
-use platform::hyper::HyperKey;
+use platform::keys::KeyCode;
 use platform::{displays, permissions};
 
 use crate::config::{self, Config};
@@ -47,8 +47,8 @@ pub fn init(cx: &mut App) {
 
 /// A chord callback for the Hyper tap thread: forwards each chord to the
 /// main thread, where it's mapped through `Config.bindings` and run.
-pub fn chord_handler(cx: &mut App) -> impl Fn(HyperKey) + Send + Sync + 'static {
-    let (tx, mut rx) = mpsc::unbounded::<HyperKey>();
+pub fn chord_handler(cx: &mut App) -> impl Fn(KeyCode) + Send + Sync + 'static {
+    let (tx, mut rx) = mpsc::unbounded::<KeyCode>();
     cx.spawn(async move |cx| {
         while let Some(key) = rx.next().await {
             match cx.update(|cx| cx.global::<Config>().action_for(key)) {
