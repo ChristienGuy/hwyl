@@ -217,7 +217,7 @@ fn illustration(action: Action, t: &Theme) -> gpui_kit::AnyElement {
 fn mono(text: impl Into<SharedString>, color: Hsla, t: &Theme) -> Div {
     div()
         .font_family(t.fonts.mono.clone())
-        .text_size(t.fonts.mono_size)
+        .text_size(t.text.caption)
         .text_color(color)
         .child(text.into())
 }
@@ -225,7 +225,7 @@ fn mono(text: impl Into<SharedString>, color: Hsla, t: &Theme) -> Div {
 /// Small muted UI-font text (labels, notes, hints).
 fn muted(text: impl Into<SharedString>, t: &Theme) -> Div {
     div()
-        .text_size(px(12.))
+        .text_size(t.text.small)
         .text_color(t.colors.text_muted)
         .child(text.into())
 }
@@ -268,10 +268,15 @@ impl Settings {
                     .flex()
                     .items_center()
                     .gap(t.space.sm)
-                    .child(div().text_size(px(18.)).text_color(c.violet).child("✦"))
                     .child(
                         div()
-                            .text_size(px(16.))
+                            .text_size(t.text.display)
+                            .text_color(c.violet)
+                            .child("✦"),
+                    )
+                    .child(
+                        div()
+                            .text_size(t.text.title)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Helm"),
                     ),
@@ -309,7 +314,7 @@ impl Settings {
                         .flex()
                         .items_baseline()
                         .gap(t.space.xs)
-                        .text_size(px(13.))
+                        .text_size(t.text.label)
                         .child(div().font_weight(FontWeight::MEDIUM).child(what))
                         .child(div().text_color(c.text_muted).child(format!("— {why}"))),
                 )
@@ -334,7 +339,7 @@ impl Settings {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(t.fonts.ui_size)
+                            .text_size(t.text.body)
                             .line_height(px(18.))
                             .child(label(action)),
                     )
@@ -434,7 +439,7 @@ impl Settings {
             .h(px(28.))
             .gap(t.space.md)
             .child(toggle)
-            .child(div().text_size(px(13.)).child("Launch at login"))
+            .child(div().text_size(t.text.label).child("Launch at login"))
             .children(note)
             .child(div().flex_1())
             .when(granted, |d| {

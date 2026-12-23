@@ -208,7 +208,7 @@ impl RenderOnce for Segmented {
                             .py(px(3.))
                             .rounded(t.radius.sm)
                             .font_family(t.fonts.mono.clone())
-                            .text_size(t.fonts.mono_size)
+                            .text_size(t.text.caption)
                             .cursor_pointer()
                             .text_color(c.text_muted)
                             .when(!checked, |r| r.hover_style(|s| s.text_color(c.text)))

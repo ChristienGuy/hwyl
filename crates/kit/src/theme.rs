@@ -100,13 +100,11 @@ impl Palette {
     }
 }
 
-/// Font families and the two text sizes the look uses.
+/// Font families.
 #[derive(Clone, Debug)]
 pub struct Fonts {
     pub ui: SharedString,
     pub mono: SharedString,
-    pub ui_size: Pixels,
-    pub mono_size: Pixels,
 }
 
 impl Default for Fonts {
@@ -117,8 +115,30 @@ impl Default for Fonts {
             // "SF Mono" is not registered system-wide (it ships inside
             // Terminal.app), so GPUI can't load it by name; Menlo can.
             mono: "Menlo".into(),
-            ui_size: px(14.),
-            mono_size: px(11.),
+        }
+    }
+}
+
+/// Text sizes, named by job.
+#[derive(Clone, Copy, Debug)]
+pub struct TextSizes {
+    pub caption: Pixels,
+    pub small: Pixels,
+    pub label: Pixels,
+    pub body: Pixels,
+    pub title: Pixels,
+    pub display: Pixels,
+}
+
+impl Default for TextSizes {
+    fn default() -> Self {
+        Self {
+            caption: px(11.),
+            small: px(12.),
+            label: px(13.),
+            body: px(14.),
+            title: px(16.),
+            display: px(18.),
         }
     }
 }
@@ -191,6 +211,7 @@ pub struct Theme {
     pub mode: Mode,
     pub colors: Palette,
     pub fonts: Fonts,
+    pub text: TextSizes,
     pub space: Spacing,
     pub radius: Radii,
     pub motion: Motion,
@@ -207,6 +228,7 @@ impl Theme {
                 Mode::Dark => Palette::dark(),
             },
             fonts: Fonts::default(),
+            text: TextSizes::default(),
             space: Spacing::default(),
             radius: Radii::default(),
             motion: Motion::default(),
