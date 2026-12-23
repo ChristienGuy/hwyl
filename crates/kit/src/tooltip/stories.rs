@@ -10,8 +10,9 @@ pub(crate) fn page() -> Page {
     Page::new(
         "Tooltip",
         "A hint on any element: above it, or below when there is no room. Hovering waits half a \
-         second, then neighbours show theirs at once; Tab shows it straight away, and Escape \
-         hides it. A screen reader may miss it, so never the only place something is said.",
+         second, then neighbours show theirs at once. Reaching a control with Tab shows it \
+         straight away, and Escape hides it. Text and dots take no focus, so theirs needs a \
+         pointer. A screen reader may miss it, so never the only place something is said.",
     )
     .child(Story::new(
         "On any element",

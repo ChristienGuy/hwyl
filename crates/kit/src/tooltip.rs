@@ -117,7 +117,9 @@ impl<F: Fn() -> Tooltip + 'static> TooltipContent for F {
 /// ```
 ///
 /// The window's root view must be a `gpui_base::Root`; in any other window
-/// (the HUD) nothing shows.
+/// (the HUD) nothing shows. Whatever covers part of a window should
+/// `.occlude()`, or elements behind it show theirs through it. Inside a
+/// tooltip, only the content shows, never a second tooltip.
 pub trait WithTooltip: IntoElement + Sized {
     /// `id` must be unique among its siblings, like any GPUI id.
     fn with_tooltip(self, id: impl Into<ElementId>, content: impl TooltipContent) -> Trigger {
@@ -141,7 +143,8 @@ pub struct Trigger {
 /// Lays out as its child, and only watches the pointer and focus.
 impl Element for Trigger {
     type RequestLayoutState = ();
-    type PrepaintState = (Rc<Live>, Hitbox);
+    /// Nothing inside an open tooltip, where it is only its child.
+    type PrepaintState = Option<(Rc<Live>, Hitbox)>;
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -169,7 +172,11 @@ impl Element for Trigger {
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) -> (Rc<Live>, Hitbox) {
+    ) -> Self::PrepaintState {
+        if layer::in_tooltip(window, cx) {
+            self.child.prepaint(window, cx);
+            return None;
+        }
         let id = id.expect("a trigger has an id");
         let live = window.with_element_state(id, |live: Option<Rc<Live>>, window| {
             let live = live.unwrap_or_else(|| Live::new(id.len(), window, cx));
@@ -178,12 +185,13 @@ impl Element for Trigger {
         // Marks the child's focus as inside this element. Unlike
         // `track_focus`, a click doesn't focus it.
         window.set_focus_handle(&live.focus, cx);
-        // Ahead of the child, so the child's own hitboxes stay on top.
-        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let visible = bounds.intersect(&window.content_mask().bounds);
         live.update(visible, self.content.clone(), window, cx);
         self.child.prepaint(window, cx);
-        (live, hitbox)
+        // In front of the child, which may occlude what is behind it. This one
+        // hides nothing from the child.
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        Some((live, hitbox))
     }
 
     fn paint(
@@ -192,10 +200,14 @@ impl Element for Trigger {
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
         _: &mut (),
-        (live, hitbox): &mut (Rc<Live>, Hitbox),
+        state: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.child.paint(window, cx);
+        let Some((live, hitbox)) = state else {
+            return;
+        };
         window.on_mouse_event({
             let (live, hitbox) = (live.clone(), hitbox.clone());
             move |_: &MouseMoveEvent, phase, window, cx| {
@@ -213,6 +225,5 @@ impl Element for Trigger {
                 }
             }
         });
-        self.child.paint(window, cx);
     }
 }

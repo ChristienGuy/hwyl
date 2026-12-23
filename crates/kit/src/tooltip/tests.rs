@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
@@ -216,6 +217,7 @@ fn keyboard_focus_shows_it_at_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn click_focus_does_not_show_it(cx: &mut TestAppContext) {
     let cx = stage(cx, buttons);
+    hover(cx, 105., 105.);
     cx.simulate_click(point(px(105.), px(105.)), Modifiers::default());
     cx.run_until_parked();
     wait(cx, DELAY);
@@ -249,6 +251,117 @@ fn escape_hides_it_until_the_next_trigger(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("tab");
     cx.run_until_parked();
     assert!(open(cx, "b").is_some());
+}
+
+#[gpui::test]
+fn escape_on_a_hovered_one_goes_no_further(cx: &mut TestAppContext) {
+    let cx = stage(cx, pair);
+    let escapes = Rc::new(Cell::new(0));
+    let _seen = cx.update(|_, cx| {
+        let escapes = escapes.clone();
+        cx.observe_keystrokes(move |_, _, _| escapes.set(escapes.get() + 1))
+    });
+    hover(cx, 110., 110.);
+    wait(cx, DELAY);
+    assert!(open(cx, "a").is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(escapes.get(), 0, "closes the tooltip only");
+    hover(cx, 111., 110.);
+    wait(cx, DELAY);
+    assert!(open(cx, "a").is_none(), "comes back");
+    // With nothing open, Escape is everyone's again.
+    cx.simulate_keystrokes("escape");
+    assert_eq!(escapes.get(), 1);
+}
+
+#[gpui::test]
+fn leaving_the_window_hides_it(cx: &mut TestAppContext) {
+    // Under the window's corner, where the test window then puts the pointer.
+    let cx = stage(cx, || {
+        div()
+            .mt(px(-100.))
+            .ml(px(-100.))
+            .size(px(40.))
+            .with_tooltip("a", tip("a"))
+            .into_any_element()
+    });
+    hover(cx, 10., 10.);
+    wait(cx, DELAY);
+    assert!(open(cx, "a").is_some());
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert!(open(cx, "a").is_none());
+}
+
+#[gpui::test]
+fn resting_fingers_do_not_hide_it(cx: &mut TestAppContext) {
+    let cx = stage(cx, pair);
+    hover(cx, 110., 110.);
+    wait(cx, DELAY);
+    cx.simulate_event(ScrollEvent {
+        position: point(px(110.), px(110.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(0.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(open(cx, "a").is_some());
+}
+
+#[gpui::test]
+fn an_occluding_element_shows_its_own(cx: &mut TestAppContext) {
+    let cx = stage(cx, || {
+        div()
+            .size(px(20.))
+            .occlude()
+            .with_tooltip("t", tip("tip"))
+            .into_any_element()
+    });
+    hover(cx, 110., 110.);
+    wait(cx, DELAY);
+    assert!(open(cx, "tip").is_some());
+}
+
+#[gpui::test]
+fn nothing_inside_a_tooltip_has_one(cx: &mut TestAppContext) {
+    let cx = stage(cx, || {
+        div()
+            .size(px(40.))
+            .with_tooltip("t", || {
+                Tooltip::new().child(
+                    div()
+                        .debug_selector(|| "content".into())
+                        .size(px(20.))
+                        // Content is built when it is shown.
+                        .with_tooltip("inner", || -> Tooltip { panic!("showed the inner one") }),
+                )
+            })
+            .into_any_element()
+    });
+    hover(cx, 120., 120.);
+    wait(cx, DELAY + Duration::from_secs(1));
+    let content = open(cx, "content").unwrap().center();
+    // Straight onto it: a tooltip still warm would show at once.
+    hover(cx, content.x.into(), content.y.into());
+    assert!(open(cx, "content").is_none());
+}
+
+#[gpui::test]
+fn focus_out_of_sight_shows_nothing(cx: &mut TestAppContext) {
+    let cx = stage(cx, || {
+        div()
+            .size(px(10.))
+            .overflow_hidden()
+            .child(
+                div()
+                    .mt(px(50.))
+                    .child(Button::outline("x").child("X").with_tooltip("a", tip("a"))),
+            )
+            .into_any_element()
+    });
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(open(cx, "a").is_none());
 }
 
 #[gpui::test]

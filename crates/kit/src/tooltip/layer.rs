@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt as _, App, Bounds, Context, Entity, FocusHandle, IntoElement,
-    KeystrokeEvent, MouseDownEvent, ParentElement as _, Pixels, Render, ScrollEvent, Styled as _,
-    Subscription, Task, Window, canvas, deferred, div, px,
+    KeystrokeEvent, MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
+    Styled as _, Subscription, Task, Window, canvas, deferred, div, px,
 };
 use gpui_base::{Placement, Positioner, Root, RootPlugin};
 
@@ -71,11 +71,11 @@ impl Live {
         cx: &mut App,
     ) {
         self.content.replace(Some(content));
-        // The layer was laid out before this element was placed, so an open
+        // The layer was laid out before this element was placed, so its
         // tooltip catches up on the next frame.
         if self.bounds.replace(bounds) != bounds
             && let Some(layer) = layer(window, cx)
-            && layer.read(cx).is_open(self)
+            && layer.read(cx).follows(self)
         {
             cx.defer(move |cx| layer.update(cx, |_, cx| cx.notify()));
         }
@@ -92,6 +92,12 @@ impl Live {
 
 fn layer(window: &Window, cx: &App) -> Option<Entity<Layer>> {
     window.root::<Root>()??.read(cx).plugin::<Layer>()
+}
+
+/// Whether an open tooltip is being drawn, rather than the window's content.
+/// Only while drawing.
+pub fn in_tooltip(window: &Window, cx: &App) -> bool {
+    layer(window, cx).is_some_and(|layer| layer.entity_id() == window.current_view())
 }
 
 fn with_layer(
@@ -136,9 +142,13 @@ pub(crate) struct Layer {
     /// The trigger being hovered, and its [`DELAY`].
     waiting: Option<(Weak<Live>, Task<()>)>,
     closed_at: Option<Instant>,
-    /// Closed by a press, a scroll or Escape: stays so until the pointer or
-    /// focus reaches a trigger again.
+    /// Closed by a press, a scroll, Escape or leaving the window: stays so
+    /// until the pointer or focus reaches a trigger again.
     dismissed: bool,
+    /// A key press just closed a hovered element's tooltip. GPUI draws between
+    /// switching to the keyboard and handing out the key, so an Escape finds
+    /// nothing open, though the tooltip was what it was for.
+    yielded: bool,
     /// The window came to the front and no key has been pressed since. Focus
     /// returning by itself is not the user moving it.
     resumed: bool,
@@ -161,7 +171,8 @@ impl Layer {
             let escape = event.keystroke.key == "escape";
             this.update(cx, |this, cx| {
                 this.resumed = false;
-                if escape && this.open.is_some() {
+                let yielded = std::mem::take(&mut this.yielded);
+                if escape && (this.open.is_some() || yielded) {
                     // Closes the tooltip and nothing under it.
                     this.dismiss(cx);
                     cx.stop_propagation();
@@ -169,8 +180,11 @@ impl Layer {
             })
             .ok();
         });
-        let activation = cx.observe_window_activation(window, |this, window, _| {
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.resumed = window.is_window_active();
+            if !this.resumed {
+                this.dismiss(cx);
+            }
         });
         Self {
             hovered: Vec::new(),
@@ -179,6 +193,7 @@ impl Layer {
             waiting: None,
             closed_at: None,
             dismissed: false,
+            yielded: false,
             resumed: false,
             _subscriptions: [keys, activation],
         }
@@ -188,6 +203,12 @@ impl Layer {
         self.open
             .as_ref()
             .is_some_and(|open| is(&open.trigger, trigger))
+    }
+
+    /// Whether where `trigger` is matters to what is drawn: its tooltip is
+    /// open, or would be if it weren't scrolled out of sight.
+    fn follows(&self, trigger: &Rc<Live>) -> bool {
+        self.is_open(trigger) || self.focused.iter().any(|t| is(t, trigger))
     }
 
     fn hover(
@@ -247,6 +268,8 @@ impl Layer {
         candidates
             .iter()
             .filter_map(Weak::upgrade)
+            // Focus can be on something scrolled out of sight.
+            .filter(|t| !t.bounds.get().is_empty())
             .max_by_key(|t| t.depth)
     }
 
@@ -307,7 +330,14 @@ fn is(weak: &Weak<Live>, trigger: &Rc<Live>) -> bool {
 impl Render for Layer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Input may have moved between pointer and keyboard.
+        let was_open = self.open.as_ref().map(|open| open.trigger.clone());
         self.settle(window, cx);
+        if let Some(was) = was_open
+            && self.open.is_none()
+            && window.last_input_was_keyboard()
+        {
+            self.yielded = self.hovered.iter().any(|t| t.ptr_eq(&was));
+        }
         let this = cx.weak_entity();
         let tooltip = self.open.as_ref().and_then(|open| {
             let trigger = open.trigger.upgrade()?;
@@ -366,8 +396,10 @@ impl Render for Layer {
                     });
                     window.on_mouse_event({
                         let this = this.clone();
-                        move |_: &ScrollEvent, phase, _, cx| {
-                            if phase.capture() {
+                        move |event: &ScrollEvent, phase, _, cx| {
+                            // Fingers resting on a trackpad send empty ones.
+                            let moved = event.delta.pixel_delta(px(1.)) != Point::default();
+                            if phase.capture() && moved {
                                 this.update(cx, Self::dismiss).ok();
                             }
                         }
