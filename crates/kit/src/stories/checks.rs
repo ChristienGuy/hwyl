@@ -1,4 +1,4 @@
-//! Every component has a page, and the page shows all of it.
+//! Every component has a page that shows all of it, and every control is tested.
 //!
 //! These read the source, so a component nobody wrote a page for still fails.
 //! They can't tell a good story from a lazy one.
@@ -17,7 +17,7 @@ use syn::{
 };
 
 use super::{Page, pages};
-use crate::Mode;
+use crate::{Mode, control_tests::CONTROLS};
 
 /// Public elements with no page of their own: the page that covers each, and
 /// why it is only a part.
@@ -34,6 +34,13 @@ const THIS_FILE: &str = "crates/kit/src/stories/checks.rs";
 fn every_component_has_a_full_page() {
     let kit = Source::read("crates/kit/src/lib.rs");
     none(page_problems(&kit, &pages(), PARTS));
+}
+
+#[test]
+fn every_control_is_tested() {
+    let kit = Source::read("crates/kit/src/lib.rs");
+    let tested: Vec<&str> = CONTROLS.iter().map(|(name, ..)| *name).collect();
+    none(untested_controls(&kit, &tested));
 }
 
 #[test]
@@ -108,8 +115,7 @@ fn page_problems(kit: &Source, pages: &[Page], parts: &[(&str, &str, &str)]) -> 
                 ));
             }
         }
-        let clickable = component.options.iter().any(|o| o.starts_with("on_"));
-        if clickable && !page.stories().iter().any(|s| s.name() == "States") {
+        if component.is_interactive() && !page.stories().iter().any(|s| s.name() == "States") {
             problems.push(format!(
                 "{name} is interactive but shows no states. Add `.child(States::new(…))` in \
                  {stories}."
@@ -142,6 +148,19 @@ fn page_problems(kit: &Source, pages: &[Page], parts: &[(&str, &str, &str)]) -> 
     problems
 }
 
+fn untested_controls(kit: &Source, tested: &[&str]) -> Vec<String> {
+    kit.components()
+        .into_iter()
+        .filter(|c| c.public && c.is_interactive() && !tested.contains(&c.name.as_str()))
+        .map(|Component { name, .. }| {
+            format!(
+                "{name} is interactive but its focus ring and screen-reader name are untested. \
+                 Add it to CONTROLS in crates/kit/src/control_tests.rs."
+            )
+        })
+        .collect()
+}
+
 fn stray_components(app: &Source) -> Vec<String> {
     app.components()
         .into_iter()
@@ -167,6 +186,12 @@ struct Component {
     public: bool,
     /// Constructors and builder methods, and `child` if it takes children.
     options: Vec<String>,
+}
+
+impl Component {
+    fn is_interactive(&self) -> bool {
+        self.options.iter().any(|option| option.starts_with("on_"))
+    }
 }
 
 impl Source {
@@ -512,6 +537,16 @@ mod tests {
         let kit = source(&[("slider.rs", SLIDER), ("slider/stories.rs", FULL_PAGE)]);
         let pages = [page("Slider", &["One"])];
         assert_problems(page_problems(&kit, &pages, &[]), &["shows no states"]);
+    }
+
+    #[test]
+    fn interactive_components_need_control_tests() {
+        let kit = source(&[
+            ("slider.rs", SLIDER),
+            ("dot.rs", "pub struct Dot; impl RenderOnce for Dot {}"),
+        ]);
+        assert_problems(untested_controls(&kit, &["Slider"]), &[]);
+        assert_problems(untested_controls(&kit, &[]), &["Slider is interactive"]);
     }
 
     #[test]

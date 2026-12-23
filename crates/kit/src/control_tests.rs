@@ -31,14 +31,16 @@ fn stage(cx: &mut TestAppContext, control: Build) -> &mut VisualTestContext {
     cx
 }
 
-const CONTROLS: [(&str, Build); 3] = [
-    ("button", || {
+/// Every interactive component, with what a screen reader must find in it.
+/// `stories/checks.rs` fails when one isn't here.
+pub(crate) const CONTROLS: &[(&str, &[&str], Build)] = &[
+    ("Button", &["Allow…"], || {
         Button::outline("x").child("Allow…").into_any_element()
     }),
-    ("toggle", || {
+    ("Toggle", &["Launch at login"], || {
         Toggle::new("x").label("Launch at login").into_any_element()
     }),
-    ("segmented", || {
+    ("Segmented", &["Theme", "light", "dark"], || {
         Segmented::new("x")
             .label("Theme")
             .option("light")
@@ -49,8 +51,8 @@ const CONTROLS: [(&str, Build); 3] = [
 
 #[gpui::test]
 fn focus_ring_is_for_the_keyboard_only(cx: &mut TestAppContext) {
-    for (name, control) in CONTROLS {
-        let cx = stage(cx, control);
+    for (name, _, control) in CONTROLS {
+        let cx = stage(cx, *control);
         let ring = |cx: &mut VisualTestContext| cx.debug_bounds("focus-ring").is_some();
         assert!(!ring(cx), "{name}: at rest");
         cx.simulate_keystrokes("tab");
@@ -79,15 +81,10 @@ fn keycap_is_read_by_its_full_name(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn controls_have_accessible_names(cx: &mut TestAppContext) {
-    let names: [&[&str]; 3] = [
-        &["Allow…"],
-        &["Launch at login"],
-        &["Theme", "light", "dark"],
-    ];
-    for ((control, build), names) in CONTROLS.into_iter().zip(names) {
-        let cx = stage(cx, build);
+    for (control, names, build) in CONTROLS {
+        let cx = stage(cx, *build);
         let tree = accessibility_tree(cx);
-        for name in names {
+        for name in *names {
             assert!(tree.contains(name), "{control}: no {name} in {tree}");
         }
     }
