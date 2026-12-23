@@ -12,7 +12,7 @@ use super::Story;
 use crate::ActiveTheme as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
+pub(crate) enum State {
     Default,
     Hover,
     Pressed,
@@ -121,7 +121,7 @@ type Row = (&'static str, Box<dyn Fn(State) -> AnyElement>);
 
 /// The "States" story: one row per variant, one column per state.
 #[derive(Default)]
-pub struct States {
+pub(crate) struct States {
     rows: Vec<Row>,
 }
 

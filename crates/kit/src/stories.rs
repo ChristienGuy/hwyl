@@ -15,12 +15,12 @@
 mod example;
 mod states;
 
-pub use example::Example;
+pub(crate) use example::Example;
 pub(crate) use example::example;
 pub(crate) use states::is_forced;
 #[cfg(test)]
 pub(crate) use states::with_forced;
-pub use states::{State, States};
+pub(crate) use states::{State, States};
 
 use gpui::{AnyElement, App, Window};
 
@@ -39,7 +39,7 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn new(name: &'static str, usage: &'static str) -> Self {
+    pub(crate) fn new(name: &'static str, usage: &'static str) -> Self {
         Self {
             name,
             usage,
@@ -47,7 +47,7 @@ impl Page {
         }
     }
 
-    pub fn child(mut self, story: impl Into<Story>) -> Self {
+    pub(crate) fn child(mut self, story: impl Into<Story>) -> Self {
         self.stories.push(story.into());
         self
     }
@@ -79,7 +79,7 @@ pub struct Story {
 }
 
 impl Story {
-    pub fn new(name: &'static str, example: Example) -> Self {
+    pub(crate) fn new(name: &'static str, example: Example) -> Self {
         Self {
             name,
             code: Some(example.code()),

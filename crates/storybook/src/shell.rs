@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement, Pixels, Render, StatefulInteractiveElement as _, Styled, Subscription, Window,
-    div, prelude::FluentBuilder as _, px,
+    ParentElement, Pixels, Render, StatefulInteractiveElement as _, Styled, Subscription, Task,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use kit::{
     ActiveTheme as _, Button, ButtonSize, Mode, Segmented, Theme,
@@ -21,8 +21,8 @@ pub struct Shell {
     open: usize,
     /// `None` follows the system.
     mode: Option<Mode>,
-    /// The story whose code was just copied.
-    copied: Option<usize>,
+    /// The story whose code was just copied, until the timer clears it.
+    copied: Option<(usize, Task<()>)>,
     _appearance: Subscription,
 }
 
@@ -59,28 +59,29 @@ impl Shell {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(code.into()));
-        self.copied = Some(story);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
+        let clear = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             this.update(cx, |this, cx| {
-                if this.copied == Some(story) {
-                    this.copied = None;
-                    cx.notify();
-                }
+                this.copied = None;
+                cx.notify();
             })
-        })
-        .detach();
+            .ok();
+        });
+        self.copied = Some((story, clear));
+        cx.notify();
     }
 
-    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         let c = t.colors;
         column()
+            .id("sidebar")
+            .overflow_y_scroll()
             .flex_none()
             .w(SIDEBAR_W)
             .h_full()
             .pt(TITLEBAR)
+            .pb(t.space.sm)
             .px(t.space.sm)
             .bg(c.surface)
             .border_r_1()
@@ -98,6 +99,7 @@ impl Shell {
                 gpui_base::Button::new(("page", ix))
                     .selected(open)
                     .justify_start()
+                    .flex_none()
                     .h(px(28.))
                     .px(t.space.sm)
                     .rounded(t.radius.sm)
@@ -162,11 +164,17 @@ impl Shell {
                 .child(
                     Button::outline(("copy", ix))
                         .size(ButtonSize::Small)
-                        .child(if self.copied == Some(ix) {
-                            "Copied"
-                        } else {
-                            "Copy"
-                        })
+                        .child(
+                            if self
+                                .copied
+                                .as_ref()
+                                .is_some_and(|(copied, _)| *copied == ix)
+                            {
+                                "Copied"
+                            } else {
+                                "Copy"
+                            },
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| this.copy(ix, cx))),
                 )
         });

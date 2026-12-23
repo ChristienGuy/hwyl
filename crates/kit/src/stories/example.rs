@@ -18,7 +18,7 @@ macro_rules! example {
 }
 pub(crate) use example;
 
-pub struct Example {
+pub(crate) struct Example {
     file: &'static str,
     /// Line and column of the `example!` call, from 1.
     at: (u32, u32),
@@ -74,7 +74,13 @@ fn braced(source: &str) -> &str {
                     i += if bytes[i] == b'\\' { 2 } else { 1 };
                 }
             }
-            b'\'' if bytes[i + 1] == b'\\' => i += 3,
+            // `'\n'`, `'\''`, `'\u{7d}'`; not a lifetime.
+            b'\'' if bytes[i + 1] == b'\\' => {
+                i += 3;
+                while bytes[i] != b'\'' {
+                    i += 1;
+                }
+            }
             b'\'' if bytes[i + 2] == b'\'' => i += 2,
             b'/' if bytes[i + 1] == b'/' => {
                 while bytes[i] != b'\n' {
@@ -113,7 +119,9 @@ mod tests {
             // Braces in text don't end it: }
             gpui::div()
                 .child("} \" {")
-                .child('}'.to_string()),
+                .child('}'.to_string())
+                .child('\u{7d}'.to_string())
+                .child('\''.to_string()),
             gpui::div(),
         };
         assert_eq!(
@@ -121,7 +129,9 @@ mod tests {
             r#"// Braces in text don't end it: }
 gpui::div()
     .child("} \" {")
-    .child('}'.to_string()),
+    .child('}'.to_string())
+    .child('\u{7d}'.to_string())
+    .child('\''.to_string()),
 gpui::div(),"#
         );
     }
