@@ -9,7 +9,10 @@ pub(crate) fn page() -> Page {
         "Primary for the one main action in a view, outline for the others, ghost for minor \
          ones such as Reset. For an on/off setting, use a toggle.",
     )
-    .moves("Nothing moves. Hover and press change the colours at once, so it never feels late.")
+    .moves(
+        "Shrinks to 98% at once when pressed, and eases back (`slide`). Its space and its \
+         neighbours stay put.",
+    )
     .child(Story::new(
         "Variants",
         example! {
@@ -42,6 +45,14 @@ pub(crate) fn page() -> Page {
                 Button::ghost("reset")
                     .disabled(state.is_disabled())
                     .child("Reset")
+            })
+            // At this width, smaller text on its own would lose a letter.
+            .row("Cut off", |state| {
+                div().w(px(103.)).child(
+                    Button::outline("long")
+                        .disabled(state.is_disabled())
+                        .child("Open Input Monitoring Settings"),
+                )
             }),
     )
     .child(Story::new(

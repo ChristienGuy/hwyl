@@ -1,16 +1,16 @@
-//! Hover, pressed and focus styles for kit components.
+//! Hover, press and focus for kit components.
 //!
-//! Components use these instead of GPUI's `hover` / `active` /
+//! Components use these instead of GPUI's `hover`, `active` and
 //! `focus_visible`, so a story can draw a state without a pointer or keyboard
 //! (GPUI has no public way to force one).
 //!
-//! A real hover or press draws over a `gpui-base` control's `styles` (checked,
+//! A real hover draws over a `gpui-base` control's `styles` (checked,
 //! disabled); a forced one draws under them. Where both set the same property,
 //! give `hover_style` only to the controls it is for.
 
 use gpui::{
     App, Div, ElementId, Entity, FocusHandle, InteractiveElement, MouseButton, Pixels,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px,
+    StyleRefinement, Styled, Window, div, px,
 };
 
 use crate::ActiveTheme as _;
@@ -31,19 +31,6 @@ pub(crate) trait InteractionStyles: Styled + Sized {
         }
         self.hover(|_| style)
     }
-
-    /// Set after [`Self::hover_style`]: pressed layers on top of hover.
-    fn pressed_style(self, f: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self
-    where
-        Self: StatefulInteractiveElement,
-    {
-        let style = f(StyleRefinement::default());
-        #[cfg(feature = "stories")]
-        if is_forced(State::Pressed) {
-            return refined(self, &style);
-        }
-        self.active(|_| style)
-    }
 }
 
 impl<E: Styled> InteractionStyles for E {}
@@ -55,8 +42,7 @@ fn refined<E: Styled>(mut element: E, style: &StyleRefinement) -> E {
     element
 }
 
-/// Whether the mouse button went down on a control and is still held. For
-/// what [`InteractionStyles::pressed_style`] can't do: moving parts.
+/// Whether the mouse button went down on a control and is still held.
 pub(crate) struct Press {
     held: Entity<bool>,
     pub is_held: bool,
@@ -135,7 +121,7 @@ impl Focus {
 
 #[cfg(all(test, feature = "stories"))]
 mod tests {
-    use gpui::{InteractiveElement as _, Styled as _, div};
+    use gpui::{Styled as _, div};
 
     use super::InteractionStyles as _;
     use crate::stories::{State, with_forced};
@@ -143,12 +129,7 @@ mod tests {
     /// Opacity the element draws with when nothing touches it.
     fn resting_opacity(state: State) -> Option<f32> {
         with_forced(state, || {
-            div()
-                .id("x")
-                .hover_style(|s| s.opacity(0.1))
-                .pressed_style(|s| s.opacity(0.2))
-                .style()
-                .opacity
+            div().hover_style(|s| s.opacity(0.1)).style().opacity
         })
     }
 
@@ -156,7 +137,8 @@ mod tests {
     fn only_the_forced_state_shows() {
         assert_eq!(resting_opacity(State::Default), None);
         assert_eq!(resting_opacity(State::Hover), Some(0.1));
-        assert_eq!(resting_opacity(State::Pressed), Some(0.2));
+        // A pressed control is under the pointer.
+        assert_eq!(resting_opacity(State::Pressed), Some(0.1));
         assert_eq!(resting_opacity(State::Disabled), None);
     }
 }

@@ -3,19 +3,21 @@
 use std::time::Duration;
 
 use gpui::{
-    Bounds, Context, Entity, Hsla, IntoElement, Modifiers, MouseButton, ParentElement as _, Pixels,
-    Point, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
+    Bounds, Context, Entity, Hsla, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
+    ParentElement as _, Pixels, Point, Render, Styled as _, TestAppContext, VisualTestContext,
+    Window, div, point, px,
 };
 
 use crate::{
-    ActiveTheme as _, Segmented, Status, Theme, Toggle,
+    ActiveTheme as _, Button, Segmented, Status, Theme, Toggle,
     status_dot::Mix,
     theme::{Motion, Palette},
 };
 
 const FRAME: Duration = Duration::from_millis(1);
 
-/// A toggle at the top left, a segmented control 100pt down, and a status dot.
+/// A toggle at the top left, a segmented control 100pt down, a button 200pt
+/// down and another right after it, and a status dot.
 struct Stage {
     on: bool,
     option: usize,
@@ -23,6 +25,7 @@ struct Stage {
     mix: Option<Mix>,
     /// What `mix` comes to in the current theme.
     color: Option<Hsla>,
+    button_off: bool,
     /// The toggle's handler keeps the click to itself.
     stops_clicks: bool,
 }
@@ -66,6 +69,15 @@ impl Render for Stage {
                         }),
                 ),
             )
+            .child(
+                at(200.)
+                    .child(
+                        Button::primary("button")
+                            .disabled(self.button_off)
+                            .child("Open Settings"),
+                    )
+                    .child(div().debug_selector(|| "neighbour".into()).size(px(10.))),
+            )
     }
 }
 
@@ -78,6 +90,7 @@ fn stage(cx: &mut TestAppContext) -> (Entity<Stage>, &mut VisualTestContext) {
         status: Status::Error,
         mix: None,
         color: None,
+        button_off: false,
         stops_clicks: false,
     });
     cx.update(|window, _| window.activate_window());
@@ -254,6 +267,56 @@ fn segmented_slides_only_for_its_own_click(cx: &mut TestAppContext) {
     assert_eq!(fill(cx), None);
 }
 
+const BUTTON: Point<Pixels> = point(px(20.), px(215.));
+
+fn button(cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.debug_bounds("button-fill").unwrap()
+}
+
+#[gpui::test]
+fn button_shrinks_while_pressed(cx: &mut TestAppContext) {
+    let (_, cx) = stage(cx);
+    let slide = motion(cx).slide;
+    let rest = button(cx);
+    let neighbour = cx.debug_bounds("neighbour");
+    let away = point(px(300.), px(300.));
+    for up in [BUTTON, away] {
+        cx.simulate_mouse_down(BUTTON, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        // Already there, with no time passed.
+        let held = button(cx);
+        // To the nearest pixel, half a point here.
+        assert!((held.size.width - rest.size.width * 0.98).abs() < px(0.5));
+        assert!((held.size.height - rest.size.height * 0.98).abs() < px(0.5));
+        assert!(held.size.height < rest.size.height);
+        assert!((held.center().x - rest.center().x).abs() < px(0.5));
+        assert_eq!(cx.debug_bounds("neighbour"), neighbour);
+
+        cx.simulate_mouse_move(up, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(up, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        wait(cx, slide / 4);
+        let between = button(cx).size.width;
+        assert!(between > held.size.width && between < rest.size.width);
+        wait(cx, slide);
+        assert_eq!(button(cx), rest, "let go at {up:?}");
+    }
+}
+
+#[gpui::test]
+fn disabled_button_stays_put(cx: &mut TestAppContext) {
+    let (stage, cx) = stage(cx);
+    stage.update(cx, |stage, cx| {
+        stage.button_off = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let rest = button(cx);
+    cx.simulate_mouse_down(BUTTON, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(button(cx), rest);
+}
+
 #[gpui::test]
 fn segmented_arrow_keys_are_instant(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
@@ -305,6 +368,10 @@ fn reduce_motion_makes_everything_instant(cx: &mut TestAppContext) {
     cx.run_until_parked();
     wait(cx, FRAME);
     assert_eq!(thumb(cx).size.width, px(18.));
+
+    let rest = button(cx);
+    click(cx, BUTTON);
+    assert_eq!(button(cx), rest);
 
     click(cx, SECOND);
     assert_eq!(stage.read_with(cx, |stage, _| stage.option), 1);
