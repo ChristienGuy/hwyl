@@ -37,13 +37,13 @@ pub(super) fn pages() -> Vec<Page> {
         .child(Story::drawn("Scale", |_, cx| spacing(cx))),
         Page::new(
             "Radii",
-            "The bigger the box, the bigger the corner. The HUD sets its own.",
+            "The bigger the box, the bigger the corner. Mini screens set their own.",
         )
         .child(Story::drawn("Scale", |_, cx| radii(cx))),
         Page::new(
             "Surfaces",
-            "Three fills and two edges. Of the panels, only those floating over other content, the \
-             HUD and tooltips, have a shadow.",
+            "Three fills and two edges. Of the panels, only those floating over other content, \
+             tooltips, have a shadow.",
         )
         .child(Story::drawn("Nested", |_, cx| nested(cx)))
         .child(Story::drawn("Edges", |_, cx| edges(cx))),

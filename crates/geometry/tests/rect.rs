@@ -51,10 +51,3 @@ fn from_edges_rounds_edges_not_sizes() {
     let r = Rect::from_edges_rounded(-10.5, -0.5, 9.5, 0.5);
     assert_eq!(r, Rect::new(-10.0, 0.0, 20.0, 1.0));
 }
-
-#[test]
-fn normalised_within_frame() {
-    let frame = Rect::new(-1000.0, 0.0, 1000.0, 500.0);
-    let r = Rect::new(-500.0, 0.0, 500.0, 250.0).normalised_in(&frame);
-    assert_eq!(r, Rect::new(0.5, 0.0, 0.5, 0.5));
-}

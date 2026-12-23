@@ -2,7 +2,7 @@
 //!
 //! Given an [`Action`], a window's frame, the connected [`Display`]s and what
 //! Helm remembers about the window ([`LastSnap`]), [`plan`] returns where the
-//! window should go and what the HUD should draw.
+//! window should go.
 //!
 //! # Coordinates
 //!
@@ -24,7 +24,7 @@ mod rect;
 
 pub use display::{Display, DisplayId, display_for};
 pub use plan::{
-    Action, Fraction, LastSnap, Plan, Region, RegionKind, SAME_FRAME_TOLERANCE, Side, SnapState,
-    display_row, plan, reanchor,
+    Action, Fraction, LastSnap, Plan, SAME_FRAME_TOLERANCE, Side, SnapState, display_row, plan,
+    reanchor,
 };
 pub use rect::Rect;

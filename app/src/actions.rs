@@ -1,4 +1,4 @@
-//! Action loop (HELM-7): Hyper chord → bound action → AX window move → HUD.
+//! Action loop (HELM-7): Hyper chord → bound action → AX window move.
 //!
 //! Chords arrive on the tap thread and are forwarded over a channel to a GPUI
 //! foreground task; all AX calls run on the main thread, each capped by a
@@ -25,7 +25,6 @@ use platform::hyper::HyperKey;
 use platform::{displays, permissions};
 
 use crate::config::{self, Config};
-use crate::hud::{self, HudEvent};
 use crate::state::AppState;
 
 /// Longest any AX call waits on an unresponsive app.
@@ -110,11 +109,9 @@ fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
     let key = window.key();
     let before = window.frame()?;
     let displays = displays::displays(mtm);
-    let (gap, hud_enabled, last) = cx.update(|cx| {
-        let config = cx.global::<Config>();
+    let (gap, last) = cx.update(|cx| {
         (
-            config.gap,
-            config.hud_enabled,
+            cx.global::<Config>().gap,
             cx.global::<Snaps>().0.get(&key).copied(),
         )
     });
@@ -150,14 +147,6 @@ fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
             None => {
                 snaps.remove(&key);
             }
-        }
-        if hud_enabled {
-            let event = HudEvent {
-                action,
-                plan,
-                displays,
-            };
-            hud::show(event, cx);
         }
     });
     Ok(Outcome::Moved {

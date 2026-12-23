@@ -95,41 +95,6 @@ pub struct LastSnap {
     pub state: SnapState,
 }
 
-/// What kind of change a [`Region`] shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RegionKind {
-    /// Snapped to a side.
-    Snapped {
-        /// Anchored edge.
-        side: Side,
-        /// Width fraction.
-        fraction: Fraction,
-    },
-    /// Maximised.
-    Maximised,
-    /// Centred.
-    Centred,
-    /// Restored to its pre-snap frame.
-    Restored,
-    /// Moved between displays.
-    DisplayMove {
-        /// Display the window left.
-        from: DisplayId,
-        /// Display the window arrived on.
-        to: DisplayId,
-    },
-}
-
-/// What the HUD should draw for a plan.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Region {
-    /// The target frame normalised to its display's visible frame: `(0, 0)`
-    /// is the visible frame's top-left, `(1, 1)` its bottom-right.
-    pub rect: Rect,
-    /// What kind of change this is.
-    pub kind: RegionKind,
-}
-
 /// The outcome of [`plan`]: where to put the window and what to remember.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Plan {
@@ -137,8 +102,6 @@ pub struct Plan {
     pub target_frame: Rect,
     /// Display the target frame is on.
     pub display: DisplayId,
-    /// What the HUD should draw.
-    pub region: Region,
     /// What to remember for the window's next action (`None` after
     /// `Restore`, which ends the sequence).
     pub next_last: Option<LastSnap>,
@@ -165,7 +128,7 @@ pub fn plan(
     let current = last.filter(|l| window_frame.approx_eq(&l.frame, SAME_FRAME_TOLERANCE));
     let restore_frame = current.map_or(window_frame, |l| l.restore_frame);
 
-    let (state, target, kind) = match action {
+    let (state, target) = match action {
         Action::SnapLeft | Action::SnapRight => {
             let side = if action == Action::SnapLeft {
                 Side::Left
@@ -176,25 +139,17 @@ pub fn plan(
                 Some(SnapState::Snapped { side: s, fraction }) if s == side => fraction.next(),
                 _ => Fraction::Half,
             };
-            (
-                SnapState::Snapped { side, fraction },
-                display,
-                RegionKind::Snapped { side, fraction },
-            )
+            (SnapState::Snapped { side, fraction }, display)
         }
-        Action::Maximise => (SnapState::Maximised, display, RegionKind::Maximised),
-        Action::Centre => (SnapState::Centred, display, RegionKind::Centred),
+        Action::Maximise => (SnapState::Maximised, display),
+        Action::Centre => (SnapState::Centred, display),
         Action::Restore => return restore(current?, display, displays),
         Action::PrevDisplay | Action::NextDisplay => {
             let target = neighbour(display, displays, action == Action::NextDisplay)?;
             // A window still in Helm's layout keeps that layout on the new
             // display; anything else is carried over proportionally.
             let state = current.map_or(SnapState::Free, |l| l.state);
-            let kind = RegionKind::DisplayMove {
-                from: display.id,
-                to: target.id,
-            };
-            (state, target, kind)
+            (state, target)
         }
     };
 
@@ -208,10 +163,6 @@ pub fn plan(
     Some(Plan {
         target_frame,
         display: target.id,
-        region: Region {
-            rect: target_frame.normalised_in(&target.visible_frame),
-            kind,
-        },
         next_last: Some(LastSnap {
             frame: target_frame,
             restore_frame,
@@ -295,10 +246,6 @@ fn restore(last: &LastSnap, current: &Display, displays: &[Display]) -> Option<P
     Some(Plan {
         target_frame,
         display: display.id,
-        region: Region {
-            rect: target_frame.normalised_in(&display.visible_frame),
-            kind: RegionKind::Restored,
-        },
         next_last: None,
     })
 }

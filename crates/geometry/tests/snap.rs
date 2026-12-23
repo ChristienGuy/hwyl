@@ -1,9 +1,7 @@
 mod common;
 
 use common::*;
-use geometry::{
-    Action::*, Display, DisplayId, Fraction, LastSnap, Rect, RegionKind, Side, SnapState, plan,
-};
+use geometry::{Action::*, Display, DisplayId, Fraction, LastSnap, Rect, Side, SnapState, plan};
 
 #[test]
 fn first_snap_left_is_half_and_remembers_pre_snap_frame() {
@@ -11,14 +9,6 @@ fn first_snap_left_is_half_and_remembers_pre_snap_frame() {
     let p = plan(SnapLeft, free_window(), &ds, None, 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 960.0, 1055.0));
     assert_eq!(p.display, MAIN);
-    assert_eq!(
-        p.region.kind,
-        RegionKind::Snapped {
-            side: Side::Left,
-            fraction: Fraction::Half
-        }
-    );
-    assert_eq!(p.region.rect, Rect::new(0.0, 0.0, 0.5, 1.0));
     assert_eq!(
         p.next_last,
         Some(LastSnap {
@@ -36,7 +26,6 @@ fn first_snap_left_is_half_and_remembers_pre_snap_frame() {
 fn first_snap_right_is_half() {
     let p = plan(SnapRight, free_window(), &three_displays(), None, 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(960.0, 25.0, 960.0, 1055.0));
-    assert_eq!(p.region.rect, Rect::new(0.5, 0.0, 0.5, 1.0));
 }
 
 #[test]
@@ -53,8 +42,8 @@ fn repeated_left_cycles_half_third_two_thirds_half() {
     );
     let fractions: Vec<_> = plans
         .iter()
-        .map(|p| match p.region.kind {
-            RegionKind::Snapped { fraction, .. } => fraction,
+        .map(|p| match p.next_last.unwrap().state {
+            SnapState::Snapped { fraction, .. } => fraction,
             other => panic!("unexpected {other:?}"),
         })
         .collect();
@@ -117,8 +106,8 @@ fn switching_side_starts_at_half() {
     );
     assert_eq!(plans[2].target_frame, Rect::new(960.0, 25.0, 960.0, 1055.0));
     assert_eq!(
-        plans[2].region.kind,
-        RegionKind::Snapped {
+        plans[2].next_last.unwrap().state,
+        SnapState::Snapped {
             side: Side::Right,
             fraction: Fraction::Half
         }
