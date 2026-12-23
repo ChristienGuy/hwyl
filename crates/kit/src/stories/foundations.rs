@@ -54,7 +54,7 @@ pub(super) fn pages() -> Vec<Page> {
         Page::new(
             "Motion",
             "Named by what they are for. All ease out: quick to start, slow to settle. Hover, \
-             button presses and arrow keys are instant, and with Reduce Motion on so is \
+             pressing a button and arrow keys are instant, and with Reduce Motion on so is \
              everything else. The samples here play either way.",
         )
         .child(Story::drawn("Durations", durations)),

@@ -1,18 +1,26 @@
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, Pixels, RenderOnce,
-    SharedString, Styled, Window, div, prelude::FluentBuilder as _, px, relative,
+    AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement, Pixels, RenderOnce, SharedString, Styled, StyledText, TextAlign, Window, canvas,
+    div, point, prelude::FluentBuilder as _, px, relative,
 };
+use gpui_base::{Transition, transition};
 use smallvec::SmallVec;
 
 use crate::{
     ActiveTheme,
-    interaction::{Focus, InteractionStyles as _},
+    interaction::{Focus, InteractionStyles as _, Press},
 };
 
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
+
+/// How much of its size a button loses while pressed.
+const PRESS: f32 = 0.02;
+/// The fill takes its hover from the whole button, as pressing moves its edges
+/// in from under the pointer.
+const GROUP: &str = "kit-button";
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -31,7 +39,8 @@ pub enum ButtonSize {
 }
 
 /// A push button. Pick the variant by constructor; children are the label, and
-/// the text among them its name for screen readers.
+/// the text among them its name for screen readers. It shrinks a little while
+/// pressed, as does its text; other children keep their size.
 ///
 /// `Button::primary("open").size(ButtonSize::Small).child("Open Settings").on_click(…)`
 #[derive(IntoElement)]
@@ -99,8 +108,24 @@ impl ParentElement for Button {
 impl RenderOnce for Button {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // GPUI keeps plain text out of the accessibility tree.
-        let name: Vec<SharedString> = self.children.iter_mut().filter_map(plain_text).collect();
+        let texts: Vec<Option<SharedString>> = self.children.iter_mut().map(plain_text).collect();
+        let name: Vec<SharedString> = texts.iter().flatten().cloned().collect();
         let focus = Focus::of(&self.id, window, cx);
+        let press = Press::of(&self.id, window, cx);
+        let pressed = press.is_held && !self.disabled;
+        // Down at once, so the quickest tap shows.
+        let time = if pressed {
+            Duration::ZERO
+        } else {
+            cx.theme().motion.slide
+        };
+        let lost: f32 = transition(
+            ElementId::from((self.id.clone(), "shrink")),
+            if pressed { PRESS } else { 0. },
+            Transition::new(time),
+            window,
+            cx,
+        );
         let t = cx.theme();
         let c = t.colors;
         let (height, pad, text): (Pixels, Pixels, Pixels) = match self.size {
@@ -111,7 +136,6 @@ impl RenderOnce for Button {
             Variant::Primary => (
                 c.violet,
                 c.on_violet,
-                // The fill runs under the border, so the edge fades with it.
                 gpui::transparent_black(),
                 c.violet.opacity(0.88),
                 c.on_violet,
@@ -132,7 +156,29 @@ impl RenderOnce for Button {
             ),
         };
 
-        gpui_base::Button::new(self.id)
+        // At least a pixel top and bottom, or rounding to whole pixels would
+        // leave the height as it was.
+        let pixel = px(1. / window.scale_factor());
+        let above = (height * (PRESS / 2.)).max(pixel) * (lost / PRESS);
+        // Inside the button, which keeps its size: nothing around it moves.
+        let fill = div()
+            .debug_selector(|| "button-fill".into())
+            .absolute()
+            .left(relative(lost / 2.))
+            .right(relative(lost / 2.))
+            .top(above)
+            .bottom(above)
+            .rounded(t.radius.md * (1. - lost))
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .when(!self.disabled, |f| {
+                f.group_hover_style(GROUP, |s| s.bg(hover_bg))
+            });
+
+        press
+            .track(gpui_base::Button::new(self.id))
+            .group(GROUP)
             .track_focus(&focus.handle)
             .disabled(self.disabled)
             .when(!name.is_empty(), |b| b.accessibility_label(name.join(" ")))
@@ -146,30 +192,67 @@ impl RenderOnce for Button {
             .relative()
             .max_w_full()
             .h(height)
-            .px(pad)
-            .rounded(t.radius.md)
-            .border_1()
-            .border_color(border)
-            .bg(bg)
+            // The border is on the fill.
+            .px(pad + px(1.))
             .text_color(fg)
             .font_family(t.fonts.ui.clone())
             .text_size(text)
             .font_weight(gpui::FontWeight::MEDIUM)
             .when(!self.disabled, |b| b.cursor_pointer())
-            .hover_style(|s| s.bg(hover_bg).text_color(hover_fg))
-            .pressed_style(|s| s.opacity(0.85))
+            .hover_style(|s| s.text_color(hover_fg))
             .styles(|s| s.disabled(|s| s.opacity(0.4)))
             .gap(t.space.xs + px(2.))
             // Text wider than the button ends in "…". Truncating clips, so the
             // line needs room for descenders.
             .line_height(relative(1.4))
+            .child(fill)
             .children(
                 self.children
                     .into_iter()
-                    .map(|child| div().min_w_0().truncate().child(child)),
+                    .zip(texts)
+                    .map(|(child, shown)| match shown {
+                        // `shrunk` draws one line.
+                        Some(shown) if lost > 0. && !shown.contains('\n') => {
+                            shrunk(shown, text, lost)
+                        }
+                        _ => div().min_w_0().truncate().child(child),
+                    }),
             )
-            .children(focus.ring(t.radius.md, px(1.), cx))
+            .children(focus.ring(t.radius.md, px(0.), cx))
     }
+}
+
+/// `label` drawn smaller, in the middle of the space it has at full size. The
+/// full-size one is laid out, but not drawn, and decides where a long label is
+/// cut: at the smaller size that can fall a letter earlier or later.
+fn shrunk(label: SharedString, size: Pixels, lost: f32) -> Div {
+    let label = StyledText::new(label);
+    let laid_out = label.layout().clone();
+    div()
+        .relative()
+        .min_w_0()
+        .child(div().truncate().invisible().child(label))
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, (), window, cx| {
+                    let text = SharedString::from(laid_out.text());
+                    let run = window.text_style().to_run(text.len());
+                    let line =
+                        window
+                            .text_system()
+                            .shape_line(text, size * (1. - lost), &[run], None);
+                    let left = bounds.origin + point(bounds.size.width * (lost / 2.), px(0.));
+                    let height = bounds.size.height;
+                    if let Err(error) = line.paint(left, height, TextAlign::Left, None, window, cx)
+                    {
+                        log::error!("button label: {error}");
+                    }
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
 }
 
 fn plain_text(element: &mut AnyElement) -> Option<SharedString> {
