@@ -64,13 +64,17 @@ fn find_page(slug: &str) -> Result<usize> {
 
 fn main() -> Result<()> {
     env_logger::init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(feature = "snapshot")]
-    match std::env::args().nth(1).as_deref() {
-        Some("--check") => return snapshots::check(),
-        Some("--accept") => return snapshots::accept(),
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--check"] => return snapshots::check(),
+        ["--accept"] => return snapshots::accept(),
+        ref args if args.contains(&"--check") || args.contains(&"--accept") => {
+            bail!("--check and --accept cover every page and take no other arguments")
+        }
         _ => {}
     }
-    let args = Args::parse(std::env::args().skip(1))?;
+    let args = Args::parse(args.into_iter())?;
     if args.png.is_some() {
         return png(args);
     }
