@@ -101,11 +101,11 @@ impl Palette {
 pub struct Fonts {
     /// Action names, body text.
     pub ui: SharedString,
-    /// Labels, counts, keycaps.
+    /// Letter keycaps, segmented options, version number.
     pub mono: SharedString,
     /// Action names (~14pt).
     pub ui_size: Pixels,
-    /// Section labels, counts, status text.
+    /// Segmented options, version number (~11pt).
     pub mono_size: Pixels,
 }
 

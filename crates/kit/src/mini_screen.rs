@@ -251,16 +251,16 @@ impl RenderOnce for DisplayMove {
                             .accent(accent)
                             .region(Region::FULL)
                             .active()
-                            .child(arrow(self.direction, backdrop, sh, cx)),
+                            .child(arrow(self.direction, backdrop, cx)),
                     ),
             )
     }
 }
 
-fn arrow(direction: Direction, color: Hsla, screen_h: f32, cx: &App) -> Div {
+fn arrow(direction: Direction, color: Hsla, cx: &App) -> Div {
     div()
         .font_family(cx.theme().fonts.ui.clone())
-        .text_size(px((screen_h * 0.52).clamp(11., 20.)))
+        .text_size(px(13.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(color)
         .child(match direction {
