@@ -4324,6 +4324,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 name = "kit"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "gpui",
  "gpui-base",
  "gpui_platform",
@@ -7211,6 +7212,18 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "storybook"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "env_logger",
+ "gpui",
+ "gpui-base",
+ "gpui_platform",
+ "kit",
+]
 
 [[package]]
 name = "str_indices"

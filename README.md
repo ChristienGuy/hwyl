@@ -23,6 +23,7 @@ just cert          # once: self-signed "Helm Dev" code-signing identity in the l
 just bundle        # release build -> signed target/Helm.app
 just run           # bundle + launch
 just install       # bundle + copy to ~/Applications/Helm.app
+just storybook     # kit components, one page each; `just storybook button` opens at one
 just restore-caps  # clear the Caps Lock remap if Helm died mid-session
 ```
 

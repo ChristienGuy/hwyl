@@ -10,8 +10,9 @@ log.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true
 smallvec = "1"
-# Only for the gallery's snapshot mode: `render_to_image` needs the platform's test-support.
+# Only for snapshot mode: the windowless renderer and `render_to_image` need its test-support.
 gpui_platform = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
 # Only for snapshot mode: PNG encoding of `render_to_image` output.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
@@ -19,8 +20,10 @@ image = { version = "0.25", default-features = false, features = ["png"], option
 gpui_platform.workspace = true
 
 [features]
+# Story pages and the forced-state hook, for `crates/storybook`. Never on in Helm.app.
+stories = []
 # In-process screenshots via `Window::render_to_image` (gpui test-support).
-snapshot = ["gpui/test-support", "gpui-base/test-support", "dep:gpui_platform", "gpui_platform/test-support", "dep:image"]
+snapshot = ["gpui/test-support", "gpui-base/test-support", "dep:gpui_platform", "gpui_platform/test-support", "dep:image", "dep:anyhow"]
 
 [[example]]
 name = "gallery"
