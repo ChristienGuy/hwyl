@@ -22,7 +22,7 @@ Changing a component means steps 3 to 6 again: a new option needs a story, and t
 - Hover, press and focus go through `interaction.rs` (`hover_style`, `Press`, `Focus`), so the States story can draw them.
 - One control is one tab stop. Inside it, keys do what macOS's own control does.
 - Give it a screen-reader name: from its text, or a `label` option when it draws none.
-- Moving parts use `gpui_base::transition` with a `theme().motion` duration, and are tested in `motion_tests.rs`: midway, at rest, and with Reduce Motion.
+- Moving parts use `gpui_base::transition` with a `theme().motion` duration, as `toggle.rs` does, and are tested, usually in `motion_tests.rs`: midway, at rest, and with Reduce Motion.
 
 ## The page
 
@@ -36,7 +36,7 @@ Written for someone deciding whether to use it, then copying from it.
 - `example!` shows its source as written, comments included. Comment only what a copier would get wrong.
 - Interactive examples work: keep the value with `window.use_state`.
 
-`just kit-check` fails when a component has no page, its page names nothing to use instead, an option is in no story, an interactive one has no States or isn't in `CONTROLS`, a picture is missing, or a token isn't in `DESIGN.md`. It can't tell whether a story is any good. That part is yours.
+`just kit-check` fails when a component has no page, its page names nothing to use instead, an option or a value of its enum is in no story, an interactive one has no States or isn't in `CONTROLS`, a picture is missing, or a token isn't in `DESIGN.md`. Interactive means an `on_*` option or GPUI's own handler traits, so one that takes an action or an `Entity` instead is yours to add. So is judging whether a story is any good.
 
 ## Good to know
 

@@ -98,8 +98,7 @@ impl Render for HudView {
     }
 }
 
-/// Mono label. Menlo has no ⅓/⅔, and a missing glyph sends the whole run
-/// to a fallback font, so vulgar fractions get their own run in the UI font.
+/// Mono label, with vulgar fractions in the UI font.
 fn label(text: &str, t: &Theme) -> Div {
     let is_fraction = |w: &str| w.chars().all(|ch| matches!(ch, '½' | '⅓' | '⅔'));
     div()

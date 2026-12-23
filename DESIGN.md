@@ -19,7 +19,7 @@ Accents say what kind of thing something is, the same everywhere: a teal drawing
 
 - `colors.background`: Window background
 - `colors.surface`: Floating panels, like the HUD
-- `colors.surface_raised`: Tooltips, and hover on quiet buttons
+- `colors.surface_raised`: Tooltips, mini screens, hover on quiet buttons
 - `colors.border`: Dividers and panel edges
 - `colors.border_strong`: Edges: keycaps, outline buttons, mini screens
 - `colors.track_off`: A toggle that is off
@@ -42,7 +42,7 @@ Text needs 4.5:1 against what it sits on, and a shape that carries meaning 3:1, 
 - `fonts.mono`: Short fixed text: letter keys, options, version numbers
 - `fonts.mono_size`: Segmented options and version numbers
 
-Menlo has no ⅓, ⅔, ␣, ⏎ or ✦, and one missing glyph changes the font of the text around it. Set those in `fonts.ui`, on their own.
+Key symbols (⏎, ␣, ✦) and fractions (⅓) are set in `fonts.ui`, on their own, even beside mono text.
 
 The kit and app also use sizes with no token. Their scale isn't settled (HELM-30), so match the nearest text doing the same job and add no new size.
 
@@ -71,7 +71,7 @@ The HUD card and mini screens set their own.
 Named by what happens, not by speed. All ease out.
 
 - `motion.enter`: A tooltip appears
-- `motion.slide`: A toggle or selected fill moves
+- `motion.slide`: A toggle or selected fill moves, a button eases back
 - `motion.fade`: A status dot changes colour
 
 ## Motion rules

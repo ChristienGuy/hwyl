@@ -111,7 +111,9 @@ fn page_problems(kit: &Source, pages: &[Page], parts: &[(&str, &str, &str)]) -> 
             ));
         }
         for (_, instead) in &page.not_for {
-            if instead.starts_with(char::is_uppercase) && !pages.contains_key(instead) {
+            let is_name = instead.starts_with(char::is_uppercase)
+                && instead.chars().all(char::is_alphanumeric);
+            if is_name && !pages.contains_key(instead) {
                 problems.push(format!(
                     "{name}'s page says to use {instead} instead, which has no page. Change it in \
                      {stories}."
@@ -733,6 +735,8 @@ mod tests {
         );
         let gone = page("Dot", &["One"]).not_for("a case", "Gone");
         assert_problems(page_problems(&kit, &[gone], &[]), &["to use Gone instead"]);
+        let words = page("Dot", &["One"]).not_for("a case", "GPUI's own");
+        assert_problems(page_problems(&kit, &[words], &[]), &[]);
     }
 
     #[test]

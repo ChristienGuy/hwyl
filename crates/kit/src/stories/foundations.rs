@@ -232,8 +232,19 @@ fn type_styles(cx: &App) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap(t.space.sm)
-                .child(value(format!("{name}  {family}  {size}"), t))
-                .child(job(&format!("fonts.{name}")))
+                .children(
+                    [
+                        (name.to_string(), family.to_string()),
+                        (format!("{name}_size"), size.to_string()),
+                    ]
+                    .map(|(token, is)| {
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .child(value(format!("{token}  {is}"), t).w(px(150.)))
+                            .child(job(&format!("fonts.{token}")))
+                    }),
+                )
                 .child(
                     div()
                         .max_w(px(420.))

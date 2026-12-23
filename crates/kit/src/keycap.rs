@@ -106,8 +106,7 @@ impl Key {
 }
 
 /// How each legend is set: font, size and an optical nudge (y, in points).
-/// Menlo has no ␣ ⏎ ⎋ ⇞ ⇟ ✦, and a missing glyph falls back mid-run, so
-/// symbols use the UI font (SF), which has them all.
+/// Symbols use the UI font.
 struct Setting {
     mono: bool,
     size: f32,
