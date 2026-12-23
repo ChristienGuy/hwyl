@@ -3,6 +3,7 @@
 //!
 //! ```ignore
 //! Page::new("Button", "One primary per view.")
+//!     .not_for("an on/off setting", "Toggle")
 //!     .moves("Nothing. Hover and press change at once.")
 //!     .child(Story::new("Variants", example! {
 //!         Button::primary("save").child("Save"),
@@ -65,6 +66,7 @@ pub struct Page {
     group: &'static str,
     name: &'static str,
     usage: &'static str,
+    not_for: Vec<(&'static str, &'static str)>,
     motion: Option<&'static str>,
     stories: Vec<Story>,
 }
@@ -75,9 +77,17 @@ impl Page {
             group: "",
             name,
             usage,
+            not_for: Vec::new(),
             motion: None,
             stories: Vec::new(),
         }
+    }
+
+    /// A case someone might reach for it in, and what to use instead: another
+    /// component by its name, or a few words. Every component has one.
+    pub(crate) fn not_for(mut self, case: &'static str, instead: &'static str) -> Self {
+        self.not_for.push((case, instead));
+        self
     }
 
     /// What moves and when, or why nothing does. Every component says.
@@ -103,6 +113,13 @@ impl Page {
     /// When to reach for the component.
     pub fn usage(&self) -> &'static str {
         self.usage
+    }
+
+    /// "Not for an on/off setting: use Toggle."
+    pub fn not_for_lines(&self) -> impl Iterator<Item = String> {
+        self.not_for
+            .iter()
+            .map(|(case, instead)| format!("Not for {case}: use {instead}."))
     }
 
     pub fn motion(&self) -> Option<&'static str> {

@@ -7,8 +7,9 @@ pub(crate) fn page() -> Page {
     Page::new(
         "Button",
         "Primary for the one main action in a view, outline for the others, ghost for minor \
-         ones such as Reset. For an on/off setting, use a toggle.",
+         ones such as Reset.",
     )
+    .not_for("an on/off setting", "Toggle")
     .moves(
         "Shrinks to 98% at once when pressed, and eases back (`slide`). Its space and its \
          neighbours stay put.",

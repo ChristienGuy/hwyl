@@ -12,8 +12,9 @@ pub(crate) fn page() -> Page {
         "A hint on any element: above it, or below when there is no room. Hovering waits half a \
          second, then neighbours show theirs at once. Reaching a control with Tab shows it \
          straight away, and Escape hides it. Text and dots take no focus, so theirs needs a \
-         pointer. A screen reader may miss it, so never the only place something is said.",
+         pointer. A screen reader may miss it.",
     )
+    .not_for("anything people must know", "text on the page")
     .moves(
         "The first one fades in and rises (`enter`). Neighbours, keyboard focus and closing \
          are instant.",

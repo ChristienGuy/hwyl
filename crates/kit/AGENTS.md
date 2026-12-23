@@ -29,13 +29,14 @@ Changing a component means steps 3 to 6 again: a new option needs a story, and t
 Written for someone deciding whether to use it, then copying from it.
 
 - **Usage line:** when to reach for it, and what a reader can't see by looking, such as a missing label.
+- **`.not_for(case, instead)`:** a mistake someone would really make, and what to use instead. Name a component as its type (`Toggle`). It is a matter of taste, so show the wording to the user before you commit it.
 - **`.moves(…)`:** what moves and which token times it, or why nothing does.
 - **Stories, in order:** ordinary use, each option, `States` if it is interactive, then the content most likely to break it: the longest real label, uneven lengths, odd letters.
 - Use Helm's own words ("Open Input Monitoring Settings"), so lengths are real.
 - `example!` shows its source as written, comments included. Comment only what a copier would get wrong.
 - Interactive examples work: keep the value with `window.use_state`.
 
-`just kit-check` fails when a component has no page, an option is in no story, an interactive one has no States or isn't in `CONTROLS`, a picture is missing, or a token isn't in `DESIGN.md`. It can't tell whether a story is any good. That part is yours.
+`just kit-check` fails when a component has no page, its page names nothing to use instead, an option is in no story, an interactive one has no States or isn't in `CONTROLS`, a picture is missing, or a token isn't in `DESIGN.md`. It can't tell whether a story is any good. That part is yours.
 
 ## Good to know
 

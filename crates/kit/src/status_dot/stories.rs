@@ -9,9 +9,10 @@ use crate::{
 pub(crate) fn page() -> Page {
     Page::new(
         "StatusDot",
-        "Whether something works, beside text that says so. Never on its own: red and green \
-         look alike to some people.",
+        "Whether something works, beside text that says so, as red and green look alike \
+         to some people.",
     )
+    .not_for("showing a status with no words", "a dot beside text")
     .moves("The colour fades when the status changes (`fade`).")
     .child(Story::new(
         "Statuses",

@@ -4,9 +4,9 @@ use crate::stories::{Page, State, States, Story, example};
 pub(crate) fn page() -> Page {
     Page::new(
         "Segmented",
-        "One choice from two to four short options, all visible. Arrow keys move the choice. \
-         For on or off, use a toggle.",
+        "One choice from two to four short options, all visible. Arrow keys move the choice.",
     )
+    .not_for("on or off", "Toggle")
     .moves(
         "The fill slides to the option you click (`slide`). Arrow keys move it at once, \
          as they repeat.",
