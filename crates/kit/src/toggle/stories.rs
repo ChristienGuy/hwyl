@@ -1,3 +1,5 @@
+use gpui::{ParentElement as _, Styled as _, div, px};
+
 use super::Toggle;
 use crate::stories::{Page, State, States, Story, example};
 
@@ -12,10 +14,14 @@ pub(crate) fn page() -> Page {
         example! { |window, cx|
             {
                 let on = window.use_state(cx, |_, _| true);
-                Toggle::new("login")
-                    .label("Launch at login")
-                    .checked(*on.read(cx))
-                    .on_change(move |now, _, cx| on.write(cx, now))
+                div().flex().items_center().gap(px(8.))
+                    .child(
+                        Toggle::new("login")
+                            .label("Launch at login")
+                            .checked(*on.read(cx))
+                            .on_change(move |now, _, cx| on.write(cx, now)),
+                    )
+                    .child("Launch at login")
             },
         },
     ))

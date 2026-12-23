@@ -10,7 +10,7 @@ pub(crate) fn mini_screen() -> Page {
     Page::new(
         "MiniScreen",
         "What an action does to a window, drawn on one display: the fill is where the window \
-         goes, the dashes where it was or goes next. Teal for halves and thirds, violet for \
+         goes, the dashes where it was or can go next. Teal for halves and thirds, violet for \
          whole-window actions.",
     )
     .child(Story::new(
@@ -42,17 +42,22 @@ pub(crate) fn mini_screen() -> Page {
     ))
     .child(Story::new(
         "Sizes",
-        example! {
+        example! { |window, cx|
             MiniScreen::new()
                 .size(size(px(20.), px(13.)))
+                .accent(cx.theme().colors.teal)
                 .region(Region::new(0., 0., 1. / 3., 1.)),
-            MiniScreen::new().region(Region::new(0., 0., 1. / 3., 1.)),
+            MiniScreen::new()
+                .accent(cx.theme().colors.teal)
+                .region(Region::new(0., 0., 1. / 3., 1.)),
             MiniScreen::new()
                 .size(size(px(160.), px(100.)))
+                .accent(cx.theme().colors.teal)
                 .region(Region::new(0., 0., 1. / 3., 1.)),
             // Portrait.
             MiniScreen::new()
                 .size(size(px(36.), px(56.)))
+                .accent(cx.theme().colors.teal)
                 .region(Region::new(0., 0., 1., 0.5)),
         },
     ))

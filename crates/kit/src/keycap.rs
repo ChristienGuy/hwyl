@@ -159,7 +159,8 @@ impl RenderOnce for Keycap {
         div()
             .id(self.id.clone())
             .role(Role::Label)
-            .aria_label(name.clone())
+            // As GPUI's own text does: macOS reads a label's value.
+            .aria_value(name.clone())
             .flex_none()
             .size(px(SIZE))
             .flex()

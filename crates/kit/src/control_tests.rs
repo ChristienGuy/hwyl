@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_base::Root;
 
-use crate::{Button, Segmented, Toggle};
+use crate::{Button, Key, Keycap, Segmented, Toggle};
 
 type Build = fn() -> AnyElement;
 
@@ -62,6 +62,21 @@ fn focus_ring_is_for_the_keyboard_only(cx: &mut TestAppContext) {
     }
 }
 
+fn accessibility_tree(cx: &mut VisualTestContext) -> String {
+    cx.simulate_accessibility_activation();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, _| window.debug_a11y_tree_json())
+        .unwrap()
+}
+
+/// A label is read by its value on macOS, not by its name.
+#[gpui::test]
+fn keycap_is_read_by_its_full_name(cx: &mut TestAppContext) {
+    let cx = stage(cx, || Keycap::new("x", Key::LEFT).into_any_element());
+    let tree = accessibility_tree(cx);
+    assert!(tree.contains(r#""value": "Left Arrow""#), "{tree}");
+}
+
 #[gpui::test]
 fn controls_have_accessible_names(cx: &mut TestAppContext) {
     let names: [&[&str]; 3] = [
@@ -71,11 +86,7 @@ fn controls_have_accessible_names(cx: &mut TestAppContext) {
     ];
     for ((control, build), names) in CONTROLS.into_iter().zip(names) {
         let cx = stage(cx, build);
-        cx.simulate_accessibility_activation();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let tree = cx
-            .update(|window, _| window.debug_a11y_tree_json())
-            .unwrap();
+        let tree = accessibility_tree(cx);
         for name in names {
             assert!(tree.contains(name), "{control}: no {name} in {tree}");
         }

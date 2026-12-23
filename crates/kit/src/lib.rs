@@ -31,7 +31,7 @@ pub use segmented::Segmented;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
 pub use toggle::Toggle;
-pub use tooltip::{Tooltip, TooltipContent, WithTooltip};
+pub use tooltip::{Tooltip, TooltipContent, Trigger as TooltipTrigger, WithTooltip};
 
 use gpui::App;
 

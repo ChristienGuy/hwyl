@@ -101,7 +101,6 @@ impl Shell {
                 let item = gpui_base::Button::new(("page", ix))
                     .selected(open)
                     .justify_start()
-                    .flex_none()
                     .h(px(28.))
                     .px(t.space.sm)
                     .rounded(t.radius.sm)
@@ -115,7 +114,7 @@ impl Shell {
                         cx.notify();
                     }))
                     .child(page.name());
-                column().children(heading).child(item)
+                column().flex_none().children(heading).child(item)
             }))
     }
 

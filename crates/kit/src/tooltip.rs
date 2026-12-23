@@ -96,6 +96,12 @@ impl TooltipContent for SharedString {
     }
 }
 
+impl TooltipContent for String {
+    fn build(&self) -> Tooltip {
+        Tooltip::new().child(self.clone())
+    }
+}
+
 impl<F: Fn() -> Tooltip + 'static> TooltipContent for F {
     fn build(&self) -> Tooltip {
         self()
@@ -107,8 +113,8 @@ impl<F: Fn() -> Tooltip + 'static> TooltipContent for F {
 ///
 /// ```ignore
 /// Button::outline("undo").child("Undo").with_tooltip("undo-tip", "Put the window back")
-/// StatusDot::new(Status::Error).with_tooltip("status-tip", || {
-///     Tooltip::new().child("Undo").child(Keycap::new("z", Key::char('z')))
+/// Button::outline("redo").child("Redo").with_tooltip("redo-tip", || {
+///     Tooltip::new().child("Redo").child(Keycap::new("z", Key::char('z')))
 /// })
 /// ```
 ///

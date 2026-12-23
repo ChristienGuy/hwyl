@@ -18,11 +18,14 @@ pub(crate) fn page() -> Page {
         example! {
             Button::outline("undo").child("Undo")
                 .with_tooltip("undo-tip", "Put the window back"),
-            // Still says why when the button can't be pressed.
+            // Works on a button that can't be pressed.
             Button::primary("save").disabled(true).child("Save")
                 .with_tooltip("save-tip", "Nothing has changed"),
-            StatusDot::new(Status::Warn)
-                .with_tooltip("status-tip", "Needs approval"),
+            // The text says what is wrong; the tooltip only adds to it.
+            div().flex().items_center().gap(px(8.))
+                .child(StatusDot::new(Status::Warn))
+                .child("Needs approval")
+                .with_tooltip("status-tip", "In System Settings, under Login Items"),
             "Plain text"
                 .with_tooltip("text-tip", "No wrapper needed"),
         },
@@ -54,7 +57,7 @@ pub(crate) fn page() -> Page {
     .child(Story::new(
         "Long text",
         example! {
-            // One line unless a child sets a width.
+            // One line, unless a child has a width and wraps.
             Tooltip::new().child(
                 div().w(px(220.)).whitespace_normal()
                     .child("Helm needs Input Monitoring to see Caps Lock. Turn it on in System Settings."),

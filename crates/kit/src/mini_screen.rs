@@ -120,7 +120,7 @@ impl MiniScreen {
         self
     }
 
-    /// A dashed outline: where the window was, or where it goes next.
+    /// A dashed outline: where the window was, or where it can go next.
     pub fn ghost(mut self, region: Region) -> Self {
         self.ghost = Some(region);
         self
@@ -207,14 +207,13 @@ pub enum Direction {
 
 /// A window moving to another display: the display it leaves outlined behind,
 /// the one it lands on in front, filled, with an arrow the way it moved.
-/// The pair is centred in `size`.
+/// The pair is centred in `size`. Always amber, the colour of display moves.
 ///
-/// `DisplayMove::new(Direction::Right).accent(c.amber)`
+/// `DisplayMove::new(Direction::Right)`
 #[derive(IntoElement)]
 pub struct DisplayMove {
     direction: Direction,
     size: Size<Pixels>,
-    accent: Option<Hsla>,
     backdrop: Option<Hsla>,
 }
 
@@ -223,18 +222,12 @@ impl DisplayMove {
         Self {
             direction,
             size: ROW_SIZE,
-            accent: None,
             backdrop: None,
         }
     }
 
     pub fn size(mut self, size: Size<Pixels>) -> Self {
         self.size = size;
-        self
-    }
-
-    pub fn accent(mut self, accent: Hsla) -> Self {
-        self.accent = Some(accent);
         self
     }
 
@@ -249,7 +242,7 @@ impl DisplayMove {
 impl RenderOnce for DisplayMove {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let accent = self.accent.unwrap_or(t.colors.amber);
+        let accent = t.colors.amber;
         let backdrop = self.backdrop.unwrap_or(t.colors.background);
         let (w, h) = (f32::from(self.size.width), f32::from(self.size.height));
         // Proportions of the 56×36 row slot: 38×25 screens, offset 18 across
