@@ -44,14 +44,17 @@ pub struct Palette {
     pub surface: Hsla,
     pub surface_raised: Hsla,
     pub border: Hsla,
-    /// Borders that must read as a control edge (toggle track, outline button).
+    /// Edges of keycaps, outline buttons and mini screens. Pale, as what is
+    /// inside identifies them.
     pub border_strong: Hsla,
+    /// The track of a control that is off.
+    pub track_off: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
     pub violet: Hsla,
     /// Text/icon colour on a violet fill.
     pub on_violet: Hsla,
-    /// Translucent violet for hover and focus rings.
+    /// Translucent violet behind the selected option.
     pub violet_soft: Hsla,
     pub teal: Hsla,
     pub amber: Hsla,
@@ -67,11 +70,12 @@ impl Palette {
             surface_raised: rgb(0xf1eef5).into(),
             border: rgb(0xe7e4ea).into(),
             border_strong: rgb(0xcfcad6).into(),
+            track_off: rgb(0x8b8695).into(),
             text: rgb(0x1c1b1f).into(),
             text_muted: rgb(0x6c6874).into(),
             violet: rgb(0x7c3aed).into(),
             on_violet: rgb(0xffffff).into(),
-            violet_soft: rgba(0x7c3aed2e).into(),
+            violet_soft: rgba(0x7c3aed1e).into(),
             teal: rgb(0x0d9488).into(),
             amber: rgb(0xd97706).into(),
             green: rgb(0x16a34a).into(),
@@ -86,11 +90,12 @@ impl Palette {
             surface_raised: rgb(0x26242c).into(),
             border: rgb(0x2e2c35).into(),
             border_strong: rgb(0x47444f).into(),
+            track_off: rgb(0x6b6775).into(),
             text: rgb(0xe8e6ee).into(),
             text_muted: rgb(0x9a95a5).into(),
             violet: rgb(0xa78bfa).into(),
             on_violet: rgb(0x17131f).into(),
-            violet_soft: rgba(0xa78bfa40).into(),
+            violet_soft: rgba(0xa78bfa33).into(),
             teal: rgb(0x2dd4bf).into(),
             amber: rgb(0xfbbf24).into(),
             green: rgb(0x4ade80).into(),

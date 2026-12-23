@@ -150,8 +150,7 @@ impl RenderOnce for Segmented {
         let t = cx.theme();
         let c = t.colors;
 
-        // One ring round the whole control: it is one tab stop, and on the
-        // checked option the ring would match its fill.
+        // One ring round the whole control: it is one tab stop.
         let ring = focus
             .iter()
             .find_map(|focus| focus.ring(t.radius.md, px(1.), cx));

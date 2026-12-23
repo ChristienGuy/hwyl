@@ -42,7 +42,7 @@ pub(crate) fn page() -> Page {
         example! {
             Keycap::new("w", Key::char('w')),
             Keycap::new("e", Key::char('é')),
-            // Two letters in upper case.
+            // Its upper case is two letters, so it stays as it is.
             Keycap::new("eszett", Key::char('ß')),
             Keycap::new("ya", Key::char('я')),
             Keycap::new("kanji", Key::char('漢')),

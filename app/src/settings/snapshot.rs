@@ -62,6 +62,10 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots");
     let _ = std::fs::create_dir_all(dir);
 
+    // Frames may not run between shots, so a transition can start in the shot
+    // itself. Without motion every shot is the settled state.
+    cx.update(|cx| cx.set_reduce_motion(true));
+
     let missing = Snapshot {
         accessibility: true,
         input_monitoring: false,

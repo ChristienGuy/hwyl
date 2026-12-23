@@ -105,12 +105,15 @@ impl Shell {
                     .selected(open)
                     .justify_start()
                     .h(px(28.))
-                    .px(t.space.sm)
+                    // With the border, in line with the headings.
+                    .px(t.space.sm - px(2.))
+                    .border_2()
+                    .border_color(gpui::transparent_black())
                     .rounded(t.radius.sm)
                     .text_size(px(13.))
                     .when(open, |b| b.bg(c.surface_raised))
                     .hover(|s| s.bg(c.surface_raised))
-                    .focus_visible(|s| s.bg(c.violet_soft))
+                    .focus_visible(|s| s.border_color(c.violet))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open = ix;
                         this.copied = None;

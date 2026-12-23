@@ -39,6 +39,11 @@ impl Region {
     }
 }
 
+/// How solid the screen and the window on it are. The Colour page measures
+/// contrast with them.
+pub(crate) const SCREEN: f32 = 0.6;
+pub(crate) const WINDOW: f32 = 0.9;
+
 /// Default drawing size: a settings-row illustration slot.
 const ROW_SIZE: Size<Pixels> = Size {
     width: px(56.),
@@ -170,9 +175,9 @@ impl RenderOnce for MiniScreen {
             } else {
                 c.border_strong
             })
-            .bg(c.surface_raised.opacity(0.6))
+            .bg(c.surface_raised.opacity(SCREEN))
             .when_some(self.region, |d, r| {
-                d.child(place(r).bg(accent.opacity(0.9)))
+                d.child(place(r).bg(accent.opacity(WINDOW)))
             })
             .when_some(self.ghost, |d, r| {
                 d.child(
