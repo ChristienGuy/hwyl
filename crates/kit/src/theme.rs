@@ -44,8 +44,8 @@ pub struct Palette {
     pub surface: Hsla,
     pub surface_raised: Hsla,
     pub border: Hsla,
-    /// Control edges: keycaps, outline buttons. Pale, as the text inside is
-    /// what identifies them.
+    /// Edges of keycaps, outline buttons and mini screens. Pale, as what is
+    /// inside identifies them.
     pub border_strong: Hsla,
     /// The track of a control that is off.
     pub track_off: Hsla,

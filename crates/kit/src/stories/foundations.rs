@@ -10,6 +10,7 @@ use gpui_base::{ReducedMotion, Transition, transition};
 use super::{Page, Story};
 use crate::{
     ActiveTheme as _, Button, Theme,
+    mini_screen::{SCREEN, WINDOW},
     theme::{Fonts, Motion, Palette, Radii, Spacing},
 };
 
@@ -91,7 +92,7 @@ fn palette(cx: &App) -> AnyElement {
         (
             "border_strong",
             border_strong,
-            "Control edges: keycaps, outline buttons",
+            "Edges: keycaps, outline buttons, mini screens",
         ),
         ("track_off", track_off, "A toggle that is off"),
         ("text", text, "Body text"),
@@ -99,7 +100,7 @@ fn palette(cx: &App) -> AnyElement {
         (
             "violet",
             violet,
-            "Hyper, the primary action, selection, focus rings, whole-window moves",
+            "Hyper, primary action, selection, focus, whole-window moves",
         ),
         ("on_violet", on_violet, "Text on a violet fill"),
         ("violet_soft", violet_soft, "Behind the selected option"),
@@ -142,19 +143,30 @@ fn text_pairs(c: &Palette) -> Vec<Pair> {
     ]
 }
 
-/// Shapes on the window background. A miss comes with the reason it is fine.
-fn shapes(c: &Palette) -> Vec<(&'static str, Hsla, Option<&'static str>)> {
+/// Shapes as drawn, on what they are drawn on. One that misses, in either
+/// theme, says what else carries its meaning.
+fn shapes(c: &Palette) -> Vec<(Pair, Option<&'static str>)> {
+    let page = ("background", c.background);
+    let screen = c.background.blend(c.surface_raised.opacity(SCREEN));
+    let window = |color: Hsla| screen.blend(color.opacity(WINDOW));
+    let screen = ("a mini screen", screen);
+    let named = Some("The text beside it names the action");
     vec![
-        ("violet", c.violet, None),
-        ("teal", c.teal, None),
-        ("amber", c.amber, None),
-        ("green", c.green, None),
-        ("red", c.red, None),
-        ("track_off", c.track_off, None),
+        ([("violet", c.violet), page], None),
+        ([("green", c.green), page], None),
+        ([("red", c.red), page], None),
+        ([("amber", c.amber), page], None),
+        ([("track_off", c.track_off), page], None),
+        ([("violet", window(c.violet)), screen], None),
+        ([("teal", window(c.teal)), screen], named),
+        ([("amber", window(c.amber)), screen], named),
         (
-            "border_strong",
-            c.border_strong,
-            Some("Fine: the text inside identifies the control"),
+            [("violet_soft", c.background.blend(c.violet_soft)), page],
+            Some("The selected text turns violet too"),
+        ),
+        (
+            [("border_strong", c.border_strong), page],
+            Some("What is inside identifies it"),
         ),
     ]
 }
@@ -189,15 +201,19 @@ fn text_contrast(cx: &App) -> AnyElement {
 
 fn shape_contrast(cx: &App) -> AnyElement {
     let t = cx.theme();
-    let background = t.colors.background;
     column(t)
-        .children(shapes(&t.colors).into_iter().map(|(name, color, excuse)| {
-            line(t)
-                .child(swatch(color, t))
-                .child(ratio(contrast(color, background), SHAPE_MIN, t))
-                .child(value(format!("{name} on background"), t).w(px(192.)))
-                .children(excuse)
-        }))
+        .children(
+            shapes(&t.colors)
+                .into_iter()
+                .map(|([(name, color), (on, fill)], reason)| {
+                    let contrast = contrast(color, fill);
+                    line(t)
+                        .child(swatch(color, t))
+                        .child(ratio(contrast, SHAPE_MIN, t))
+                        .child(value(format!("{name} on {on}"), t).w(px(192.)))
+                        .children(reason.filter(|_| contrast < SHAPE_MIN))
+                }),
+        )
         .into_any_element()
 }
 
@@ -501,15 +517,19 @@ mod tests {
 
     #[test]
     fn colours_keep_their_contrast() {
-        for c in [Palette::light(), Palette::dark()] {
+        let themes = [Palette::light(), Palette::dark()];
+        for c in themes {
             for [(name, color), (on, fill)] in text_pairs(&c) {
                 let ratio = contrast(color, fill);
                 assert!(ratio >= TEXT_MIN, "{name} on {on}: {ratio}");
             }
-            for (name, color, excuse) in shapes(&c) {
-                let ratio = contrast(color, c.background);
-                assert_eq!(ratio < SHAPE_MIN, excuse.is_some(), "{name}: {ratio}");
-            }
+        }
+        let [light, dark] = themes.map(|c| shapes(&c));
+        for ((light, reason), (dark, _)) in light.into_iter().zip(dark) {
+            let [(name, _), (on, _)] = light;
+            let ratios = [light, dark].map(|[(_, color), (_, fill)]| contrast(color, fill));
+            let misses = ratios.iter().any(|ratio| *ratio < SHAPE_MIN);
+            assert_eq!(misses, reason.is_some(), "{name} on {on}: {ratios:?}");
         }
     }
 
