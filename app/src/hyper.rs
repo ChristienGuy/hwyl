@@ -193,7 +193,7 @@ impl Drop for Hyper {
     }
 }
 
-/// `helm --restore-caps`: clear the remap and exit.
+/// `helm --restore-caps`: remove Helm's Caps Lock remap and exit.
 pub fn restore_caps_and_exit() -> ! {
     match hidutil::reset() {
         Ok(()) => {
