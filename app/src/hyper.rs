@@ -2,7 +2,8 @@
 //!
 //! `main` handles `--restore-caps` via [`restore_caps_and_exit`] before
 //! anything else, then calls [`init`] with a callback that forwards chords to
-//! the action loop (it runs on the tap thread).
+//! the action loop (it runs on the tap thread). The tap's chord keys follow
+//! the `Config` global's bindings, updated in place on every reload.
 
 use std::fmt;
 use std::sync::Arc;
@@ -10,19 +11,22 @@ use std::time::Duration;
 
 use gpui_kit::{App, Global};
 use platform::hidutil;
-use platform::hyper::{HyperKey, HyperTap};
+use platform::hyper::{ChordKeys, HyperTap, KeyCode};
 use platform::permissions;
 
+use crate::config::Config;
 use crate::state::AppState;
 
 /// CLI flag that undoes the Caps Lock remap left behind by a `kill -9`.
 pub const RESTORE_CAPS_FLAG: &str = "--restore-caps";
 
-type OnChord = Arc<dyn Fn(HyperKey) + Send + Sync>;
+type OnChord = Arc<dyn Fn(KeyCode) + Send + Sync>;
 
 /// Running Hyper key. Dropping it stops the tap and restores Caps Lock.
 pub struct Hyper {
     tap: Option<HyperTap>,
+    /// Shared with the running tap.
+    keys: ChordKeys,
     on_chord: OnChord,
 }
 
@@ -54,14 +58,18 @@ struct HyperGlobal(Option<Hyper>);
 impl Global for HyperGlobal {}
 
 /// Start the Hyper tap and keep it in step with Pause, permission grants and quit.
-pub fn init(cx: &mut App, on_chord: impl Fn(HyperKey) + Send + Sync + 'static) {
+pub fn init(cx: &mut App, on_chord: impl Fn(KeyCode) + Send + Sync + 'static) {
     // Dev flag: run without touching the keyboard (no hidutil remap, no event tap).
     if std::env::args().any(|a| a == "--no-hyper") {
         log::info!("--no-hyper: Hyper disabled");
         cx.set_global(HyperGlobal(None));
         return;
     }
-    let mut tap = Hyper::new(on_chord);
+    let keys = ChordKeys::new(cx.global::<Config>().bound_keys());
+    let mut tap = Hyper::new(keys.clone(), on_chord);
+    // A rebind or "none" takes effect without restarting the tap.
+    cx.observe_global::<Config>(move |cx| keys.set(cx.global::<Config>().bound_keys()))
+        .detach();
     if let Err(err) = tap.resume() {
         log::warn!("hyper not started: {err}");
     }
@@ -133,10 +141,12 @@ fn permissions_ready() -> bool {
 
 impl Hyper {
     /// Not yet running; call `resume` to request permissions and start the tap.
-    pub fn new(on_chord: impl Fn(HyperKey) + Send + Sync + 'static) -> Self {
+    /// Chords are Hyper + a member of `keys`.
+    pub fn new(keys: ChordKeys, on_chord: impl Fn(KeyCode) + Send + Sync + 'static) -> Self {
         install_restore_hooks();
         Hyper {
             tap: None,
+            keys,
             on_chord: Arc::new(on_chord),
         }
     }
@@ -173,7 +183,7 @@ impl Hyper {
         }
         hidutil::apply().map_err(StartError::Hidutil)?;
         let on_chord = self.on_chord.clone();
-        match HyperTap::start(&HyperKey::ALL, move |k| on_chord(k)) {
+        match HyperTap::start(self.keys.clone(), move |k| on_chord(k)) {
             Ok(tap) => {
                 self.tap = Some(tap);
                 Ok(())

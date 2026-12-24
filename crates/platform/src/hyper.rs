@@ -5,10 +5,11 @@
 //!
 //! - F18 down/up toggles "Hyper held" and is swallowed.
 //! - While held, key events get ⌃⌥⇧⌘ added to their flags.
-//! - Hyper + a registered [`HyperKey`] (with no real ⌃⌥⇧⌘ also down) is a
+//! - Hyper + a bound key (a [`ChordKeys`] member, with no real ⌃⌥⇧⌘ also down) is a
 //!   chord: its keyDown, autorepeats and keyUp are all swallowed, and the
 //!   fresh keyDown is reported once to the `on_chord` callback.
-//! - Everything else passes through, Hyper chords with the four modifiers.
+//! - Everything else passes through, unbound Hyper chords with the four
+//!   modifiers.
 //! - Secure Event Input (password fields, Terminal's Secure Keyboard Entry)
 //!   hides key events from session taps without disabling them, so an F18
 //!   keyUp can be missed. A keyDown while "held" checks F18's physical state
@@ -45,9 +46,9 @@ use std::ffi::c_void;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{NonNull, null_mut};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use objc2_core_foundation::{
@@ -57,6 +58,8 @@ use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
 };
+
+pub use crate::keys::KeyCode;
 
 /// Carbon `kVK_F18`: what Caps Lock sends once [`crate::hidutil::apply`] ran.
 pub const KVK_F18: u16 = 0x4F;
@@ -69,47 +72,6 @@ pub mod flags {
     pub const COMMAND: u64 = 0x10_0000;
     /// ⌃⌥⇧⌘.
     pub const HYPER: u64 = SHIFT | CONTROL | ALTERNATE | COMMAND;
-}
-
-/// Keys that can be bound to Hyper chords. The app maps these to actions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum HyperKey {
-    Left,
-    Right,
-    Down,
-    Up,
-    Space,
-    LeftBracket,
-    RightBracket,
-}
-
-impl HyperKey {
-    pub const ALL: [HyperKey; 7] = [
-        HyperKey::Left,
-        HyperKey::Right,
-        HyperKey::Down,
-        HyperKey::Up,
-        HyperKey::Space,
-        HyperKey::LeftBracket,
-        HyperKey::RightBracket,
-    ];
-
-    /// Carbon `kVK_*` virtual key code.
-    pub const fn keycode(self) -> u16 {
-        match self {
-            HyperKey::Left => 0x7B,         // kVK_LeftArrow
-            HyperKey::Right => 0x7C,        // kVK_RightArrow
-            HyperKey::Down => 0x7D,         // kVK_DownArrow
-            HyperKey::Up => 0x7E,           // kVK_UpArrow
-            HyperKey::Space => 0x31,        // kVK_Space
-            HyperKey::LeftBracket => 0x21,  // kVK_ANSI_LeftBracket
-            HyperKey::RightBracket => 0x1E, // kVK_ANSI_RightBracket
-        }
-    }
-
-    pub fn from_keycode(keycode: u16) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.keycode() == keycode)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,14 +111,52 @@ pub enum Verdict {
     /// Drop it.
     Swallow,
     /// Drop it and report the chord.
-    Chord(HyperKey),
+    Chord(KeyCode),
 }
 
 /// Set of macOS virtual key codes (all < 128).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct KeySet(u128);
+pub struct KeySet(u128);
+
+impl FromIterator<KeyCode> for KeySet {
+    fn from_iter<I: IntoIterator<Item = KeyCode>>(iter: I) -> Self {
+        let mut set = KeySet::default();
+        for key in iter {
+            set.insert(key.0);
+        }
+        set
+    }
+}
+
+/// The keys bound to chords, shared with a running tap: [`ChordKeys::set`]
+/// takes effect from the next event, without restarting the tap.
+#[derive(Clone, Debug, Default)]
+pub struct ChordKeys(Arc<Mutex<KeySet>>);
+
+impl ChordKeys {
+    pub fn new(keys: impl IntoIterator<Item = KeyCode>) -> Self {
+        Self(Arc::new(Mutex::new(keys.into_iter().collect())))
+    }
+
+    pub fn set(&self, keys: impl IntoIterator<Item = KeyCode>) {
+        *self.lock() = keys.into_iter().collect();
+    }
+
+    pub fn get(&self) -> KeySet {
+        *self.lock()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, KeySet> {
+        // A plain `Copy` value can't be left half-written: ignore poisoning.
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 impl KeySet {
+    pub fn contains_key(self, key: KeyCode) -> bool {
+        self.contains(key.0)
+    }
+
     fn contains(self, keycode: u16) -> bool {
         keycode < 128 && self.0 & (1 << keycode) != 0
     }
@@ -194,7 +194,7 @@ impl State {
 }
 
 /// Pure tap logic: next state and what to do with `event`.
-pub fn decide(state: State, event: KeyEvent, bindings: &[HyperKey]) -> (State, Verdict) {
+pub fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdict) {
     let mut next = state;
     let kc = event.keycode;
     let with_hyper = Verdict::SetFlags(event.flags | flags::HYPER);
@@ -218,12 +218,11 @@ pub fn decide(state: State, event: KeyEvent, bindings: &[HyperKey]) -> (State, V
             } else if state.modified.contains(kc) {
                 with_hyper
             } else if state.held {
-                let bound = HyperKey::from_keycode(kc).filter(|k| bindings.contains(k));
                 let real_mods = event.flags & flags::HYPER != 0;
-                match bound {
-                    Some(key) if !real_mods && !event.autorepeat => {
+                match bindings.contains(kc) {
+                    true if !real_mods && !event.autorepeat => {
                         next.consumed.insert(kc);
-                        Verdict::Chord(key)
+                        Verdict::Chord(KeyCode(kc))
                     }
                     _ => {
                         next.modified.insert(kc);
@@ -287,11 +286,13 @@ pub struct HyperTap {
 impl HyperTap {
     /// Install the tap on a new thread. `on_chord` runs on the tap thread
     /// inside the event callback: keep it quick (e.g. send on a channel).
+    ///
+    /// Only keys in `bindings` make chords; update them through the shared
+    /// handle while the tap runs.
     pub fn start(
-        bindings: &[HyperKey],
-        on_chord: impl Fn(HyperKey) + Send + 'static,
+        bindings: ChordKeys,
+        on_chord: impl Fn(KeyCode) + Send + 'static,
     ) -> Result<Self, Error> {
-        let bindings = bindings.to_vec();
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let thread_stop = stop.clone();
@@ -338,14 +339,14 @@ impl Drop for HyperTap {
 
 struct Ctx {
     state: RefCell<State>,
-    bindings: Vec<HyperKey>,
-    on_chord: Box<dyn Fn(HyperKey) + Send>,
+    bindings: ChordKeys,
+    on_chord: Box<dyn Fn(KeyCode) + Send>,
     port: OnceCell<CFRetained<CFMachPort>>,
 }
 
 fn run_tap(
-    bindings: Vec<HyperKey>,
-    on_chord: Box<dyn Fn(HyperKey) + Send>,
+    bindings: ChordKeys,
+    on_chord: Box<dyn Fn(KeyCode) + Send>,
     stop: Arc<AtomicBool>,
     started: mpsc::Sender<Result<SendRunLoop, Error>>,
 ) {
@@ -441,7 +442,7 @@ unsafe extern "C-unwind" fn tap_callback(
         ..key_event
     };
 
-    let (next, verdict) = decide(state, key_event, &ctx.bindings);
+    let (next, verdict) = decide(state, key_event, ctx.bindings.get());
     *ctx.state.borrow_mut() = next;
 
     match verdict {
@@ -466,7 +467,22 @@ mod tests {
     const KVK_A: u16 = 0x00;
     const KVK_SHIFT: u16 = 0x38;
     const FN_NUMPAD: u64 = 0x80_0000 | 0x20_0000; // arrows carry these
-    const ALL: &[HyperKey] = &HyperKey::ALL;
+    /// The default bindings' keys.
+    const DEFAULTS: [KeyCode; 7] = [
+        KeyCode::LEFT,
+        KeyCode::RIGHT,
+        KeyCode::DOWN,
+        KeyCode::UP,
+        KeyCode::SPACE,
+        KeyCode::LEFT_BRACKET,
+        KeyCode::RIGHT_BRACKET,
+    ];
+    const KVK_T: u16 = 0x11;
+    const KVK_F5: u16 = 0x60;
+
+    fn all() -> KeySet {
+        DEFAULTS.into_iter().collect()
+    }
 
     fn ev(kind: EventKind, keycode: u16, flags: u64, autorepeat: bool) -> KeyEvent {
         KeyEvent {
@@ -495,7 +511,7 @@ mod tests {
     }
 
     /// Feed events in order, returning the verdicts and final state.
-    fn run(state: State, events: &[KeyEvent], bindings: &[HyperKey]) -> (State, Vec<Verdict>) {
+    fn run(state: State, events: &[KeyEvent], bindings: KeySet) -> (State, Vec<Verdict>) {
         let mut s = state;
         let mut out = vec![];
         for &e in events {
@@ -507,23 +523,13 @@ mod tests {
     }
 
     fn held() -> State {
-        decide(State::default(), down(KVK_F18), ALL).0
+        decide(State::default(), down(KVK_F18), all()).0
     }
 
     #[test]
-    fn keycodes_match_carbon() {
-        assert_eq!(HyperKey::Left.keycode(), 123);
-        assert_eq!(HyperKey::Right.keycode(), 124);
-        assert_eq!(HyperKey::Down.keycode(), 125);
-        assert_eq!(HyperKey::Up.keycode(), 126);
-        assert_eq!(HyperKey::Space.keycode(), 49);
-        assert_eq!(HyperKey::LeftBracket.keycode(), 33);
-        assert_eq!(HyperKey::RightBracket.keycode(), 30);
+    fn f18_matches_carbon() {
         assert_eq!(KVK_F18, 79);
-        for k in HyperKey::ALL {
-            assert_eq!(HyperKey::from_keycode(k.keycode()), Some(k));
-        }
-        assert_eq!(HyperKey::from_keycode(KVK_A), None);
+        assert_eq!(KeyCode(KVK_F18).info().map(|k| k.name), None);
     }
 
     #[test]
@@ -533,10 +539,10 @@ mod tests {
 
     #[test]
     fn f18_down_and_up_toggle_held_and_are_swallowed() {
-        let (s, v) = decide(State::default(), down(KVK_F18), ALL);
+        let (s, v) = decide(State::default(), down(KVK_F18), all());
         assert!(s.held);
         assert_eq!(v, Verdict::Swallow);
-        let (s, v) = decide(s, up(KVK_F18), ALL);
+        let (s, v) = decide(s, up(KVK_F18), all());
         assert!(!s.held);
         assert_eq!(v, Verdict::Swallow);
         assert_eq!(s, State::default());
@@ -544,23 +550,23 @@ mod tests {
 
     #[test]
     fn f18_autorepeat_is_swallowed_and_stays_held() {
-        let (s, v) = decide(held(), repeat(KVK_F18), ALL);
+        let (s, v) = decide(held(), repeat(KVK_F18), all());
         assert!(s.held);
         assert_eq!(v, Verdict::Swallow);
     }
 
     #[test]
     fn keys_pass_untouched_without_hyper() {
-        let (s, v) = run(State::default(), &[down(KVK_A), up(KVK_A)], ALL);
+        let (s, v) = run(State::default(), &[down(KVK_A), up(KVK_A)], all());
         assert_eq!(v, [Verdict::Pass, Verdict::Pass]);
         assert_eq!(s, State::default());
-        let (_, v) = decide(State::default(), down(HyperKey::Left.keycode()), ALL);
+        let (_, v) = decide(State::default(), down(KeyCode::LEFT.0), all());
         assert_eq!(v, Verdict::Pass);
     }
 
     #[test]
     fn unbound_key_gets_hyper_modifiers_on_down_and_up() {
-        let (s, v) = run(held(), &[down(KVK_A), up(KVK_A)], ALL);
+        let (s, v) = run(held(), &[down(KVK_A), up(KVK_A)], all());
         assert_eq!(
             v,
             [
@@ -573,13 +579,13 @@ mod tests {
 
     #[test]
     fn existing_flags_are_kept_when_adding_hyper() {
-        let (_, v) = decide(held(), ev(EventKind::KeyDown, KVK_A, 0x100, false), ALL);
+        let (_, v) = decide(held(), ev(EventKind::KeyDown, KVK_A, 0x100, false), all());
         assert_eq!(v, Verdict::SetFlags(0x100 | flags::HYPER));
     }
 
     #[test]
     fn bound_chord_is_reported_once_and_fully_consumed() {
-        let left = HyperKey::Left.keycode();
+        let left = KeyCode::LEFT.0;
         let arrow = |kind, ar| ev(kind, left, FN_NUMPAD, ar);
         let (s, v) = run(
             held(),
@@ -589,12 +595,12 @@ mod tests {
                 arrow(EventKind::KeyDown, true),
                 arrow(EventKind::KeyUp, false),
             ],
-            ALL,
+            all(),
         );
         assert_eq!(
             v,
             [
-                Verdict::Chord(HyperKey::Left),
+                Verdict::Chord(KeyCode::LEFT),
                 Verdict::Swallow,
                 Verdict::Swallow,
                 Verdict::Swallow,
@@ -605,32 +611,36 @@ mod tests {
 
     #[test]
     fn every_default_binding_is_a_chord() {
-        for k in HyperKey::ALL {
-            let (_, v) = decide(held(), down(k.keycode()), ALL);
+        for k in DEFAULTS {
+            let (_, v) = decide(held(), down(k.0), all());
             assert_eq!(v, Verdict::Chord(k));
         }
     }
 
     #[test]
     fn unregistered_hyper_key_passes_with_modifiers() {
-        let (_, v) = decide(held(), down(HyperKey::Up.keycode()), &[HyperKey::Left]);
+        let (_, v) = decide(
+            held(),
+            down(KeyCode::UP.0),
+            [KeyCode::LEFT].into_iter().collect(),
+        );
         assert_eq!(v, Verdict::SetFlags(flags::HYPER));
     }
 
     #[test]
     fn repeated_presses_each_report() {
-        let space = HyperKey::Space.keycode();
+        let space = KeyCode::SPACE.0;
         let (_, v) = run(
             held(),
             &[down(space), up(space), down(space), up(space)],
-            ALL,
+            all(),
         );
         assert_eq!(
             v,
             [
-                Verdict::Chord(HyperKey::Space),
+                Verdict::Chord(KeyCode::SPACE),
                 Verdict::Swallow,
-                Verdict::Chord(HyperKey::Space),
+                Verdict::Chord(KeyCode::SPACE),
                 Verdict::Swallow,
             ]
         );
@@ -638,16 +648,16 @@ mod tests {
 
     #[test]
     fn chord_key_up_after_hyper_release_is_still_swallowed() {
-        let right = HyperKey::Right.keycode();
+        let right = KeyCode::RIGHT.0;
         let (s, v) = run(
             held(),
             &[down(right), up(KVK_F18), repeat(right), up(right)],
-            ALL,
+            all(),
         );
         assert_eq!(
             v,
             [
-                Verdict::Chord(HyperKey::Right),
+                Verdict::Chord(KeyCode::RIGHT),
                 Verdict::Swallow,
                 Verdict::Swallow,
                 Verdict::Swallow,
@@ -661,7 +671,7 @@ mod tests {
         let (s, v) = run(
             held(),
             &[down(KVK_A), up(KVK_F18), repeat(KVK_A), up(KVK_A)],
-            ALL,
+            all(),
         );
         assert_eq!(
             v,
@@ -681,18 +691,18 @@ mod tests {
         let (_, v) = run(
             State::default(),
             &[down(KVK_A), down(KVK_F18), up(KVK_A)],
-            ALL,
+            all(),
         );
         assert_eq!(v, [Verdict::Pass, Verdict::Swallow, Verdict::Pass]);
     }
 
     #[test]
     fn autorepeat_of_bound_key_pressed_before_hyper_is_not_a_chord() {
-        let left = HyperKey::Left.keycode();
+        let left = KeyCode::LEFT.0;
         let (_, v) = run(
             State::default(),
             &[down(left), down(KVK_F18), repeat(left)],
-            ALL,
+            all(),
         );
         assert_eq!(v[2], Verdict::SetFlags(flags::HYPER));
     }
@@ -701,7 +711,7 @@ mod tests {
     fn f18_with_other_modifiers_held_passes_chord_through() {
         // Shift held, then Caps: Shift's flagsChanged passes, F18 is swallowed,
         // and Hyper+Shift+← is not the Hyper+← chord.
-        let left = HyperKey::Left.keycode();
+        let left = KeyCode::LEFT.0;
         let (s, v) = run(
             State::default(),
             &[
@@ -710,7 +720,7 @@ mod tests {
                 ev(EventKind::KeyDown, left, flags::SHIFT | FN_NUMPAD, false),
                 ev(EventKind::KeyUp, left, flags::SHIFT | FN_NUMPAD, false),
             ],
-            ALL,
+            all(),
         );
         assert!(s.held);
         assert_eq!(
@@ -728,15 +738,10 @@ mod tests {
     fn non_modifier_flags_do_not_block_chords() {
         let (_, v) = decide(
             held(),
-            ev(
-                EventKind::KeyDown,
-                HyperKey::Down.keycode(),
-                FN_NUMPAD,
-                false,
-            ),
-            ALL,
+            ev(EventKind::KeyDown, KeyCode::DOWN.0, FN_NUMPAD, false),
+            all(),
         );
-        assert_eq!(v, Verdict::Chord(HyperKey::Down));
+        assert_eq!(v, Verdict::Chord(KeyCode::DOWN));
     }
 
     #[test]
@@ -744,7 +749,7 @@ mod tests {
         let (s, v) = decide(
             held(),
             ev(EventKind::FlagsChanged, KVK_SHIFT, flags::SHIFT, false),
-            ALL,
+            all(),
         );
         assert_eq!(v, Verdict::Pass);
         assert!(s.held);
@@ -752,32 +757,72 @@ mod tests {
 
     #[test]
     fn reset_forgets_held_consumed_and_modified() {
-        let chord = HyperKey::Up.keycode();
-        let (s, _) = decide(held(), down(chord), ALL);
-        let (mut s, _) = decide(s, down(KVK_A), ALL);
+        let chord = KeyCode::UP.0;
+        let (s, _) = decide(held(), down(chord), all());
+        let (mut s, _) = decide(s, down(KVK_A), all());
         s.reset();
         assert_eq!(s, State::default());
         // Next plain presses of both keys pass untouched.
-        assert_eq!(decide(s, down(chord), ALL).1, Verdict::Pass);
-        assert_eq!(decide(s, down(KVK_A), ALL).1, Verdict::Pass);
-        assert_eq!(decide(s, up(KVK_A), ALL).1, Verdict::Pass);
+        assert_eq!(decide(s, down(chord), all()).1, Verdict::Pass);
+        assert_eq!(decide(s, down(KVK_A), all()).1, Verdict::Pass);
+        assert_eq!(decide(s, up(KVK_A), all()).1, Verdict::Pass);
+    }
+
+    #[test]
+    fn any_bound_key_is_a_chord() {
+        let bound: KeySet = [KeyCode(KVK_T), KeyCode(KVK_F5), KeyCode(KVK_A)]
+            .into_iter()
+            .collect();
+        for kc in [KVK_T, KVK_F5, KVK_A] {
+            let (s, v) = run(held(), &[down(kc), repeat(kc), up(kc)], bound);
+            assert_eq!(
+                v,
+                [
+                    Verdict::Chord(KeyCode(kc)),
+                    Verdict::Swallow,
+                    Verdict::Swallow
+                ]
+            );
+            assert_eq!(s, held());
+        }
+        // Defaults are no longer bound: they pass with Hyper.
+        let (_, v) = decide(held(), down(KeyCode::LEFT.0), bound);
+        assert_eq!(v, Verdict::SetFlags(flags::HYPER));
+    }
+
+    #[test]
+    fn unbound_keys_pass_through_with_hyper() {
+        let (_, v) = run(held(), &[down(KVK_T), up(KVK_T)], KeySet::default());
+        assert_eq!(v, [Verdict::SetFlags(flags::HYPER); 2]);
+        let (_, v) = decide(held(), down(KeyCode::SPACE.0), KeySet::default());
+        assert_eq!(v, Verdict::SetFlags(flags::HYPER));
+    }
+
+    #[test]
+    fn chord_keys_update_in_place() {
+        let keys = ChordKeys::new([KeyCode::LEFT]);
+        let shared = keys.clone();
+        assert!(shared.get().contains_key(KeyCode::LEFT));
+        keys.set([KeyCode(KVK_T)]);
+        assert!(!shared.get().contains_key(KeyCode::LEFT));
+        assert!(shared.get().contains_key(KeyCode(KVK_T)));
     }
 
     #[test]
     fn missed_f18_key_up_clears_held_on_next_key_down() {
         // Secure Input hid F18's keyUp: the next key passes plain.
-        let (s, v) = decide(held(), down_f18_up(KVK_A), ALL);
+        let (s, v) = decide(held(), down_f18_up(KVK_A), all());
         assert_eq!(v, Verdict::Pass);
         assert_eq!(s, State::default());
-        let (s, v) = decide(s, up(KVK_A), ALL);
+        let (s, v) = decide(s, up(KVK_A), all());
         assert_eq!(v, Verdict::Pass);
         assert_eq!(s, State::default());
     }
 
     #[test]
     fn missed_f18_key_up_is_not_a_chord() {
-        let left = HyperKey::Left.keycode();
-        let (s, v) = decide(held(), down_f18_up(left), ALL);
+        let left = KeyCode::LEFT.0;
+        let (s, v) = decide(held(), down_f18_up(left), all());
         assert_eq!(v, Verdict::Pass);
         assert!(!s.held);
     }
@@ -785,11 +830,11 @@ mod tests {
     #[test]
     fn missed_f18_key_up_forgets_stale_keys() {
         // `A`'s keyUp was hidden too: once Hyper is found stale, `A` is plain again.
-        let (s, _) = decide(held(), down(KVK_A), ALL);
-        let (s, v) = decide(s, down_f18_up(HyperKey::Up.keycode()), ALL);
+        let (s, _) = decide(held(), down(KVK_A), all());
+        let (s, v) = decide(s, down_f18_up(KeyCode::UP.0), all());
         assert_eq!(v, Verdict::Pass);
         assert_eq!(s, State::default());
-        assert_eq!(decide(s, down(KVK_A), ALL).1, Verdict::Pass);
+        assert_eq!(decide(s, down(KVK_A), all()).1, Verdict::Pass);
     }
 
     #[test]
@@ -799,9 +844,9 @@ mod tests {
         assert!(!up(KVK_A).needs_f18_state(&held()));
         assert!(!down(KVK_F18).needs_f18_state(&held()));
         // Ignored when not needed: F18 keyDown, keyUp, plain keyDown.
-        let (s, v) = decide(State::default(), down_f18_up(KVK_A), ALL);
+        let (s, v) = decide(State::default(), down_f18_up(KVK_A), all());
         assert_eq!((s, v), (State::default(), Verdict::Pass));
-        let (s, v) = decide(State::default(), down_f18_up(KVK_F18), ALL);
+        let (s, v) = decide(State::default(), down_f18_up(KVK_F18), all());
         assert!(s.held);
         assert_eq!(v, Verdict::Swallow);
     }

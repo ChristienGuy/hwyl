@@ -20,6 +20,7 @@ signal-hook.workspace = true
 objc2.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+toml_edit = "0.25"
 notify = "9"
 
 [features]

@@ -14,7 +14,7 @@ use kit::{
     ActiveTheme, Button, ButtonSize, Direction, DisplayMove, Key, Keycap, MiniScreen, Region,
     Status, StatusDot, Theme, Toggle,
 };
-use platform::hyper::HyperKey;
+use platform::keys::{KeyCode, Legend};
 use platform::{login_item, permissions};
 
 use crate::config::Config;
@@ -177,15 +177,15 @@ fn note(action: Action) -> Option<&'static str> {
     }
 }
 
-fn key(key: HyperKey) -> Key {
-    match key {
-        HyperKey::Left => Key::LEFT,
-        HyperKey::Right => Key::RIGHT,
-        HyperKey::Down => Key::DOWN,
-        HyperKey::Up => Key::UP,
-        HyperKey::Space => Key::SPACE,
-        HyperKey::LeftBracket => Key::char('['),
-        HyperKey::RightBracket => Key::char(']'),
+/// The keycap for a bound key, from the key table: character keys show the
+/// active layout's legend. Main thread only.
+pub fn key(key: KeyCode) -> Key {
+    match key.legend() {
+        Some(Legend::Char(c)) => Key::char(c),
+        Some(Legend::Function(n)) => Key::function(n),
+        Some(Legend::Named { glyph, name }) => Key::new(glyph, name),
+        // Not in the table: config parsing never binds one.
+        None => Key::new("?", format!("Key {}", key.0)),
     }
 }
 
@@ -326,7 +326,7 @@ impl Settings {
         )
     }
 
-    fn shortcut_row(action: Action, key: HyperKey, t: &Theme) -> Div {
+    fn shortcut_row(action: Action, key: KeyCode, t: &Theme) -> Div {
         div()
             .h(ROW_H)
             .flex()
@@ -351,8 +351,8 @@ impl Settings {
                 div()
                     .flex()
                     .gap(px(4.))
-                    .child(Keycap::hyper(("hyper-keycap", key as usize)))
-                    .child(Keycap::new(("keycap", key as usize), self::key(key))),
+                    .child(Keycap::hyper(("hyper-keycap", key.0 as usize)))
+                    .child(Keycap::new(("keycap", key.0 as usize), self::key(key))),
             )
     }
 
@@ -493,5 +493,34 @@ impl Render for Settings {
             .child(self.shortcuts(cx))
             .child(div().flex_1())
             .child(self.footer(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use platform::keys::{KEYS, Legend};
+
+    use super::*;
+
+    #[test]
+    fn named_keys_match_the_kit() {
+        // Same glyph and name as the kit's constants, so they're set alike.
+        let named = |code| match code {
+            Some(Legend::Named { glyph, name }) => Key::new(glyph, name),
+            other => panic!("{other:?}"),
+        };
+        let info = |k: KeyCode| Some(k.info().unwrap().legend);
+        assert_eq!(named(info(KeyCode::LEFT)), Key::LEFT);
+        assert_eq!(named(info(KeyCode::RIGHT)), Key::RIGHT);
+        assert_eq!(named(info(KeyCode::UP)), Key::UP);
+        assert_eq!(named(info(KeyCode::DOWN)), Key::DOWN);
+        assert_eq!(named(info(KeyCode::SPACE)), Key::SPACE);
+        for k in KEYS {
+            if let Legend::Named { glyph, .. } = k.legend
+                && let Some(kit) = Key::NAMED.iter().find(|n| n.glyph().as_ref() == glyph)
+            {
+                assert_eq!(&named(Some(k.legend)), kit, "{}", k.name);
+            }
+        }
     }
 }

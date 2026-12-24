@@ -15,7 +15,7 @@ use std::time::Duration;
 use geometry::Action;
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Entity};
 use kit::{Mode, Theme};
-use platform::hyper::HyperKey;
+use platform::keys::KeyCode;
 use platform::login_item;
 
 use super::view::{Settings, Snapshot};
@@ -92,11 +92,11 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
             bindings: vec![
                 Binding {
                     action: Action::Maximise,
-                    key: HyperKey::Up,
+                    key: KeyCode::UP,
                 },
                 Binding {
                     action: Action::NextDisplay,
-                    key: HyperKey::Right,
+                    key: KeyCode::RIGHT,
                 },
             ],
             ..Config::default()
