@@ -1,41 +1,46 @@
 # Helm build / bundle / install. `just --list` for recipes.
 
-app := "target/Helm.app"
-identity := "Helm Dev"
+# The app's name, everywhere outside the code: bundle, DMG, volume, Info.plist
+export APP_NAME := "Helm"
+export DEV_IDENTITY := "Helm Dev"
+# notarytool keychain profile for `just release`
+export NOTARY_PROFILE := env("NOTARY_PROFILE", "notary")
+
+app := "target" / APP_NAME + ".app"
+installed := "/Applications" / APP_NAME + ".app"
 
 default:
     @just --list
 
 # Create the self-signed "Helm Dev" code-signing identity (once; idempotent)
 cert:
-    scripts/cert.sh "{{identity}}"
+    scripts/cert.sh "{{DEV_IDENTITY}}"
 
-# Release build -> signed target/Helm.app
+# Release build -> signed app bundle in target/
 bundle:
-    cargo build --release -p helm
-    rm -rf {{app}}
-    mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
-    cp target/release/helm {{app}}/Contents/MacOS/helm
-    cp resources/AppIcon.icns resources/Assets.car {{app}}/Contents/Resources/
-    sed "s/__VERSION__/$(cargo pkgid -p helm | sed 's/.*[@#]//')/g" resources/Info.plist > {{app}}/Contents/Info.plist
-    plutil -lint {{app}}/Contents/Info.plist
-    codesign --force --options runtime --sign "{{identity}}" {{app}}
-    codesign --verify --strict {{app}}
-    @echo "built {{app}}"
+    scripts/bundle.sh "{{app}}" "{{DEV_IDENTITY}}"
+
+# Developer ID signed, notarized DMG in target/dist (setup: README)
+release:
+    scripts/release.sh
+
+# `just release` without the Apple account: signed with "Helm Dev", not notarized, nothing uploaded
+release-dry-run:
+    scripts/release.sh --dry-run
 
 # Copy the bundle to /Applications (replacing any previous copy)
 install: bundle
     -osascript -e 'tell application id "me.chrisguy.helm" to quit' 2>/dev/null
-    rm -rf /Applications/Helm.app
-    ditto {{app}} /Applications/Helm.app
+    rm -rf "{{installed}}"
+    ditto "{{app}}" "{{installed}}"
     @# Old install location: a second copy confuses Launch Services.
     -[ -e ~/Applications/Helm.app ] && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u ~/Applications/Helm.app
     rm -rf ~/Applications/Helm.app
-    @echo "installed /Applications/Helm.app"
+    @echo "installed {{installed}}"
 
 # Bundle and launch
 run: bundle
-    open {{app}}
+    open "{{app}}"
 
 # Kit storybook, optionally opened at a page: `just storybook button`
 storybook *args:

@@ -23,6 +23,7 @@ just cert          # once: self-signed "Helm Dev" code-signing identity in the l
 just bundle        # release build -> signed target/Helm.app
 just run           # bundle + launch
 just install       # bundle + copy to /Applications/Helm.app
+just release       # Developer ID signed, notarized DMG in target/dist (see Release)
 just storybook     # kit components, one page each; `just storybook button` opens at one
 just stories-check # compare every story with its picture; `just stories-accept` keeps the new ones
 just test          # every test
@@ -36,3 +37,23 @@ just restore-caps  # clear the Caps Lock remap if Helm died mid-session
 A stable signing identity keeps the code signature's designated requirement constant across rebuilds, so Accessibility / Input Monitoring grants survive `just bundle`.
 
 `just icon` regenerates the icons, which are checked in: the menu bar's (`resources/tray*.png`) from `scripts/make-icon.swift`, the app's (`resources/Assets.car`, and `AppIcon.icns` for older macOS) from `resources/AppIcon.icon`, which opens in Icon Composer. The app icon needs Xcode; `just bundle` doesn't.
+
+## Release
+
+`just release` builds, signs with Developer ID, makes a DMG, notarizes and staples it, then prints its path, version, architecture and SHA-256. It checks the setup below before building.
+
+Once per Mac:
+
+1. Developer ID Application certificate: Xcode > Settings > Accounts > your team > Manage Certificates > + > Developer ID Application. The account holder has to create it.
+2. App-specific password from [account.apple.com](https://account.apple.com), stored in the keychain (the command asks for it):
+
+   ```sh
+   xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <team ID>
+   ```
+
+Each release: bump `version` in `Cargo.toml`, then `just release`.
+
+- `DEVELOPER_ID=<name or SHA-1>` picks a certificate when there are several; `NOTARY_PROFILE=<name>` uses another notarytool profile.
+- `just release-dry-run` makes the same DMG signed with "Helm Dev", without an Apple account or upload. For testing the packaging only.
+- The signature differs from a `just install` build's, so switching between them means granting Accessibility and Input Monitoring again.
+- The app, DMG and volume name is `APP_NAME` in `justfile`.
