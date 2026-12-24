@@ -134,6 +134,32 @@ pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
     .detach();
 }
 
+/// Why Hyper isn't running, so Caps Lock is a plain Caps Lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Off {
+    /// `--no-hyper`.
+    Disabled,
+    /// Paused from the menu bar.
+    Paused,
+    /// Waiting on permissions, or the tap failed to start.
+    NotStarted,
+}
+
+/// `None` while the tap runs.
+pub fn off(cx: &App) -> Option<Off> {
+    let Some(tap) = cx.try_global::<HyperGlobal>().and_then(|h| h.0.as_ref()) else {
+        return Some(Off::Disabled);
+    };
+    // Before the tap: observers of a Pause may run before the tap stops.
+    if cx.try_global::<AppState>().is_some_and(|s| s.paused) {
+        Some(Off::Paused)
+    } else if tap.is_paused() {
+        Some(Off::NotStarted)
+    } else {
+        None
+    }
+}
+
 /// While alive, Hyper + any key is recorded (reported as [`Chord::Record`])
 /// instead of run. Dropping it, as a closing settings window does, ends that.
 pub struct Recording(Option<ChordKeys>);

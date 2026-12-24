@@ -76,6 +76,8 @@ impl Settings {
             self.status = status;
             cx.notify();
         }
+        // A permission taken away while a row records.
+        self.hyper_changed(cx);
     }
 
     /// Pin the displayed status (snapshots only).

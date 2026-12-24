@@ -15,11 +15,12 @@ use kit::{
 use platform::keys::{KeyCode, Legend};
 
 use super::Settings;
-use super::recorder::{Hint, Moved, Plain, Writes};
+use super::recorder::{Blocked, Hint, Moved, Plain, Writes};
 use super::view::{column, muted};
 use crate::catalog::{self, ACTIONS, ActionInfo, Drawing, Group};
 use crate::config::{self, Config};
-use crate::hyper::Recording;
+use crate::hyper::{self, Recording};
+use crate::state::AppState;
 
 /// Row height of a shortcut.
 const ROW_H: Pixels = px(48.);
@@ -79,6 +80,10 @@ impl Settings {
         if !keyboard && stopped == Some(action) {
             return;
         }
+        if let Some(blocked) = self.blocked(cx) {
+            self.toast(Some(Rc::new(move || blocked_toast(blocked))), cx);
+            return;
+        }
         self.recorder.start(action);
         self.toast(None, cx);
         self.recorded(None, cx);
@@ -91,6 +96,22 @@ impl Settings {
         if self.recorder.recording.is_some() {
             self.recorder.cancel();
             self.recorded(None, cx);
+        }
+    }
+
+    /// Why a row can't record now, if it can't.
+    fn blocked(&self, cx: &Context<Self>) -> Option<Blocked> {
+        Blocked::of(hyper::off(cx), self.status.missing().is_some())
+    }
+
+    /// Hyper paused or lost while a row records: stop, and say why.
+    pub(super) fn hyper_changed(&mut self, cx: &mut Context<Self>) {
+        if self.recorder.recording.is_none() {
+            return;
+        }
+        if let Some(blocked) = self.blocked(cx) {
+            self.cancel(cx);
+            self.toast(Some(Rc::new(move || blocked_toast(blocked))), cx);
         }
     }
 
@@ -183,6 +204,18 @@ fn moved_toast(moved: Moved, view: WeakEntity<Settings>) -> Toast {
         .child(format!("from {}", catalog::info(moved.from).label))
         .action("Undo", move |_, cx| {
             let _ = view.update(cx, |this, cx| this.undo(cx));
+        })
+}
+
+/// Why the row didn't start recording; Resume when that is all it takes.
+fn blocked_toast(blocked: Blocked) -> Toast {
+    Toast::new("blocked")
+        .child(blocked.message())
+        .when(blocked == Blocked::Paused, |toast| {
+            toast.action("Resume", |_, cx| {
+                cx.global_mut::<AppState>().paused = false;
+                log::info!("resumed");
+            })
         })
 }
 

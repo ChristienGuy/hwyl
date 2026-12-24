@@ -14,6 +14,7 @@ use super::recorder::{Plain, Recorder};
 use super::status::{self, Snapshot};
 use crate::config::Config;
 use crate::hyper::Recording;
+use crate::state::AppState;
 
 /// Traffic lights' inset from the window's top-left corner. AppKit sizes its
 /// titlebar container to `button height (16pt) + 2 * y`, centring the lights.
@@ -49,6 +50,8 @@ impl Settings {
         let subscriptions = vec![
             kit::theme::follow_system(window, cx),
             cx.observe_global::<Config>(|_, cx| cx.notify()),
+            // Pause stops Hyper, and with it recording.
+            cx.observe_global::<AppState>(|this, cx| this.hyper_changed(cx)),
             // Window blur stops recording.
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
