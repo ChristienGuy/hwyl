@@ -12,7 +12,9 @@
 //! default key. A missing file means defaults (it isn't created).
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -185,15 +187,59 @@ pub fn load(path: &Path) -> anyhow::Result<Config> {
 }
 
 /// Keeps the file watcher alive.
-struct ConfigWatcher(#[allow(dead_code)] notify::RecommendedWatcher);
+struct ConfigWatcher(notify::RecommendedWatcher);
 impl Global for ConfigWatcher {}
 
 const DEBOUNCE: Duration = Duration::from_millis(200);
+
+/// Where the config lives: `path` made absolute, plus its resolved target
+/// when it's a symlink (dotfiles; a dangling link has none), as `(dir, file name)` pairs. Watch the
+/// dirs, not the files: editors save by replacing the file.
+fn watch_targets(path: &Path) -> Vec<(PathBuf, OsString)> {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let is_link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
+    let target = is_link.then(|| std::fs::canonicalize(&path).ok()).flatten();
+    let mut targets = Vec::new();
+    for p in [Some(path), target].into_iter().flatten() {
+        if let (Some(dir), Some(name)) = (p.parent(), p.file_name()) {
+            let target = (dir.to_owned(), name.to_owned());
+            if !targets.contains(&target) {
+                targets.push(target);
+            }
+        }
+    }
+    targets
+}
+
+/// Whether a changed path is one of the config's files. Matches by name:
+/// FSEvents reports resolved paths (`/private/var` for `/var`).
+fn is_config_event(changed: &Path, targets: &[(PathBuf, OsString)]) -> bool {
+    changed
+        .file_name()
+        .is_some_and(|n| targets.iter().any(|(_, name)| name == n))
+}
+
+/// Watches each target dir not already watched; logs failures.
+fn watch_dirs(
+    w: &mut notify::RecommendedWatcher,
+    targets: &[(PathBuf, OsString)],
+    watched: &[(PathBuf, OsString)],
+) {
+    for (dir, _) in targets {
+        if watched.iter().any(|(d, _)| d == dir) {
+            continue;
+        }
+        if let Err(e) = w.watch(dir, RecursiveMode::NonRecursive) {
+            log::warn!("not watching {}: {e}", dir.display());
+        }
+    }
+}
 
 /// Loads the config into the `Config` global and reloads it on change.
 /// A bad file logs an error and keeps the last good config.
 pub fn init(cx: &mut App) {
     let path = path();
+    let path = std::path::absolute(&path).unwrap_or(path);
     let config = load(&path).unwrap_or_else(|e| {
         log::error!("config {}: {e:#}; using defaults", path.display());
         Config::default()
@@ -201,26 +247,35 @@ pub fn init(cx: &mut App) {
     log::info!("config {}: {config:?}", path.display());
     cx.set_global(config);
 
-    let (tx, mut rx) = mpsc::unbounded::<()>();
-    let name = path.file_name().map(ToOwned::to_owned);
-    let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(event) = res
-            && event.paths.iter().any(|p| p.file_name() == name.as_deref())
-        {
-            let _ = tx.unbounded_send(());
-        }
-    });
-    // Watch the directory: editors save by replacing the file.
-    let dir = path.parent().unwrap_or(Path::new("/")).to_owned();
     // Create the (empty) config dir so a config.toml added later is picked up live.
-    if let Err(e) = std::fs::create_dir_all(&dir) {
+    if let Some(dir) = path.parent()
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
         log::warn!("can't create {}: {e}", dir.display());
     }
-    let watcher = watcher.and_then(|mut w| w.watch(&dir, RecursiveMode::NonRecursive).map(|()| w));
+
+    let targets = Arc::new(Mutex::new(watch_targets(&path)));
+    let (tx, mut rx) = mpsc::unbounded::<()>();
+    let event_targets = targets.clone();
+    let watcher =
+        notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
+            Ok(event) => {
+                let targets = event_targets.lock().unwrap();
+                if event.paths.iter().any(|p| is_config_event(p, &targets)) {
+                    let _ = tx.unbounded_send(());
+                }
+            }
+            Err(e) => log::warn!("config watcher: {e}"),
+        });
     match watcher {
-        Ok(w) => cx.set_global(ConfigWatcher(w)),
+        Ok(mut w) => {
+            // A copy: `watch` may join the event thread, which takes this lock.
+            let initial = targets.lock().unwrap().clone();
+            watch_dirs(&mut w, &initial, &[]);
+            cx.set_global(ConfigWatcher(w));
+        }
         Err(e) => {
-            log::warn!("not watching {}: {e}", dir.display());
+            log::warn!("not watching config {}: {e}", path.display());
             return;
         }
     }
@@ -229,6 +284,13 @@ pub fn init(cx: &mut App) {
         while rx.next().await.is_some() {
             cx.background_executor().timer(DEBOUNCE).await;
             while rx.try_recv().is_ok() {}
+            // The symlink may now point elsewhere: watch the new target too.
+            let fresh = watch_targets(&path);
+            // The guard ends with this statement, before `watch_dirs` below.
+            let old = std::mem::replace(&mut *targets.lock().unwrap(), fresh.clone());
+            if fresh != old {
+                cx.update(|cx| watch_dirs(&mut cx.global_mut::<ConfigWatcher>().0, &fresh, &old));
+            }
             match load(&path) {
                 Ok(config) => cx.update(|cx| {
                     if *cx.global::<Config>() != config {
@@ -327,5 +389,84 @@ mod tests {
         for a in ACTIONS {
             assert_eq!(parse_action(action_name(a)), Some(a));
         }
+    }
+
+    /// A fresh dir under the system temp dir, removed on drop.
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("helm-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn plain_file_watches_its_dir() {
+        let tmp = TempDir::new("plain");
+        let file = tmp.0.join("config.toml");
+        std::fs::write(&file, "").unwrap();
+        let targets = watch_targets(&file);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].1, "config.toml");
+    }
+
+    #[test]
+    fn missing_file_still_watches_its_dir() {
+        let targets = watch_targets(Path::new("/nonexistent/helm/config.toml"));
+        assert_eq!(
+            targets,
+            [(PathBuf::from("/nonexistent/helm"), "config.toml".into())]
+        );
+    }
+
+    #[test]
+    fn relative_path_is_made_absolute() {
+        let targets = watch_targets(Path::new("config.toml"));
+        let (dir, name) = &targets[0];
+        assert!(dir.is_absolute(), "{dir:?}");
+        assert_eq!(dir, &std::env::current_dir().unwrap());
+        assert_eq!(name, "config.toml");
+    }
+
+    #[test]
+    fn symlink_watches_link_and_target_dirs() {
+        let tmp = TempDir::new("symlink");
+        let (links, dotfiles) = (tmp.0.join("links"), tmp.0.join("dotfiles"));
+        std::fs::create_dir_all(&links).unwrap();
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        std::fs::write(dotfiles.join("helm.toml"), "").unwrap();
+        let link = links.join("config.toml");
+        std::os::unix::fs::symlink(dotfiles.join("helm.toml"), &link).unwrap();
+
+        let targets = watch_targets(&link);
+        let dotfiles = std::fs::canonicalize(&dotfiles).unwrap();
+        assert_eq!(
+            targets,
+            [
+                (links, "config.toml".into()),
+                (dotfiles.clone(), "helm.toml".into())
+            ]
+        );
+        assert!(is_config_event(&dotfiles.join("helm.toml"), &targets));
+        assert!(is_config_event(&link, &targets));
+        assert!(!is_config_event(&dotfiles.join("other.toml"), &targets));
+    }
+
+    #[test]
+    fn event_matches_config_name_only() {
+        let targets = [(PathBuf::from("/a"), OsString::from("config.toml"))];
+        assert!(is_config_event(
+            Path::new("/private/a/config.toml"),
+            &targets
+        ));
+        assert!(!is_config_event(Path::new("/a/config.toml~"), &targets));
+        assert!(!is_config_event(Path::new("/"), &targets));
     }
 }
