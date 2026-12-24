@@ -709,7 +709,7 @@ maximise = "t"
         std::fs::create_dir_all(&later).unwrap();
         let dangling = dir.join("dangling.toml");
         std::os::unix::fs::symlink("dotfiles/helm.toml", &dangling).unwrap();
-        set_binding(&dangling, Action::Centre, None).unwrap();
+        set_bindings(&dangling, &[(Action::Centre, None)]).unwrap();
         assert!(std::fs::symlink_metadata(&dangling).unwrap().is_symlink());
         assert_eq!(
             std::fs::read_to_string(later.join("helm.toml")).unwrap(),
