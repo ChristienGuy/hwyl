@@ -57,6 +57,7 @@ Each release:
 2. `cargo update --workspace`, which puts the new version in `Cargo.lock` and changes nothing else.
 3. Commit both files.
 4. `just release`. It refuses uncommitted changes, and a version that already has a DMG in `target/dist` or a `v<version>` tag here or on origin.
+5. Publish the DMG, then tag its commit with the command `just release` printed: `git tag v<version> <commit> && git push origin v<version>`. Not earlier: `just release` takes the tag to mean the version is out.
 
 If it stops after sending the DMG to Apple, it keeps the DMG in `target/dist/unfinished` and prints how to carry on: `just release-resume` waits, staples and verifies without building again.
 

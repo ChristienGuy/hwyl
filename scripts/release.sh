@@ -25,8 +25,10 @@ given_id="${2:-}"
 # Holds everything until the DMG has passed and moves to $DIST. Survives a failure once the DMG
 # has been sent to Apple:
 #   version, commit   what is being released
+#   dmg-name          the DMG's file name there, different for every build: Apple's records show
+#                     it, so a submission can be matched to this DMG
 #   submitted         exists from just before the upload
-#   submission-id     Apple's ID, once known
+#   submission-id     Apple's ID, once known to be for this DMG
 work="$DIST/unfinished"
 if [ $mode = dry-run ]; then work="$DIST/dry-run-work"; fi
 
@@ -167,7 +169,13 @@ if [ ${#problems[@]} -gt 0 ]; then
     exit 1
 fi
 
-dmg="$work/$APP_NAME-$version-unfinished.dmg"
+commit="$(git rev-parse HEAD)"
+dmg_name="$APP_NAME-$version-${commit:0:7}-$(date -u +%Y%m%dT%H%M%SZ)-unfinished.dmg"
+if [ $mode = resume ]; then
+    commit="$(cat "$work/commit")"
+    dmg_name="$(cat "$work/dmg-name")"
+fi
+dmg="$work/$dmg_name"
 mount="$(mktemp -d)"
 mounted=false
 rejected=false
@@ -190,7 +198,7 @@ how_to_resume() {
         echo "    status:   xcrun notarytool info $id --keychain-profile $NOTARY_PROFILE"
         echo "    carry on: $resume"
     else
-        echo "Apple may or may not have received it. See if $(basename "$dmg") is listed:"
+        echo "No submission ID saved for it. See if Apple lists the name $dmg_name:"
         echo "    xcrun notarytool history --keychain-profile $NOTARY_PROFILE"
         echo "    listed:     $resume <its ID>"
         echo "    not listed: $resume    (uploads it again)"
@@ -229,7 +237,8 @@ build() {
     rm -rf "${work:?}"
     mkdir -p "$stage"
     echo "$version" > "$work/version"
-    git rev-parse HEAD > "$work/commit"
+    echo "$commit" > "$work/commit"
+    echo "$dmg_name" > "$work/dmg-name"
 
     step "Bundle"
     app="$stage/$APP_NAME.app"
@@ -264,6 +273,22 @@ submit() {
         exit 1
     fi
     echo "$id" > "$work/submission-id"
+}
+
+# Someone typed this ID: another DMG's would staple nothing, or blame its rejection on this one.
+use_given_id() {
+    local result name
+    step "Check submission $given_id"
+    if ! result="$(xcrun notarytool info "$given_id" --keychain-profile "$NOTARY_PROFILE" --output-format json)"; then
+        echo "Couldn't look up submission $given_id, so it isn't used. notarytool said: $result" >&2
+        exit 1
+    fi
+    name="$(json_field name <<<"$result")"
+    if [ "$name" != "$dmg_name" ]; then
+        echo "Submission $given_id is for \"${name:-unknown}\", not this DMG, so it isn't used." >&2
+        exit 1
+    fi
+    echo "$given_id" > "$work/submission-id"
 }
 
 wait_for_apple() {
@@ -336,14 +361,13 @@ if [ $mode != resume ]; then
     verify
 fi
 if [ $mode != dry-run ]; then
-    if [ -n "$given_id" ]; then echo "$given_id" > "$work/submission-id"; fi
+    if [ -n "$given_id" ]; then use_given_id; fi
     if ! [ -s "$work/submission-id" ]; then submit; fi
     wait_for_apple
     staple
     verify notarized
 fi
 
-commit="$(cat "$work/commit")"
 mv "$dmg" "$DIST/$name"
 finished=true
 
@@ -357,3 +381,7 @@ echo "commit   $commit"
 echo "arch     $arch"
 # Taken after stapling, which changes the file.
 echo "sha256   $(shasum -a 256 "$DIST/$name" | cut -d' ' -f1)"
+if [ $mode != dry-run ]; then
+    printf '\nOnce the DMG is published, tag its commit:\n'
+    echo "    git tag v$version $commit && git push origin v$version"
+fi
