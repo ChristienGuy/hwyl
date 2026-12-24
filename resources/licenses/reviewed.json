@@ -1,0 +1,198 @@
+[
+  {
+    "crates": [
+      "accesskit 0.24.1",
+      "accesskit_consumer 0.38.0",
+      "accesskit_macos 0.26.3"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "accesskit/LICENSE-MIT",
+      "accesskit/LICENSE.chromium",
+      "accesskit/AUTHORS"
+    ]
+  },
+  {
+    "crates": [
+      "taffy 0.16.1"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "taffy/LICENSE"
+    ]
+  },
+  {
+    "crates": [
+      "profiling 1.0.18",
+      "profiling-procmacros 1.0.18"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "profiling/LICENSE-MIT"
+    ]
+  },
+  {
+    "crates": [
+      "gpui-kit 1.1.0"
+    ],
+    "covers": [
+      "Apache-2.0"
+    ],
+    "add": [
+      "gpui-kit/LICENSE-APACHE"
+    ]
+  },
+  {
+    "crates": [
+      "block2 0.6.2",
+      "dispatch2 0.3.1",
+      "objc-sys 0.3.5",
+      "objc2 0.5.3",
+      "objc2 0.6.5",
+      "objc2-app-kit 0.2.2",
+      "objc2-app-kit 0.3.2",
+      "objc2-cloud-kit 0.3.2",
+      "objc2-core-data 0.3.2",
+      "objc2-core-foundation 0.3.2",
+      "objc2-core-graphics 0.3.2",
+      "objc2-core-image 0.3.2",
+      "objc2-core-services 0.3.2",
+      "objc2-core-text 0.3.2",
+      "objc2-core-video 0.3.2",
+      "objc2-encode 4.1.0",
+      "objc2-foundation 0.2.2",
+      "objc2-foundation 0.3.2",
+      "objc2-metal 0.3.2",
+      "objc2-quartz-core 0.3.2",
+      "objc2-security 0.3.2",
+      "objc2-service-management 0.3.2",
+      "objc2-uniform-type-identifiers 0.3.2",
+      "objc2-user-notifications 0.3.2"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "objc2/LICENSE-MIT.txt",
+      "objc2/LICENSE-0.5.txt"
+    ],
+    "why": "The repository only got a licence text after these versions; the 0.5 one names the earlier author."
+  },
+  {
+    "crates": [
+      "lyon_geom 1.0.20",
+      "lyon_path 1.0.19"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "lyon/LICENSE-MIT"
+    ]
+  },
+  {
+    "crates": [
+      "svg_fmt 0.4.5"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "rust_debug/LICENSE"
+    ]
+  },
+  {
+    "crates": [
+      "mac 0.1.1"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "rust-mac/LICENSE-MIT"
+    ],
+    "why": "No licence text upstream, only \"MIT/Apache-2.0\" in the README: standard MIT text."
+  },
+  {
+    "crates": [
+      "pathfinder_geometry 0.5.1",
+      "pathfinder_simd 0.5.7"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "pathfinder/LICENSE-MIT"
+    ]
+  },
+  {
+    "crates": [
+      "seahash 4.1.0"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "seahash/LICENSE"
+    ],
+    "why": "From the master branch."
+  },
+  {
+    "crates": [
+      "dpi 0.1.2"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "ship": [
+      "LICENSE-LIBM-MIT"
+    ]
+  },
+  {
+    "crates": [
+      "exr 1.74.3"
+    ],
+    "covers": [
+      "BSD-3-Clause"
+    ],
+    "ship": [
+      "LICENSE.md"
+    ]
+  },
+  {
+    "crates": [
+      "libm 0.2.16"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "ship": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "crates": [
+      "gpui_platform_macos 0.3.0"
+    ],
+    "add": [
+      "display-link/LICENSE-MIT"
+    ],
+    "why": "src/display_link.rs derives from github.com/BrainiumLLC/display-link."
+  },
+  {
+    "crates": [
+      "muda 0.22.3",
+      "tray-icon 0.28.0"
+    ],
+    "skip": [
+      "LICENSE.spdx"
+    ],
+    "why": "Package metadata, not a licence text."
+  }
+]

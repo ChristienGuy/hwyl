@@ -65,6 +65,6 @@ If it stops after sending the DMG to Apple, it keeps the DMG in `target/dist/unf
 
 - `DEVELOPER_ID=<name or SHA-1>` picks a certificate when there are several; `NOTARY_PROFILE=<name>` uses another notarytool profile.
 - `just release-dry-run` makes the same DMG signed with "Helm Dev", without an Apple account or upload. For testing the packaging only.
-- Licence notices for every linked crate and the Rust standard library ship in the app's Resources; `just notices` writes them to `target/notices`. A licence missing from `about.toml`, or a crate without a licence text, stops the release. Texts for crates published without one are in `resources/licenses`, copied from their repositories (`rust-mac` has none there either: standard MIT text).
+- Licence notices for every linked crate and the Rust standard library ship in the app's Resources; `just notices` writes them to `target/notices`. A licence missing from `about.toml`, a crate without a licence text, or a licence file nobody has read stops the release. What was settled by reading is in `resources/licenses/reviewed.json`, for exact crate versions, next to the texts copied from upstream; `scripts/notices.py` explains its format.
 - The signature differs from a `just install` build's, so switching between them means granting Accessibility and Input Monitoring again.
 - The app, DMG and volume name is `APP_NAME` in `justfile`.
