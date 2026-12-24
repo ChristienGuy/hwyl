@@ -3,15 +3,20 @@
 //! One instance: the tray's "Settings…" calls [`open`], which focuses the
 //! window if it's already open.
 
+mod footer;
+mod recorder;
+mod shortcuts;
+mod status;
 mod view;
 
 #[cfg(feature = "snapshot")]
 mod snapshot;
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Global, TitlebarOptions, WindowBounds,
-    WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Global, TitlebarOptions, WeakEntity,
+    WindowBounds, WindowOptions, px, size,
 };
+use platform::keys::KeyCode;
 
 pub use view::Settings;
 
@@ -20,6 +25,7 @@ pub use view::Settings;
 #[derive(Default)]
 struct SettingsWindow {
     handle: Option<AnyWindowHandle>,
+    view: Option<WeakEntity<Settings>>,
     /// Between `open_window` and its task resolving: don't open a second.
     opening: bool,
 }
@@ -73,11 +79,12 @@ pub fn open(cx: &mut App) {
             let state = cx.global_mut::<SettingsWindow>();
             state.opening = false;
             match result {
-                Ok((handle, _view)) => {
+                Ok((handle, view)) => {
                     state.handle = Some(handle);
+                    state.view = Some(view.downgrade());
                     #[cfg(feature = "snapshot")]
                     if snapshot::requested() || snapshot::probe_requested() {
-                        snapshot::start(handle, _view, cx);
+                        snapshot::start(handle, view, cx);
                     }
                 }
                 Err(err) => log::error!("settings window failed to open: {err:#}"),
@@ -85,4 +92,14 @@ pub fn open(cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// Hyper + `key` recorded by the tap: to the open window's recording row.
+pub fn record(key: KeyCode, cx: &mut App) {
+    let view = cx
+        .try_global::<SettingsWindow>()
+        .and_then(|state| state.view.clone());
+    if let Some(view) = view {
+        let _ = view.update(cx, |view, cx| view.chord(key, cx));
+    }
 }

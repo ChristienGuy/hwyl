@@ -30,6 +30,8 @@ struct Stage {
     label: &'static str,
     /// The toggle's handler keeps the click to itself.
     stops_clicks: bool,
+    highlighted: bool,
+    tint: f32,
 }
 
 impl Render for Stage {
@@ -37,6 +39,7 @@ impl Render for Stage {
         let mix = Mix::of("dot".into(), self.status, window, cx);
         self.mix = Some(mix);
         self.color = Some(mix.color(cx));
+        self.tint = crate::keycap::tint("cap".into(), self.highlighted, window, cx);
         let stops_clicks = self.stops_clicks;
         let at = |y: f32| div().absolute().top(px(y)).left(px(0.)).flex();
         let stage = cx.entity();
@@ -97,6 +100,8 @@ fn stage(cx: &mut TestAppContext) -> (Entity<Stage>, &mut VisualTestContext) {
         button_size: ButtonSize::Medium,
         label: "Open Settings",
         stops_clicks: false,
+        highlighted: false,
+        tint: 0.,
     });
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
@@ -386,6 +391,34 @@ fn status_dot_fades_between_statuses_but_not_themes(cx: &mut TestAppContext) {
     assert_eq!(color, Some(Palette::dark().green), "the first frame");
 }
 
+fn highlight(stage: &Entity<Stage>, on: bool, cx: &mut VisualTestContext) {
+    stage.update(cx, |stage, cx| {
+        stage.highlighted = on;
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn keycap_tint_fades_in_and_out(cx: &mut TestAppContext) {
+    let (stage, cx) = stage(cx);
+    let fade = motion(cx).fade;
+    let tint = |cx: &mut VisualTestContext| stage.read_with(cx, |stage, _| stage.tint);
+    assert_eq!(tint(cx), 0.);
+    highlight(&stage, true, cx);
+    wait(cx, fade / 2);
+    let halfway = tint(cx);
+    assert!(halfway > 0. && halfway < 1., "{halfway}");
+    wait(cx, fade);
+    assert_eq!(tint(cx), 1.);
+    highlight(&stage, false, cx);
+    wait(cx, fade / 2);
+    let halfway = tint(cx);
+    assert!(halfway > 0. && halfway < 1., "{halfway}");
+    wait(cx, fade);
+    assert_eq!(tint(cx), 0.);
+}
+
 #[gpui_kit::test]
 fn reduce_motion_makes_everything_instant(cx: &mut TestAppContext) {
     let (stage, cx) = stage(cx);
@@ -414,4 +447,8 @@ fn reduce_motion_makes_everything_instant(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(stage.read_with(cx, |stage, _| stage.mix.unwrap().ok), 1.);
+
+    highlight(&stage, true, cx);
+    wait(cx, FRAME);
+    assert_eq!(stage.read_with(cx, |stage, _| stage.tint), 1.);
 }
