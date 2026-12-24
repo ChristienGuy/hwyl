@@ -173,3 +173,27 @@ fn its_action_runs_and_closes_it(cx: &mut TestAppContext) {
     assert_eq!(UNDONE.get(), 1);
     assert!(toast(cx).is_none(), "stays");
 }
+
+#[gpui_kit::test]
+fn focus_on_its_action_holds_it_open(cx: &mut TestAppContext) {
+    let cx = stage(cx, false);
+    let fade = fade(cx);
+    cx.update(|window, cx| {
+        show_toast(window, cx, || {
+            Toast::new("moved").child("Moved").action("Undo", |_, _| {})
+        })
+    });
+    wait(cx, Duration::from_secs(1));
+    // Tab reaches the action.
+    cx.update(|window, cx| window.focus_next(cx));
+    wait(cx, LIFETIME * 2);
+    assert!(toast(cx).is_some(), "closed with focus on its action");
+    cx.update(|window, cx| window.blur(cx));
+    wait(
+        cx,
+        LIFETIME - Duration::from_secs(1) - Duration::from_millis(1),
+    );
+    assert!(toast(cx).is_some(), "early");
+    wait(cx, Duration::from_millis(1) + fade);
+    assert!(toast(cx).is_none(), "stays");
+}

@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::base::{Presence, Root, RootPlugin, Transition};
 use gpui_kit::{
-    App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Task, Window, deferred, div, px,
+    App, Context, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Task, Window, deferred, div, px,
 };
 
 use super::Toast;
@@ -42,7 +43,11 @@ pub(crate) struct Layer {
     left: Duration,
     /// When the countdown last started; `None` while it waits.
     since: Option<Instant>,
+    /// The pointer is over it, or focus is in it (its action): the countdown waits.
     hovered: bool,
+    focused: bool,
+    focus: FocusHandle,
+    _focus_watch: [Subscription; 2],
     /// Ends the countdown, or removes a toast once it has faded.
     timer: Option<Task<()>>,
 }
@@ -54,13 +59,25 @@ impl RootPlugin for Layer {
 }
 
 impl Layer {
-    pub fn new(_: &mut Window, _: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        let _focus_watch = [
+            cx.on_focus_in(&focus, window, |this, _, cx| {
+                this.set_held(Hold::Focus, true, cx)
+            }),
+            cx.on_focus_out(&focus, window, |this, _, _, cx| {
+                this.set_held(Hold::Focus, false, cx)
+            }),
+        ];
         Self {
             shown: None,
             serial: 0,
             left: LIFETIME,
             since: None,
             hovered: false,
+            focused: false,
+            focus,
+            _focus_watch,
             timer: None,
         }
     }
@@ -75,6 +92,7 @@ impl Layer {
         self.left = LIFETIME;
         // The pointer may be where the old one was; the next move says.
         self.hovered = false;
+        // Focus stays where it is: a new toast keeps waiting if it is inside.
         self.count_down(cx);
         cx.notify();
     }
@@ -96,6 +114,8 @@ impl Layer {
             this.update(cx, |this, cx| {
                 if this.shown.as_ref().is_some_and(|s| s.serial == serial) {
                     this.shown = None;
+                    // Its action went with it, and focus with that.
+                    this.focused = false;
                     cx.notify();
                 }
             })
@@ -105,7 +125,7 @@ impl Layer {
     }
 
     fn count_down(&mut self, cx: &mut Context<Self>) {
-        let running = self.shown.as_ref().is_some_and(|s| !s.leaving) && !self.hovered;
+        let running = self.shown.as_ref().is_some_and(|s| !s.leaving) && !self.held();
         if !running {
             self.since = None;
             self.timer = None;
@@ -119,12 +139,20 @@ impl Layer {
         }));
     }
 
-    fn set_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        if self.hovered == hovered || self.shown.as_ref().is_none_or(|s| s.leaving) {
+    fn held(&self) -> bool {
+        self.hovered || self.focused
+    }
+
+    fn set_held(&mut self, hold: Hold, on: bool, cx: &mut Context<Self>) {
+        let was = self.held();
+        match hold {
+            Hold::Hover => self.hovered = on,
+            Hold::Focus => self.focused = on,
+        }
+        if was == self.held() || self.shown.as_ref().is_none_or(|s| s.leaving) {
             return;
         }
-        self.hovered = hovered;
-        if hovered {
+        if self.held() {
             if let Some(since) = self.since.take() {
                 let now = cx.background_executor().now();
                 self.left = self.left.saturating_sub(now.duration_since(since));
@@ -134,6 +162,12 @@ impl Layer {
             self.count_down(cx);
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum Hold {
+    Hover,
+    Focus,
 }
 
 impl Render for Layer {
@@ -175,8 +209,10 @@ impl Render for Layer {
                     .debug_selector(|| "toast".into())
                     // Nothing behind it takes the pointer.
                     .occlude()
+                    // Focus on its action holds it open, as the pointer does.
+                    .track_focus(&self.focus)
                     .on_hover(move |hovered, _, cx| {
-                        this.update(cx, |this, cx| this.set_hovered(*hovered, cx))
+                        this.update(cx, |this, cx| this.set_held(Hold::Hover, *hovered, cx))
                             .ok();
                     })
                     .relative()

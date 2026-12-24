@@ -13,7 +13,7 @@ pub(crate) fn page() -> Page {
         "Toast",
         "Says what just happened, at the bottom of the window, then goes after six seconds: a \
          change made somewhere the eye isn't, with a way to undo it. One at a time; a new one \
-         replaces it. The pointer on it holds it open, and its action is reached with Tab. \
+         replaces it. The pointer on it, or focus on its action (reached with Tab), holds it open. \
          Screen readers read it out when it appears.",
     )
     .not_for(

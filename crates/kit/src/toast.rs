@@ -142,7 +142,7 @@ fn shadow(dark: bool) -> Vec<BoxShadow> {
 }
 
 /// Shows `toast` at the bottom of the window, in place of any open one. It goes
-/// by itself after [`layer::LIFETIME`], waiting while the pointer is on it.
+/// by itself after [`layer::LIFETIME`], waiting while the pointer is on it or focus is in it.
 /// A closure, as an open toast is built again on every frame.
 ///
 /// The window's root view must be a `gpui_kit::base::Root`; in any other

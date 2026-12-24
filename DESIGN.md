@@ -98,7 +98,7 @@ Flat, with hairlines. Of the panels, only those over other content have a shadow
 
 ## Toasts
 
-For something that just happened where the eye wasn't, with a way to take it back: "Moved ✦ ← from Left half · Undo". One line, at the bottom of the window, gone after six seconds; the pointer on it holds it. One at a time: a new one replaces it.
+For something that just happened where the eye wasn't, with a way to take it back: "Moved ✦ ← from Left half · Undo". One line, at the bottom of the window, gone after six seconds; the pointer on it, or focus on its action, holds it. One at a time: a new one replaces it.
 
 Not for state that stays true. That is marked on the thing itself, so it is still there after the toast goes: an unbound shortcut's dashed "Record", a changed one's Reset.
 
