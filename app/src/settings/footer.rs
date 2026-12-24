@@ -1,50 +1,112 @@
-//! Permissions: a strip under the header while one is missing, and
+//! Permissions: a strip under the header while they are being set up, and
 //! "Permissions granted" in the footer beside launch at login.
 
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, Div, FontWeight, ParentElement, Styled, div, px};
-use kit::{ActiveTheme, Button, ButtonSize, Status, StatusDot, Theme, Toggle};
+use gpui_kit::{Context, Div, FontWeight, ParentElement, Pixels, Styled, div, px};
+use kit::{ActiveTheme, Button, ButtonSize, Keycap, Status, StatusDot, Theme, Toggle};
 use platform::login_item;
 
 use super::Settings;
-use super::view::muted;
+use super::shortcuts::key;
+use super::status::{Permission, Strip};
+use super::view::{column, muted};
+use crate::catalog::ACTIONS;
+use crate::config::Config;
+
+/// Row height in the strip.
+const STRIP_ROW: Pixels = px(40.);
+
+/// "**What** — why", on one line.
+fn sentence(what: &'static str, why: &'static str, t: &Theme) -> Div {
+    div()
+        .flex()
+        .items_baseline()
+        .gap(t.space.xs)
+        .text_size(t.text.label)
+        .child(div().font_weight(FontWeight::MEDIUM).child(what))
+        .child(
+            div()
+                .text_color(t.colors.text_muted)
+                .child(format!("— {why}")),
+        )
+}
+
+/// A row per missing permission. The first has the window's only primary
+/// button.
+fn attention(missing: &[Permission], t: &Theme) -> Div {
+    let red = t.colors.red;
+    let rows = missing.iter().enumerate().map(|(ix, &permission)| {
+        let id = ("allow", permission as usize);
+        let button = if ix == 0 {
+            Button::primary(id)
+        } else {
+            Button::outline(id)
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.md)
+            .h(STRIP_ROW)
+            .child(StatusDot::new(
+                ("status", permission as usize),
+                Status::Error,
+            ))
+            .child(
+                sentence(permission.off(), permission.why(), t)
+                    .flex_1()
+                    .min_w_0(),
+            )
+            .child(
+                button
+                    .child(permission.allow())
+                    .on_click(move |_, _, cx| permission.request(cx)),
+            )
+    });
+    column()
+        .flex_none()
+        .py(px(3.))
+        .pl(t.space.md)
+        .pr(px(9.))
+        .rounded(t.radius.lg)
+        .border_1()
+        .border_color(red.opacity(0.28))
+        .bg(red.opacity(if t.mode.is_dark() { 0.10 } else { 0.06 }))
+        .children(rows)
+}
+
+/// Shortcuts are on, and one to try. No box: nothing is wrong.
+fn ready(config: &Config, t: &Theme) -> Div {
+    let first = ACTIONS.iter().find_map(|info| config.key_for(info.action));
+    let row = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(t.space.sm)
+        .h(STRIP_ROW)
+        .child(StatusDot::new("ready", Status::Ok));
+    match first {
+        Some(bound) => row
+            .child(sentence("Shortcuts are on", "hold Caps Lock and press", t))
+            .child(Keycap::new("try", key(bound))),
+        None => row.child(
+            div()
+                .text_size(t.text.label)
+                .font_weight(FontWeight::MEDIUM)
+                .child("Shortcuts are on"),
+        ),
+    }
+}
 
 impl Settings {
-    /// A strip under the header while a permission is missing; the window's
-    /// only primary button.
-    pub(super) fn attention(&self, t: &Theme) -> Option<Div> {
-        let (what, why, pane) = self.status.missing()?;
-        let c = t.colors;
+    /// Under the header: each missing permission, or that shortcuts are on
+    /// once the last is granted.
+    pub(super) fn strip(&self, cx: &Context<Self>) -> Option<Div> {
+        let t = cx.theme();
         Some(
-            div()
-                .flex()
-                .items_center()
-                .gap(t.space.md)
-                .flex_none()
-                .h(px(48.))
-                .pl(t.space.md)
-                .pr(px(9.))
-                .rounded(t.radius.lg)
-                .border_1()
-                .border_color(c.red.opacity(0.28))
-                .bg(c.red.opacity(if t.mode.is_dark() { 0.10 } else { 0.06 }))
-                .child(StatusDot::new("status", Status::Error))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_baseline()
-                        .gap(t.space.xs)
-                        .text_size(t.text.label)
-                        .child(div().font_weight(FontWeight::MEDIUM).child(what))
-                        .child(div().text_color(c.text_muted).child(format!("— {why}"))),
-                )
-                .child(
-                    Button::primary("open-settings")
-                        .child("Open Settings")
-                        .on_click(move |_, _, cx| cx.open_url(pane)),
-                ),
+            match Strip::of(self.status, self.setup, self.shortcuts_on)? {
+                Strip::Missing(missing) => attention(&missing, t),
+                Strip::Ready => ready(cx.global::<Config>(), t),
+            },
         )
     }
 

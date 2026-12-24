@@ -5,7 +5,9 @@
 //! ```
 //!
 //! Writes `app/screenshots/settings-{light,dark}.png` with Input Monitoring
-//! missing, `settings-granted-{light,dark}.png` with everything granted, then
+//! missing, `settings-first-run-{light,dark}.png` with both missing,
+//! `settings-ready-{light,dark}.png` just after both were granted,
+//! `settings-granted-{light,dark}.png` with everything granted, then
 //! `settings-config-swap.png` after replacing the `Config` global (checks the
 //! shortcuts list re-renders; Accessibility missing, launch at login
 //! unavailable), `settings-recording-{light,dark}.png` (a row recording,
@@ -85,8 +87,24 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
         login: login_item::Status::Enabled,
         login_available: true,
     };
-    for (status, prefix) in [(missing, "settings"), (granted, "settings-granted")] {
-        cx.update(|cx| view.update(cx, |v, cx| v.force_status(status, cx)));
+    let first_run = Snapshot {
+        accessibility: false,
+        input_monitoring: false,
+        login: login_item::Status::NotRegistered,
+        login_available: true,
+    };
+    for (status, ready, prefix) in [
+        (missing, false, "settings"),
+        (first_run, false, "settings-first-run"),
+        (granted, true, "settings-ready"),
+        (granted, false, "settings-granted"),
+    ] {
+        cx.update(|cx| {
+            view.update(cx, |v, cx| {
+                v.force_status(status, cx);
+                v.force_ready(ready, cx);
+            })
+        });
         for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
             cx.update(|cx| Theme::new(mode).apply(cx));
             shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;

@@ -1,4 +1,4 @@
-//! The settings view: header, a permissions strip when one is missing,
+//! The settings view: header, a strip while permissions are being set up,
 //! shortcuts grouped Snap / Window / Display, and a footer.
 
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use kit::{ActiveTheme, Theme, Toast};
 use super::recorder::{Plain, Recorder};
 use super::status::{self, Snapshot};
 use crate::config::Config;
-use crate::hyper::Recording;
+use crate::hyper::{self, Recording};
 use crate::state::AppState;
 
 /// Traffic lights' inset from the window's top-left corner. AppKit sizes its
@@ -26,6 +26,10 @@ const TITLEBAR: Pixels = px(40.);
 
 pub struct Settings {
     pub(super) status: Snapshot,
+    /// A permission was missing at some point while this window was open.
+    pub(super) setup: bool,
+    /// Hyper runs, as of the last poll.
+    pub(super) shortcuts_on: bool,
     /// Snapshot mode pins `status` and the recorder.
     pub(super) frozen: bool,
     pub(super) recorder: Recorder,
@@ -75,8 +79,11 @@ impl Settings {
                 }
             }),
         ];
+        let status = Snapshot::read();
         Self {
-            status: Snapshot::read(),
+            status,
+            setup: !status.missing().is_empty(),
+            shortcuts_on: hyper::off(cx).is_none(),
             frozen: false,
             recorder: Recorder::default(),
             capture: None,
@@ -203,7 +210,7 @@ impl Render for Settings {
                     })
                     .child(self.header(&t)),
             )
-            .children(self.attention(&t))
+            .children(self.strip(cx))
             .child(self.shortcuts(cx))
             .child(div().flex_1())
             .child(self.footer(cx))

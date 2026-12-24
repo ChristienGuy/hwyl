@@ -160,6 +160,15 @@ pub fn off(cx: &App) -> Option<Off> {
     }
 }
 
+/// Hyper would run but for a missing permission.
+pub fn needs_permissions(cx: &App) -> bool {
+    waits_on_permissions(off(cx), permissions_ready())
+}
+
+fn waits_on_permissions(off: Option<Off>, granted: bool) -> bool {
+    off == Some(Off::NotStarted) && !granted
+}
+
 /// While alive, Hyper + any key is recorded (reported as [`Chord::Record`])
 /// instead of run. Dropping it, as a closing settings window does, ends that.
 pub struct Recording(Option<ChordKeys>);
@@ -191,7 +200,7 @@ fn permissions_ready() -> bool {
 }
 
 impl Hyper {
-    /// Not yet running; call `resume` to request permissions and start the tap.
+    /// Not yet running; call `resume` to start the tap.
     /// Chords are Hyper + a member of `keys`.
     pub fn new(keys: ChordKeys, on_chord: impl Fn(Chord) + Send + Sync + 'static) -> Self {
         install_restore_hooks();
@@ -221,15 +230,11 @@ impl Hyper {
         if self.tap.is_some() {
             return Ok(());
         }
-        // Ask for both up front: macOS only lists an app under Input Monitoring
-        // once it has requested access, so don't bail before requesting it.
-        let accessibility = permissions::accessibility_trusted(true);
-        let input_monitoring =
-            permissions::input_monitoring_granted() || permissions::request_input_monitoring();
-        if !accessibility {
+        // Never prompts: settings says why first, then asks on a click.
+        if !permissions::accessibility_trusted(false) {
             return Err(StartError::Accessibility);
         }
-        if !input_monitoring {
+        if !permissions::input_monitoring_granted() {
             return Err(StartError::InputMonitoring);
         }
         hidutil::apply().map_err(StartError::Hidutil)?;
@@ -303,4 +308,21 @@ fn install_restore_hooks() {
             eprintln!("helm: couldn't start signal thread: {e}");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asks_for_permissions_only_when_hyper_waits_on_them() {
+        assert!(waits_on_permissions(Some(Off::NotStarted), false));
+        // The tap failed for another reason.
+        assert!(!waits_on_permissions(Some(Off::NotStarted), true));
+        assert!(!waits_on_permissions(None, true));
+        for granted in [false, true] {
+            assert!(!waits_on_permissions(Some(Off::Disabled), granted));
+            assert!(!waits_on_permissions(Some(Off::Paused), granted));
+        }
+    }
 }

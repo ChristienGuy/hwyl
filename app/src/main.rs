@@ -42,7 +42,8 @@ fn main() {
         let on_chord = actions::chord_handler(cx);
         hyper::init(cx, on_chord);
         actions::run_cli(cx);
-        if std::env::args().any(|a| a == "--open-settings") {
+        // With a permission missing, settings says what to do.
+        if std::env::args().any(|a| a == "--open-settings") || hyper::needs_permissions(cx) {
             settings::open(cx);
         }
         log::info!("helm {} running", env!("CARGO_PKG_VERSION"));
