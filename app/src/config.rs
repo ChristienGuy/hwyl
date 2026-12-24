@@ -247,8 +247,25 @@ fn edit_file(
 
 /// Writes `text` to `path` in one step (temp file + rename), through a
 /// symlink if `path` is one, so readers never see half a file.
+/// Where a write to `path` lands: through symlinks, even to a target that
+/// doesn't exist yet, so a dotfiles link is never replaced by a plain file.
+fn write_target(path: &Path) -> PathBuf {
+    let mut target = path.to_owned();
+    // A loop of links gives up and writes over the last one.
+    for _ in 0..16 {
+        match std::fs::read_link(&target) {
+            Ok(next) => {
+                let dir = target.parent().unwrap_or(Path::new("/"));
+                target = dir.join(next);
+            }
+            Err(_) => break,
+        }
+    }
+    target
+}
+
 fn write_replacing(path: &Path, text: &str) -> anyhow::Result<()> {
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let target = write_target(path);
     let dir = target.parent().unwrap_or(Path::new("/"));
     std::fs::create_dir_all(dir)?;
     let name = target.file_name().unwrap_or_default().to_string_lossy();
@@ -683,6 +700,18 @@ maximise = "t"
         assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
         assert_eq!(
             std::fs::read_to_string(&real).unwrap(),
+            "[bindings]\ncentre = \"none\"\n"
+        );
+
+        // A link to a file not made yet, relative: the target is created.
+        let later = dir.join("dotfiles");
+        std::fs::create_dir_all(&later).unwrap();
+        let dangling = dir.join("dangling.toml");
+        std::os::unix::fs::symlink("dotfiles/helm.toml", &dangling).unwrap();
+        set_binding(&dangling, Action::Centre, None).unwrap();
+        assert!(std::fs::symlink_metadata(&dangling).unwrap().is_symlink());
+        assert_eq!(
+            std::fs::read_to_string(later.join("helm.toml")).unwrap(),
             "[bindings]\ncentre = \"none\"\n"
         );
 
