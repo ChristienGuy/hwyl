@@ -24,6 +24,10 @@ bundle:
 release:
     scripts/release.sh
 
+# Finish a release that stopped after its DMG was sent to Apple, optionally by submission ID
+release-resume *id:
+    scripts/release.sh --resume {{id}}
+
 # `just release` without the Apple account: signed with "Helm Dev", not notarized, nothing uploaded
 release-dry-run:
     scripts/release.sh --dry-run

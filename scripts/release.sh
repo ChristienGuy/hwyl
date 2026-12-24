@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Developer ID signed, notarized, stapled DMG in target/dist. Setup is in README.md.
-# --dry-run: same bundle and DMG, signed with the local dev identity; no Apple account, no upload.
+#
+# usage: release.sh                 build, sign, notarize, verify
+#        release.sh --resume [ID]   carry on after the DMG was sent to Apple
+#        release.sh --dry-run       same bundle and DMG, signed with the local dev identity;
+#                                   no Apple account, no upload
 #
 # DEVELOPER_ID    signing identity (name or SHA-1); needed only if the keychain has several
 # NOTARY_PROFILE  notarytool keychain profile
@@ -9,12 +13,22 @@ set -euo pipefail
 : "${APP_NAME:?run this through just}" "${DEV_IDENTITY:?}" "${NOTARY_PROFILE:?}"
 DIST=target/dist
 
-dry_run=false
+mode=release
 case "${1:-}" in
     "") ;;
-    --dry-run) dry_run=true ;;
-    *) echo "usage: release.sh [--dry-run]" >&2; exit 2 ;;
+    --dry-run) mode=dry-run ;;
+    --resume) mode=resume ;;
+    *) echo "usage: release.sh [--dry-run | --resume [submission ID]]" >&2; exit 2 ;;
 esac
+given_id="${2:-}"
+
+# Holds everything until the DMG has passed and moves to $DIST. Survives a failure once the DMG
+# has been sent to Apple:
+#   version, commit   what is being released
+#   submitted         exists from just before the upload
+#   submission-id     Apple's ID, once known
+work="$DIST/unfinished"
+if [ $mode = dry-run ]; then work="$DIST/dry-run-work"; fi
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -55,21 +69,97 @@ $(sed 's/^/      /' <<<"$output")
     fi
 }
 
-if $dry_run; then
-    identity="$DEV_IDENTITY"
-    timestamp=--timestamp=none
-    suffix=-dry-run
-    # Without -v: a self-signed identity isn't trusted, but signs.
-    if ! grep -qF "\"$DEV_IDENTITY\"" <<<"$(security find-identity -p codesigning)"; then
-        problems+=("No \"$DEV_IDENTITY\" identity in the keychain. Create it: just cert")
+# Sets $version, or reports why it can't.
+check_lock() {
+    local output
+    if output="$(cargo metadata --locked --format-version 1 2>&1 >/dev/null)"; then
+        version="$(cargo pkgid --locked -p helm | sed 's/.*[@#]//')"
+    elif grep -qF -- --locked <<<"$output"; then
+        problems+=("Cargo.lock is out of date, as after a version bump.
+    Update it: cargo update --workspace
+    Then commit Cargo.toml and Cargo.lock.")
+    else
+        problems+=("cargo can't read the workspace. It said:
+$(sed 's/^/      /' <<<"$output")")
     fi
-else
-    identity=
-    timestamp=--timestamp
-    suffix=
-    find_developer_id
-    check_notary_profile
-fi
+}
+
+check_not_released() {
+    if [ -e "$DIST/$APP_NAME-$version.dmg" ]; then
+        problems+=("$DIST/$APP_NAME-$version.dmg already exists.
+    New release: bump \`version\` in Cargo.toml (see README).
+    Never published it? Move or delete that file first.")
+    fi
+}
+
+check_no_tag() {
+    local tag="v$version" remote
+    if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
+        problems+=("The tag $tag already exists here, so $version has been released.
+    New release: bump \`version\` in Cargo.toml (see README).")
+    elif ! remote="$(git ls-remote origin "refs/tags/$tag" 2>&1)"; then
+        problems+=("Can't ask origin whether the tag $tag exists. Check the connection and try again. git said:
+$(sed 's/^/      /' <<<"$remote")")
+    elif [ -n "$remote" ]; then
+        problems+=("The tag $tag already exists on origin, so $version has been released.
+    New release: bump \`version\` in Cargo.toml (see README).")
+    fi
+}
+
+check_clean_tree() {
+    local changes
+    changes="$(git status --porcelain)"
+    if [ -n "$changes" ]; then
+        problems+=("The working tree has changes that aren't in a commit. Commit or remove them:
+$(sed 's/^/      /' <<<"$changes")")
+    fi
+}
+
+check_nothing_unfinished() {
+    if [ -e "$work/submitted" ]; then
+        problems+=("$(cat "$work/version") was sent to Apple but not finished.
+    Finish it:  just release-resume
+    Or drop it: rm -r $work")
+    fi
+}
+
+identity=
+version=
+case $mode in
+    release)
+        find_developer_id
+        check_notary_profile
+        check_clean_tree
+        check_nothing_unfinished
+        check_lock
+        if [ -n "$version" ]; then
+            check_not_released
+            check_no_tag
+        fi
+        timestamp=--timestamp
+        name="$APP_NAME-$version.dmg"
+        ;;
+    resume)
+        if ! [ -e "$work/submitted" ]; then
+            echo "Nothing to resume: no DMG in $work was sent to Apple." >&2
+            exit 1
+        fi
+        version="$(cat "$work/version")"
+        check_notary_profile
+        check_not_released
+        name="$APP_NAME-$version.dmg"
+        ;;
+    dry-run)
+        identity="$DEV_IDENTITY"
+        # Without -v: a self-signed identity isn't trusted, but signs.
+        if ! grep -qF "\"$DEV_IDENTITY\"" <<<"$(security find-identity -p codesigning)"; then
+            problems+=("No \"$DEV_IDENTITY\" identity in the keychain. Create it: just cert")
+        fi
+        check_lock
+        timestamp=--timestamp=none
+        name="$APP_NAME-$version-dry-run.dmg"
+        ;;
+esac
 
 if [ ${#problems[@]} -gt 0 ]; then
     echo "Can't release yet:" >&2
@@ -77,87 +167,167 @@ if [ ${#problems[@]} -gt 0 ]; then
     exit 1
 fi
 
-# --- Build ---
-
-# The DMG only gets its final name in $DIST once everything has passed.
-work="$DIST/work"
-stage="$work/root"
+dmg="$work/$APP_NAME-$version-unfinished.dmg"
 mount="$(mktemp -d)"
 mounted=false
+rejected=false
+finished=false
+
 unmount() {
     if $mounted; then hdiutil detach "$mount" -quiet || hdiutil detach "$mount" -force; fi
     mounted=false
 }
+
+how_to_resume() {
+    local resume="NOTARY_PROFILE=$NOTARY_PROFILE just release-resume" id
+    printf '\nNot finished. The DMG is kept as %s\n' "$PWD/$dmg"
+    if $rejected; then
+        echo "Apple rejected it (log above). Fix that and commit, then delete it and release again:"
+        echo "    rm -r $work"
+    elif [ -s "$work/submission-id" ]; then
+        id="$(cat "$work/submission-id")"
+        echo "Submission ID: $id"
+        echo "    status:   xcrun notarytool info $id --keychain-profile $NOTARY_PROFILE"
+        echo "    carry on: $resume"
+    else
+        echo "Apple may or may not have received it. See if $(basename "$dmg") is listed:"
+        echo "    xcrun notarytool history --keychain-profile $NOTARY_PROFILE"
+        echo "    listed:     $resume <its ID>"
+        echo "    not listed: $resume    (uploads it again)"
+    fi
+}
+
 cleanup() {
     unmount
     rmdir "$mount" 2>/dev/null || true
-    rm -rf "$work"
+    if ! $finished && [ $mode != dry-run ] && [ -e "$work/submitted" ]; then
+        how_to_resume >&2
+    else
+        rm -rf "${work:?}"
+    fi
 }
 trap cleanup EXIT
 
-rm -rf "$work"
-mkdir -p "$stage"
+# --- Steps ---
 
-step "Bundle"
-app="$stage/$APP_NAME.app"
-scripts/bundle.sh "$app" "$identity" "$timestamp"
-version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
-bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
+build() {
+    local stage="$work/root" app bundle_id
+    rm -rf "${work:?}"
+    mkdir -p "$stage"
+    echo "$version" > "$work/version"
+    git rev-parse HEAD > "$work/commit"
 
-step "Disk image"
-name="$APP_NAME-$version$suffix.dmg"
-dmg="$work/$name"
-ln -s /Applications "$stage/Applications"
-hdiutil create -volname "$APP_NAME" -srcfolder "$stage" -format UDZO -ov "$dmg"
-codesign --force "$timestamp" --sign "$identity" --identifier "$bundle_id.dmg" "$dmg"
+    step "Bundle"
+    app="$stage/$APP_NAME.app"
+    scripts/bundle.sh "$app" "$identity" "$timestamp"
+    bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
 
-# --- Notarize ---
+    step "Disk image"
+    ln -s /Applications "$stage/Applications"
+    hdiutil create -volname "$APP_NAME" -srcfolder "$stage" -format UDZO -ov "$dmg"
+    codesign --force "$timestamp" --sign "$identity" --identifier "$bundle_id.dmg" "$dmg"
+    rm -rf "${stage:?}"
+}
 
-if ! $dry_run; then
-    step "Notarize (usually minutes, sometimes an hour)"
-    status=
-    id=
-    # The JSON arrives once Apple has finished; its status decides, not just the exit code.
-    result="$(xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" \
-        --wait --output-format json)" || true
-    echo "$result"
-    status="$(plutil -extract status raw - <<<"$result" 2>/dev/null)" || status=
-    id="$(plutil -extract id raw - <<<"$result" 2>/dev/null)" || id=
-    if [ "$status" != Accepted ]; then
-        echo "Not notarized: status \"${status:-none}\"." >&2
-        if [ -n "$id" ]; then
-            xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" >&2 || true
-        fi
+json_field() { plutil -extract "$1" raw - 2>/dev/null || true; }
+
+submit() {
+    local result id
+    step "Send to Apple"
+    # From here on a failure keeps the DMG: Apple may have it even if the answer gets lost.
+    touch "$work/submitted"
+    if ! result="$(xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --output-format json)"; then
+        echo "The upload failed. notarytool said: $result" >&2
         exit 1
     fi
-    xcrun stapler staple "$dmg"
-fi
+    id="$(json_field id <<<"$result")"
+    if [ -z "$id" ]; then
+        echo "No submission ID in notarytool's answer: $result" >&2
+        exit 1
+    fi
+    echo "$id" > "$work/submission-id"
+}
 
-# --- Verify what people will download ---
+wait_for_apple() {
+    local id result status
+    id="$(cat "$work/submission-id")"
+    step "Notarize (usually minutes, sometimes an hour)"
+    echo "submission ID: $id"
+    # The status decides, not only the exit code.
+    result="$(xcrun notarytool wait "$id" --keychain-profile "$NOTARY_PROFILE" --output-format json)" || true
+    echo "$result"
+    status="$(json_field status <<<"$result")"
+    case "$status" in
+        Accepted) ;;
+        Invalid | Rejected)
+            rejected=true
+            echo "Not notarized: $status. Apple's log:" >&2
+            xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+            exit 1
+            ;;
+        *)
+            echo "No answer from Apple yet: status \"${status:-unknown}\"." >&2
+            exit 1
+            ;;
+    esac
+}
 
-step "Verify"
-hdiutil verify -quiet "$dmg"
-codesign --verify --strict --verbose=2 "$dmg"
-hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$mount" -quiet
-mounted=true
-codesign --verify --deep --strict --verbose=2 "$mount/$APP_NAME.app"
-[ "$(readlink "$mount/Applications")" = /Applications ]
-if ! $dry_run; then
-    xcrun stapler validate "$dmg"
-    spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
-    spctl --assess --type execute --verbose=2 "$mount/$APP_NAME.app"
+staple() {
+    local attempt
+    step "Staple"
+    # Apple's ticket can take a moment to appear.
+    for attempt in 1 2 3 4 5; do
+        if [ "$attempt" -gt 1 ]; then sleep 20; fi
+        if xcrun stapler staple "$dmg"; then return; fi
+    done
+    echo "Couldn't staple the ticket after $attempt tries." >&2
+    exit 1
+}
+
+# What people will download.
+verify() {
+    local app="$mount/$APP_NAME.app"
+    step "Verify"
+    hdiutil verify -quiet "$dmg"
+    codesign --verify --strict --verbose=2 "$dmg"
+    hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$mount" -quiet
+    mounted=true
+    codesign --verify --deep --strict --verbose=2 "$app"
+    [ "$(readlink "$mount/Applications")" = /Applications ]
+    [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]
+    if [ $mode != dry-run ]; then
+        xcrun stapler validate "$dmg"
+        spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+        spctl --assess --type execute --verbose=2 "$app"
+    fi
+    arch="$(lipo -archs "$app/Contents/MacOS/helm")"
+    unmount
+}
+
+# --- Run ---
+
+# An older dry-run DMG would look like this run's, should it fail.
+if [ $mode = dry-run ]; then rm -f "${DIST:?}/${name:?}"; fi
+if [ $mode != resume ]; then build; fi
+if [ $mode != dry-run ]; then
+    if [ -n "$given_id" ]; then echo "$given_id" > "$work/submission-id"; fi
+    if ! [ -s "$work/submission-id" ]; then submit; fi
+    wait_for_apple
+    staple
 fi
-arch="$(lipo -archs "$mount/$APP_NAME.app/Contents/MacOS/helm")"
-unmount
-mv -f "$dmg" "$DIST/$name"
-dmg="$PWD/$DIST/$name"
+verify
+
+commit="$(cat "$work/commit")"
+mv "$dmg" "$DIST/$name"
+finished=true
 
 step "Done"
-if $dry_run; then
+if [ $mode = dry-run ]; then
     echo "Dry run: not Developer ID signed, not notarized. Don't share this DMG."
 fi
-echo "dmg      $dmg"
+echo "dmg      $PWD/$DIST/$name"
 echo "version  $version"
+echo "commit   $commit"
 echo "arch     $arch"
 # Taken after stapling, which changes the file.
-echo "sha256   $(shasum -a 256 "$dmg" | cut -d' ' -f1)"
+echo "sha256   $(shasum -a 256 "$DIST/$name" | cut -d' ' -f1)"

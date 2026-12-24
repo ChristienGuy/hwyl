@@ -51,7 +51,14 @@ Once per Mac:
    xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <team ID>
    ```
 
-Each release: bump `version` in `Cargo.toml`, then `just release`.
+Each release:
+
+1. Bump `version` in `Cargo.toml`.
+2. `cargo update --workspace`, which puts the new version in `Cargo.lock` and changes nothing else.
+3. Commit both files.
+4. `just release`. It refuses uncommitted changes, and a version that already has a DMG in `target/dist` or a `v<version>` tag here or on origin.
+
+If it stops after sending the DMG to Apple, it keeps the DMG in `target/dist/unfinished` and prints how to carry on: `just release-resume` waits, staples and verifies without building again.
 
 - `DEVELOPER_ID=<name or SHA-1>` picks a certificate when there are several; `NOTARY_PROFILE=<name>` uses another notarytool profile.
 - `just release-dry-run` makes the same DMG signed with "Helm Dev", without an Apple account or upload. For testing the packaging only.
