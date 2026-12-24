@@ -44,12 +44,12 @@
 //!    click the Terminal window, release Caps, click back. Type `A`: plain
 //!    `A`, not ⌃⌥⇧⌘A (the F18 keyUp was hidden from the tap).
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{NonNull, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -329,9 +329,42 @@ pub struct HyperTap {
     run_loop: SendRunLoop,
     stop: Arc<AtomicBool>,
     enabled: Arc<AtomicBool>,
+    beats: Arc<AtomicU64>,
+    pulse: Cell<Pulse>,
     thread: Option<JoinHandle<()>>,
     /// Disconnects when the thread ends.
     ended: mpsc::Receiver<()>,
+}
+
+/// Whether the tap thread still turns its loop, by how many [`HyperTap::check`]s
+/// in a row found no beat since the one before.
+///
+/// Counted in checks, not time, so a sleep, or the app being slowed down as a
+/// whole, isn't mistaken for a stuck thread: each check wakes the thread, which
+/// has until the next one to answer.
+#[derive(Debug, Clone, Copy, Default)]
+struct Pulse {
+    beats: u64,
+    missed: u32,
+}
+
+impl Pulse {
+    /// A thread this late (6 s at the app's 2 s checks) isn't just busy: its
+    /// callback takes far less, or macOS switches the tap off.
+    const STUCK: u32 = 3;
+
+    fn check(self, beats: u64) -> Self {
+        let missed = if beats == self.beats {
+            self.missed + 1
+        } else {
+            0
+        };
+        Pulse { beats, missed }
+    }
+
+    fn is_stuck(self) -> bool {
+        self.missed >= Self::STUCK
+    }
 }
 
 /// How long stopping waits for the tap thread before leaving it behind.
@@ -362,6 +395,8 @@ impl HyperTap {
         let thread_stop = stop.clone();
         let enabled = Arc::new(AtomicBool::new(false));
         let thread_enabled = enabled.clone();
+        let beats = Arc::new(AtomicU64::new(0));
+        let thread_beats = beats.clone();
         let (alive, ended) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("helm-hyper-tap".into())
@@ -372,6 +407,7 @@ impl HyperTap {
                     Box::new(on_chord),
                     thread_stop,
                     thread_enabled,
+                    thread_beats,
                     tx,
                 )
             })
@@ -381,6 +417,8 @@ impl HyperTap {
                 run_loop,
                 stop,
                 enabled,
+                beats,
+                pulse: Cell::default(),
                 thread: Some(thread),
                 ended,
             }),
@@ -396,9 +434,18 @@ impl HyperTap {
     }
 
     /// Whether macOS delivers events to the tap, as of the last half second.
-    /// It switches a tap off when a permission is taken away.
+    /// It switches a tap off when a permission is taken away. Also `false`
+    /// once [`HyperTap::check`] finds the thread stuck.
     pub fn enabled(&self) -> bool {
-        self.enabled.load(Ordering::SeqCst)
+        self.enabled.load(Ordering::SeqCst) && !self.pulse.get().is_stuck()
+    }
+
+    /// See whether the tap thread answered the last check, and wake it to
+    /// answer this one. Call every couple of seconds.
+    pub fn check(&self) {
+        let beats = self.beats.load(Ordering::SeqCst);
+        self.pulse.set(self.pulse.get().check(beats));
+        self.run_loop.0.stop();
     }
 
     /// Remove the tap and join its thread, waiting at most [`STOP_TIMEOUT`].
@@ -435,6 +482,7 @@ fn run_tap(
     on_chord: Box<dyn Fn(Chord) + Send>,
     stop: Arc<AtomicBool>,
     enabled: Arc<AtomicBool>,
+    beats: Arc<AtomicU64>,
     started: mpsc::Sender<Result<SendRunLoop, Error>>,
 ) {
     let ctx = Box::new(Ctx {
@@ -481,6 +529,7 @@ fn run_tap(
     // Timed slices so a `stop()` racing the first `run_in_mode` can't hang.
     while !stop.load(Ordering::SeqCst) {
         CFRunLoop::run_in_mode(default, 0.5, false);
+        beats.fetch_add(1, Ordering::SeqCst);
         enabled.store(CGEvent::tap_is_enabled(&port), Ordering::SeqCst);
     }
 
@@ -556,6 +605,18 @@ unsafe extern "C-unwind" fn tap_callback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thread_is_stuck_after_three_silent_checks() {
+        let mut pulse = Pulse::default().check(1);
+        for _ in 0..2 {
+            pulse = pulse.check(1);
+            assert!(!pulse.is_stuck());
+        }
+        // Any answer clears it.
+        assert!(!pulse.check(2).check(2).is_stuck());
+        assert!(pulse.check(1).is_stuck());
+    }
 
     #[test]
     fn stopping_waits_for_the_thread_but_not_forever() {

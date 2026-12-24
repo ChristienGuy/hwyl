@@ -78,10 +78,7 @@ impl Permission {
     /// Ask macOS, which adds the app to the pane's list, and open the pane.
     /// Both, as macOS doesn't always show its prompt again once refused.
     pub fn request(self, cx: &mut App) {
-        // Not for `--no-hyper`, which never finishes setting up.
-        if hyper::off(cx) != Some(Off::Disabled) {
-            setup::begin();
-        }
+        begin_setup(cx);
         let pane = match self {
             Permission::Accessibility => {
                 permissions::accessibility_trusted(true);
@@ -95,6 +92,21 @@ impl Permission {
         };
         cx.open_url(pane);
     }
+}
+
+/// Have the next launch open this window, until shortcuts are seen to be on.
+/// Not for `--no-hyper`, where they never are.
+fn begin_setup(cx: &App) {
+    if hyper::off(cx) != Some(Off::Disabled) {
+        setup::begin();
+    }
+}
+
+/// Quits as the menu does, so Caps Lock is given back on the way. The new
+/// launch says in this window how it went.
+pub fn quit_and_reopen(cx: &mut App) {
+    begin_setup(cx);
+    cx.restart();
 }
 
 /// Set once this process asked for Input Monitoring. macOS may not tell a

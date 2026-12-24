@@ -11,7 +11,7 @@ use platform::login_item;
 
 use super::Settings;
 use super::shortcuts::key;
-use super::status::{Permission, Strip};
+use super::status::{Permission, Strip, quit_and_reopen};
 use super::view::{column, muted};
 use crate::catalog::ACTIONS;
 use crate::config::Config;
@@ -129,11 +129,10 @@ fn failed(t: &Theme) -> Div {
     ))
 }
 
-/// Quits as the menu does, so Caps Lock is given back on the way.
 fn reopen_button(button: Button) -> Button {
     button
         .child("Quit & Reopen")
-        .on_click(|_, _, cx| cx.restart())
+        .on_click(|_, _, cx| quit_and_reopen(cx))
 }
 
 /// Shortcuts are on, and one to try. No box: nothing is wrong.
