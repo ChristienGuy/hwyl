@@ -29,6 +29,7 @@ given_id="${2:-}"
 #                     it, so a submission can be matched to this DMG
 #   submitted         exists from just before the upload
 #   submission-id     Apple's ID, once known to be for this DMG
+#   notices/          the licence notices that went into the app
 work="$DIST/unfinished"
 if [ $mode = dry-run ]; then work="$DIST/dry-run-work"; fi
 
@@ -125,6 +126,11 @@ check_nothing_unfinished() {
     fi
 }
 
+check_notices_tools() {
+    local output
+    if ! output="$(scripts/notices.py --check 2>&1)"; then problems+=("$output"); fi
+}
+
 identity=
 version=
 case $mode in
@@ -138,6 +144,7 @@ case $mode in
             check_not_released
             check_no_tag
         fi
+        check_notices_tools
         timestamp=--timestamp
         name="$APP_NAME-$version.dmg"
         ;;
@@ -158,6 +165,7 @@ case $mode in
             problems+=("No \"$DEV_IDENTITY\" identity in the keychain. Create it: just cert")
         fi
         check_lock
+        check_notices_tools
         timestamp=--timestamp=none
         name="$APP_NAME-$version-dry-run.dmg"
         ;;
@@ -233,12 +241,16 @@ hide_home_folder() {
 }
 
 build() {
-    local stage="$work/root" app bundle_id
+    local stage="$work/root" notices="$work/notices" app bundle_id
     rm -rf "${work:?}"
     mkdir -p "$stage"
     echo "$version" > "$work/version"
     echo "$commit" > "$work/commit"
     echo "$dmg_name" > "$work/dmg-name"
+
+    # First: quick, and a licence problem stops the release.
+    step "Third-party notices"
+    scripts/notices.py "$notices"
 
     step "Bundle"
     app="$stage/$APP_NAME.app"
@@ -246,7 +258,7 @@ build() {
     # on every switch.
     export CARGO_TARGET_DIR=target/release-build
     hide_home_folder
-    scripts/bundle.sh "$app" "$identity" "$timestamp"
+    EXTRA_RESOURCES="$notices" scripts/bundle.sh "$app" "$identity" "$timestamp"
     bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
 
     step "Disk image"
@@ -342,7 +354,7 @@ check_icon() {
 # What people will download. Before the upload, all but Apple's part: a DMG that fails here is
 # deleted, not sent. After stapling, everything on the final file.
 verify() {
-    local app="$mount/$APP_NAME.app"
+    local app="$mount/$APP_NAME.app" file
     step "Verify${1:+ ($1)}"
     hdiutil verify -quiet "$dmg"
     codesign --verify --strict --verbose=2 "$dmg"
@@ -352,6 +364,9 @@ verify() {
     [ "$(readlink "$mount/Applications")" = /Applications ]
     [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]
     check_icon "$app"
+    for file in "$work/notices"/*; do
+        cmp "$file" "$app/Contents/Resources/$(basename "$file")"
+    done
     if grep -rlaF -- "$HOME" "$app"; then
         echo "The files above contain your home folder's path, $HOME." >&2
         exit 1

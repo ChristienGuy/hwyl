@@ -32,6 +32,10 @@ release-resume *id:
 release-dry-run:
     scripts/release.sh --dry-run
 
+# Third-party licence notices in target/notices, as shipped by `just release` (needs cargo-about)
+notices:
+    scripts/notices.py target/notices
+
 # Copy the bundle to /Applications (replacing any previous copy)
 install: bundle
     -osascript -e 'tell application id "me.chrisguy.helm" to quit' 2>/dev/null
