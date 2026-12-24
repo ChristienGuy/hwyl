@@ -269,7 +269,9 @@ pub fn init(cx: &mut App) {
         });
     match watcher {
         Ok(mut w) => {
-            watch_dirs(&mut w, &targets.lock().unwrap(), &[]);
+            // A copy: `watch` may join the event thread, which takes this lock.
+            let initial = targets.lock().unwrap().clone();
+            watch_dirs(&mut w, &initial, &[]);
             cx.set_global(ConfigWatcher(w));
         }
         Err(e) => {
@@ -284,6 +286,7 @@ pub fn init(cx: &mut App) {
             while rx.try_recv().is_ok() {}
             // The symlink may now point elsewhere: watch the new target too.
             let fresh = watch_targets(&path);
+            // The guard ends with this statement, before `watch_dirs` below.
             let old = std::mem::replace(&mut *targets.lock().unwrap(), fresh.clone());
             if fresh != old {
                 cx.update(|cx| watch_dirs(&mut cx.global_mut::<ConfigWatcher>().0, &fresh, &old));
