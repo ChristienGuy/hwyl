@@ -15,6 +15,9 @@ for exact crate versions, so an update has to be read again. Each entry there ha
   add     files under resources/licenses, copied from upstream because the crate lacks them
   ship    the crate's own files to include
   skip    the crate's own files that aren't needed; say why in `why`
+  source  notices in comments of the crate's source, by the name this script prints for them:
+          "ship" includes the comments, anything else is the reason not to
+  say     a sentence the licence wants in the documentation
 """
 
 import json
@@ -54,6 +57,43 @@ ALTERNATIVES = {
     "boost": "BSL-1.0",
     "unlicense": "Unlicense",
 }
+
+# --- Notices in source comments ---
+
+# .txt: data that tables are generated from, with # comments
+CODE_FILE = re.compile(r"\.(txt|rs|metal|c|cc|cpp|h|hpp|m|mm|s|asm|inc|wgsl|glsl|hlsl)$", re.I)
+COMMENT = re.compile(r"/\*.*?\*/|(?:^[ \t]*//[^\n]*(?:\n|\Z))+", re.S | re.M)
+DATA_COMMENT = re.compile(r"(?:^#[^\n]*(?:\n|\Z))+", re.M)
+NOTICE = re.compile(
+    r"\bcopyright\b|\(c\) *\d{4}|©|all rights reserved|permission is hereby|permission to use"
+    r"|redistribution and use|spdx-license|public domain|licen[cs]ed? ?:"
+    r"|(licen[cs]ed|released|distributed|available|used) (under|by)|under [^.]{0,60}\blicen[cs]e"
+    r"|licen[cs]e (that|which) can be",
+    re.I,
+)
+# Who holds a copyright. Needs a year, a (c) or a capital: "copyright of the content" names nobody.
+HOLDER = re.compile(
+    r"(?P<mark>\b(?i:copyright)\b[\s:]*(?:\([cC]\)|©)?|©|\([cC]\))[\s:]*"
+    r"(?P<years>(?:\d{4}|present|[-–, ])*)\s*(?:(?:\([cC]\)|(?i:by))\s*)*"
+    r"(?P<who>.{2,90}?)"
+    r"(?=\.(?:\s|$)|(?i:all rights|licen[cs]ed|see the|permission|redistribution|use of this|spdx-"
+    r"|\bcopyright\b|\([cC]\)|this )|$)"
+)
+NOT_A_HOLDER = re.compile(r"(holders?|notices?|owners?|and|laws?|licen[cs]e|statement|interest|file)\b", re.I)
+# Licences a comment can name, and how the crate's own licence expression names them
+NAMED = {
+    "MIT": r"\bmit\b|permission is hereby granted, free",
+    "Apache": r"\bapache\b",
+    "BSD": r"\bbsd\b|redistribution and use",
+    "MPL": r"\bmpl\b|mozilla public",
+    "GPL": r"\b[al]?gpl|gnu (lesser |affero )?general",
+    "Zlib": r"\bzlib licen",
+    "BSL": r"boost software|\bbsl\b",
+    "ISC": r"\bisc licen",
+    "CC": r"creative ?commons|\bcc0|\bcc.by",
+    "public domain": r"public domain",
+}
+
 RULE = "=" * 80
 
 
@@ -94,12 +134,74 @@ def is_unchosen(name, crate, chosen):
     return licence in offered and licence not in chosen
 
 
+def uncomment(block):
+    lines = (re.sub(r"^\s*(/\*+!?|\*+/|\*)?\s?(//+)?!? ?", "", line) for line in block.splitlines())
+    return "\n".join(re.sub(r"\s*\*+/\s*$", "", line) for line in lines)
+
+
+def words(text):
+    """Lower-case words without years, addresses and punctuation, to compare names."""
+    return " ".join(re.findall(r"[a-z]+", re.sub(r"<[^>]*>", "", text.lower())))
+
+
+def source_notices(crate, shipped):
+    """Notices in the crate's linked source that name a holder or licence of somebody else's.
+
+    `shipped` is the licence text already shipped for the crate. Returns {name: [(place, comment)]},
+    where the name says who and which licence: the same notice in many files is one entry.
+    """
+    root = Path(crate["manifest_path"]).parent
+    known = words(" ".join([shipped, *crate["authors"], (crate["repository"] or "")]))
+    own_names = words(f"{crate['name']} {crate['repository']}").replace(" ", "")
+    licence = (crate["license"] or "").lower()
+
+    def is_known(holder):
+        name = re.sub(r"^the ", "", words(holder))
+        # "The Kurbo Authors" in kurbo
+        project = re.sub(r"( project)? (developers|authors|contributors)$", "", name)
+        own = project != name and project != "rust" and project.replace(" ", "") in own_names
+        return not name or own or f" {name} " in f" {known} "
+
+    found = {}
+    for path in sorted(root.rglob("*")):
+        parts = path.relative_to(root).parts
+        if (
+            not CODE_FILE.search(path.name)
+            or not path.is_file()
+            or parts[0] in NOT_LINKED | {"build.rs", "fuzz"}
+            or {"tests", "tests.rs", "benches"} & set(parts)
+        ):
+            continue
+        source = read(path)
+        data = path.suffix.lower() == ".txt"
+        for match in (DATA_COMMENT if data else COMMENT).finditer(source):
+            comment = re.sub(r"^# ?", "", match.group(), flags=re.M) if data else uncomment(match.group())
+            joined = " ".join(comment.split())
+            if not NOTICE.search(joined):
+                continue
+            holders = set()
+            for holder in HOLDER.finditer(joined):
+                who = holder["who"].strip(" ,;.")
+                named = (
+                    re.search(r"\d", holder["years"])
+                    or re.search(r"\([cC]\)|©", holder["mark"])
+                    or re.match(r"[A-Z]|the [A-Z]", who)
+                )
+                if named and not NOT_A_HOLDER.match(who) and not is_known(who):
+                    holders.add(words(who))
+            others = [n for n, pattern in NAMED.items()
+                      if re.search(pattern, joined, re.I) and n.lower() not in licence]
+            if holders or others:
+                name = "; ".join([*sorted(holders), *(f"[{o}]" for o in others)])
+                line = source.count("\n", 0, match.start()) + 1
+                found.setdefault(name, []).append((f"{'/'.join(parts)}:{line}", comment))
+    return found
+
+
 def licence_comments(source):
     """The licence comments of a source file: cargo-about returns the whole file."""
-    blocks = re.findall(r"/\*.*?\*/|(?:^[ \t]*//[^\n]*\n?)+", source, re.S | re.M)
-    kept = [b for b in blocks if re.search(r"copyright|permission is hereby granted", b, re.I)]
-    lines = "\n".join(kept).splitlines()
-    return "\n".join(re.sub(r"^\s*(/\*+|\*+/|\*)?\s?(//+)?!? ?", "", line) for line in lines)
+    kept = [b for b in COMMENT.findall(source) if re.search(r"copyright|permission is hereby granted", b, re.I)]
+    return "\n".join(uncomment(block) for block in kept)
 
 
 def load_reviewed(shipped, problems):
@@ -189,8 +291,6 @@ def main():
 
     for i, crate in crates.items():
         review = reviewed.get(labels[i], {})
-        for name in review.get("add", []):
-            ship(i, read(LICENSES / name))
         files = dict(licence_like_files(crate))
         for name in review.get("ship", []) + review.get("skip", []):
             if name not in files:
@@ -203,6 +303,22 @@ def main():
             elif not is_unchosen(name, crate, chosen[i]):
                 problems.append(f"{labels[i]}: unknown licence file {name}. Read it, then add it to "
                                 f"reviewed.json\n    {path}")
+        # Before `add`, which would hide the names it was added for.
+        notices = source_notices(crate, "\n".join(texts_of[i]))
+        for name in review.get("add", []):
+            ship(i, read(LICENSES / name))
+        decided = review.get("source", {})
+        for name in decided.keys() - notices.keys():
+            problems.append(f"{labels[i]}: reviewed.json names the source notice \"{name}\", which isn't there")
+        for name, places in notices.items():
+            if decided.get(name) == "ship":
+                for _, comment in places:
+                    ship(i, comment)
+            elif name not in decided:
+                place, comment = places[0]
+                more = f" and {len(places) - 1} more" if len(places) > 1 else ""
+                problems.append(f"{labels[i]}: unread notice \"{name}\" in {place}{more}. Read it, then add it "
+                                f"to `source` in reviewed.json\n    {' '.join(comment.split())[:300]}")
         if not texts_of[i]:
             problems.append(f"{labels[i]}: no licence text")
     if problems:
@@ -219,6 +335,7 @@ def main():
         "Every crate is used unmodified. Its source code, including that of crates under the\n"
         "Mozilla Public License 2.0, is available at the address next to its name.\n"
     ]
+    parts += sorted({entry["say"] + "\n" for entry in reviewed.values() if "say" in entry})
     for crate in rows:
         authors = ", ".join(re.sub(r"\s*<[^>]*>", "", a) for a in crate["authors"])
         parts.append(

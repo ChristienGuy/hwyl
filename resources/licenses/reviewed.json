@@ -1,7 +1,6 @@
 [
   {
     "crates": [
-      "accesskit 0.24.1",
       "accesskit_consumer 0.38.0",
       "accesskit_macos 0.26.3"
     ],
@@ -12,7 +11,27 @@
       "accesskit/LICENSE-MIT",
       "accesskit/LICENSE.chromium",
       "accesskit/AUTHORS"
-    ]
+    ],
+    "source": {
+      "the chromium authors; [BSD]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "accesskit 0.24.1"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "accesskit/LICENSE-MIT",
+      "accesskit/LICENSE.chromium",
+      "accesskit/AUTHORS"
+    ],
+    "source": {
+      "the kurbo authors": "ship",
+      "the chromium authors; [BSD]": "ship"
+    }
   },
   {
     "crates": [
@@ -72,7 +91,6 @@
       "objc2-quartz-core 0.3.2",
       "objc2-security 0.3.2",
       "objc2-service-management 0.3.2",
-      "objc2-uniform-type-identifiers 0.3.2",
       "objc2-user-notifications 0.3.2"
     ],
     "covers": [
@@ -83,6 +101,22 @@
       "objc2/LICENSE-0.5.txt"
     ],
     "why": "The repository only got a licence text after these versions; the 0.5 one names the earlier author."
+  },
+  {
+    "crates": [
+      "objc2-uniform-type-identifiers 0.3.2"
+    ],
+    "covers": [
+      "MIT"
+    ],
+    "add": [
+      "objc2/LICENSE-MIT.txt",
+      "objc2/LICENSE-0.5.txt"
+    ],
+    "why": "The repository only got a licence text after these versions; the 0.5 one names the earlier author.",
+    "source": {
+      "[public domain]": "About file types, not a licence."
+    }
   },
   {
     "crates": [
@@ -174,7 +208,13 @@
     ],
     "ship": [
       "LICENSE.txt"
-    ]
+    ],
+    "source": {
+      "[Apache]": "Offers MIT too, the licence chosen here.",
+      "[BSD]": "ship",
+      "alexei sibidanov": "ship",
+      "sun microsystems inc": "ship"
+    }
   },
   {
     "crates": [
@@ -183,16 +223,277 @@
     "add": [
       "display-link/LICENSE-MIT"
     ],
-    "why": "src/display_link.rs derives from github.com/BrainiumLLC/display-link."
+    "why": "src/display_link.rs derives from github.com/BrainiumLLC/display-link.",
+    "source": {
+      "[MIT]": "ship"
+    }
   },
   {
     "crates": [
-      "muda 0.22.3",
       "tray-icon 0.28.0"
     ],
     "skip": [
       "LICENSE.spdx"
     ],
     "why": "Package metadata, not a licence text."
+  },
+  {
+    "crates": [
+      "muda 0.22.3"
+    ],
+    "skip": [
+      "LICENSE.spdx"
+    ],
+    "why": "Package metadata, not a licence text.",
+    "source": {
+      "the winit contributors": "GTK only, not built for macOS."
+    }
+  },
+  {
+    "crates": [
+      "arrayvec 0.7.9"
+    ],
+    "source": {
+      "the rust project developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "errno 0.3.15"
+    ],
+    "source": {
+      "the rust project developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "flate2 1.1.11"
+    ],
+    "source": {
+      "the rust project developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "unicode-script 0.5.9"
+    ],
+    "source": {
+      "the rust project developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "color_quant 1.1.0"
+    ],
+    "source": {
+      "anthony dekker neuquant neural net quantization algorithm by anthony dekker; the piston developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "derive_more 2.1.1"
+    ],
+    "source": {
+      "[Apache]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "futures-channel 0.3.34"
+    ],
+    "source": {
+      "dmitry vyukov; [BSD]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "gimli 0.34.1"
+    ],
+    "source": {
+      "the rust dwarf developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "gpui 0.3.0"
+    ],
+    "add": [
+      "microsoft-terminal/LICENSE"
+    ],
+    "source": {
+      "microsoft corporation; [MIT]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "gpui_platform_apple 0.3.0"
+    ],
+    "add": [
+      "slug/LICENSE-MIT"
+    ],
+    "source": {
+      "eric lengyel; [MIT]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "harfrust 0.12.0"
+    ],
+    "add": [
+      "unicode/LICENSE-V3"
+    ],
+    "source": {
+      "unicode inc": "ship"
+    }
+  },
+  {
+    "crates": [
+      "icu_provider 2.4.0"
+    ],
+    "add": [
+      "rust/LICENSE-MIT"
+    ],
+    "source": {
+      "the rust project developers; [MIT]; [Apache]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "image 0.25.10"
+    ],
+    "add": [
+      "doc-comment/LICENSE"
+    ],
+    "say": "This software is based in part on the work of the Independent JPEG Group.",
+    "source": {
+      "guillaume gomez": "ship",
+      "thomas g": "ship"
+    }
+  },
+  {
+    "crates": [
+      "png 0.18.1"
+    ],
+    "source": {
+      "[public domain]": "stb_image, public domain: no terms."
+    }
+  },
+  {
+    "crates": [
+      "resvg 0.49.0"
+    ],
+    "add": [
+      "getreuer-gaussian/LICENSE"
+    ],
+    "why": "The blur derives from Pascal Getreuer's, whose page is gone: his notice is from FFmpeg n6.0, libavfilter/vf_gblur.c.",
+    "source": {
+      "[BSD]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "ryu 1.0.23"
+    ],
+    "source": {
+      "[CC]": "About the paper's licence, not the code's.",
+      "ulf adams the contents of": "ship"
+    }
+  },
+  {
+    "crates": [
+      "serde_json 1.0.157"
+    ],
+    "source": {
+      "alexander huszagh": "ship"
+    }
+  },
+  {
+    "crates": [
+      "spin 0.10.1"
+    ],
+    "source": {
+      "the rust project developers; [Apache]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "spin 0.9.9"
+    ],
+    "source": {
+      "the rust project developers; [Apache]": "ship"
+    }
+  },
+  {
+    "crates": [
+      "tiny-skia 0.12.0"
+    ],
+    "source": {
+      "the android open source project": "ship"
+    }
+  },
+  {
+    "crates": [
+      "tiny-skia-path 0.12.0"
+    ],
+    "source": {
+      "the android open source project": "ship"
+    }
+  },
+  {
+    "crates": [
+      "toml 1.2.3+spec-1.1.0"
+    ],
+    "source": {
+      "serde developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "unicode-bidi 0.3.18"
+    ],
+    "source": {
+      "the mozilla foundation": "ship"
+    }
+  },
+  {
+    "crates": [
+      "utf_types 1.0.0"
+    ],
+    "source": {
+      "[CC]; [public domain]": "About test code, not linked."
+    }
+  },
+  {
+    "crates": [
+      "uuid 1.29.3"
+    ],
+    "source": {
+      "the rust random project developers": "WebAssembly only."
+    }
+  },
+  {
+    "crates": [
+      "web-time 1.1.0"
+    ],
+    "source": {
+      "a majority of the code and documentation was taken from std time": "WebAssembly code; elsewhere the crate re-exports std::time."
+    }
+  },
+  {
+    "crates": [
+      "zed-font-kit 0.3.0"
+    ],
+    "source": {
+      "the pathfinder project developers": "ship"
+    }
+  },
+  {
+    "crates": [
+      "read-fonts 0.41.0"
+    ],
+    "source": {
+      "adobe http www adobe com; [BSD]": "ship"
+    },
+    "why": "Only its `agl` feature uses the list, which is off here; shipped in case a dependency turns it on."
   }
 ]
