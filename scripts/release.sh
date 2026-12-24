@@ -210,6 +210,20 @@ trap cleanup EXIT
 
 # --- Steps ---
 
+# Panic messages name source files: without this, by their path in the builder's home folder.
+# Adds to the rustflags cargo would use, whose sources replace each other in this order. Flags under
+# [target] in a cargo config would hide this one: verify() then stops the release.
+hide_home_folder() {
+    local flag="--remap-path-prefix=$HOME=/build"
+    if [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+        export CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS"$'\x1f'"$flag"
+    elif [ -n "${RUSTFLAGS:-}" ]; then
+        export RUSTFLAGS="$RUSTFLAGS $flag"
+    else
+        export BUNDLE_CARGO_CONFIG="build.rustflags=[\"$flag\"]"
+    fi
+}
+
 build() {
     local stage="$work/root" app bundle_id
     rm -rf "${work:?}"
@@ -219,6 +233,10 @@ build() {
 
     step "Bundle"
     app="$stage/$APP_NAME.app"
+    # Own target folder: other flags than `just bundle`, and sharing one would rebuild it all
+    # on every switch.
+    export CARGO_TARGET_DIR=target/release-build
+    hide_home_folder
     scripts/bundle.sh "$app" "$identity" "$timestamp"
     bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
 
@@ -295,6 +313,10 @@ verify() {
     codesign --verify --deep --strict --verbose=2 "$app"
     [ "$(readlink "$mount/Applications")" = /Applications ]
     [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]
+    if grep -rlaF -- "$HOME" "$app"; then
+        echo "The files above contain your home folder's path, $HOME." >&2
+        exit 1
+    fi
     if [ $mode != dry-run ]; then
         xcrun stapler validate "$dmg"
         spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
