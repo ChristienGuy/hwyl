@@ -40,13 +40,20 @@ Text needs 4.5:1 against what it sits on, and a shape that carries meaning 3:1, 
 ### Type
 
 - `fonts.ui`: Anything read as words
-- `fonts.ui_size`: Action names and body text
 - `fonts.mono`: Short fixed text: letter keys, options, version numbers
-- `fonts.mono_size`: Segmented options and version numbers
 
 Key symbols (⏎, ␣, ✦) and fractions (⅓) are set in `fonts.ui`, on their own, even beside mono text.
 
-The kit and app also use sizes with no token. Their scale isn't settled (HELM-30), so match the nearest text doing the same job and add no new size.
+Sizes, smallest first:
+
+- `text.caption`: Mono text: options, version numbers
+- `text.small`: Notes, hints, tooltips, small buttons
+- `text.label`: Controls and short labels: buttons, notices
+- `text.body`: Shortcut names and reading text
+- `text.title`: The window's name
+- `text.display`: The ✦ beside it, storybook page titles
+
+Keycap legends and the mini screen's arrow are sized to their drawing, not from this scale.
 
 ### Spacing
 

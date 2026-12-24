@@ -97,7 +97,7 @@ impl Shell {
                         .px(t.space.sm)
                         .pb(t.space.sm)
                         .when(ix > 0, |d| d.pt(t.space.xl))
-                        .text_size(px(12.))
+                        .text_size(t.text.small)
                         .text_color(c.text_muted)
                         .child(page.group())
                 });
@@ -110,7 +110,7 @@ impl Shell {
                     .border_2()
                     .border_color(gpui_kit::transparent_black())
                     .rounded(t.radius.sm)
-                    .text_size(px(13.))
+                    .text_size(t.text.label)
                     .when(open, |b| b.bg(c.surface_raised))
                     .hover(|s| s.bg(c.surface_raised))
                     .focus_visible(|s| s.border_color(c.violet))
@@ -162,7 +162,7 @@ impl Shell {
                 .border_t_1()
                 .border_color(c.border)
                 .font_family(t.fonts.mono.clone())
-                .text_size(t.fonts.mono_size)
+                .text_size(t.text.caption)
                 .line_height(px(17.))
                 .child(
                     column().min_w_0().children(
@@ -193,7 +193,7 @@ impl Shell {
             .gap(t.space.sm)
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(t.text.label)
                     .font_weight(FontWeight::MEDIUM)
                     .child(story.name()),
             )
@@ -223,7 +223,7 @@ impl Render for Shell {
         let words = || {
             div()
                 .max_w(px(560.))
-                .text_size(t.fonts.ui_size)
+                .text_size(t.text.body)
                 .line_height(px(20.))
                 .text_color(c.text_muted)
         };
@@ -257,7 +257,7 @@ impl Render for Shell {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text_size(px(18.))
+                                            .text_size(t.text.display)
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(page.name()),
                                     )

@@ -43,6 +43,9 @@ impl Region {
 pub(crate) const SCREEN: f32 = 0.6;
 pub(crate) const WINDOW: f32 = 0.9;
 
+/// The display-move arrow, sized as a keycap's arrow: part of the drawing, not text.
+const ARROW: Pixels = px(13.);
+
 /// Default drawing size: a settings-row illustration slot.
 const ROW_SIZE: Size<Pixels> = Size {
     width: px(56.),
@@ -264,7 +267,7 @@ impl RenderOnce for DisplayMove {
 fn arrow(direction: Direction, color: Hsla, cx: &App) -> Div {
     div()
         .font_family(cx.theme().fonts.ui.clone())
-        .text_size(px(13.))
+        .text_size(ARROW)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(color)
         .child(match direction {

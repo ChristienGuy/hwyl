@@ -153,7 +153,7 @@ impl From<States> for Story {
             let t = cx.theme();
             let label = |text| {
                 div()
-                    .text_size(t.fonts.mono_size)
+                    .text_size(t.text.caption)
                     .text_color(t.colors.text_muted)
                     .child(text)
             };

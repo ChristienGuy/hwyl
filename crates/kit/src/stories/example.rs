@@ -64,7 +64,7 @@ impl Example {
             .flex_wrap()
             .items_center()
             .gap(cx.theme().space.md)
-            .text_size(cx.theme().fonts.ui_size)
+            .text_size(cx.theme().text.body)
             .children(elements)
             .into_any_element()
     }

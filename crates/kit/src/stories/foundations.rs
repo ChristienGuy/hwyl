@@ -1,5 +1,5 @@
 //! The theme's tokens, with their jobs from `DESIGN.md`. Each group is destructured with no `..`, so a new
-//! colour, font, space or radius doesn't compile until it is shown here.
+//! colour, font, text size, space or radius doesn't compile until it is shown here.
 
 use gpui_kit::base::{ReducedMotion, Transition, transition};
 use gpui_kit::{
@@ -11,7 +11,7 @@ use super::{Page, Story, design::job};
 use crate::{
     ActiveTheme as _, Button, Theme,
     mini_screen::{SCREEN, WINDOW},
-    theme::{Fonts, Motion, Palette, Radii, Spacing},
+    theme::{Fonts, Motion, Palette, Radii, Spacing, TextSizes},
 };
 
 /// WCAG AA for body text, and for shapes that carry meaning.
@@ -28,8 +28,9 @@ pub(super) fn pages() -> Vec<Page> {
         .child(Story::drawn("Palette", |_, cx| palette(cx)))
         .child(Story::drawn("Text contrast", |_, cx| text_contrast(cx)))
         .child(Story::drawn("Shape contrast", |_, cx| shape_contrast(cx))),
-        Page::new("Type", "Two faces, each with its own size.")
-            .child(Story::drawn("Styles", |_, cx| type_styles(cx))),
+        Page::new("Type", "Two faces, and six sizes named by job.")
+            .child(Story::drawn("Faces", |_, cx| type_styles(cx)))
+            .child(Story::drawn("Sizes", |_, cx| type_sizes(cx))),
         Page::new(
             "Spacing",
             "Gaps and padding. `margin` is the window's edge.",
@@ -203,24 +204,19 @@ fn shape_contrast(cx: &App) -> AnyElement {
 
 fn type_styles(cx: &App) -> AnyElement {
     let t = cx.theme();
-    let Fonts {
-        ui,
-        mono,
-        ui_size,
-        mono_size,
-    } = &t.fonts;
+    let Fonts { ui, mono } = &t.fonts;
     let rows = [
         (
             "ui",
             ui,
-            *ui_size,
+            t.text.body,
             "Move the window to the left half of the display. Press again for a third, \
              and once more for two thirds.",
         ),
         (
             "mono",
             mono,
-            *mono_size,
+            t.text.caption,
             "12 shortcuts, 3 displays, 1920 × 1080. Counts and keys line up because every \
              character is the same width: 0123456789.",
         ),
@@ -232,18 +228,12 @@ fn type_styles(cx: &App) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap(t.space.sm)
-                .children(
-                    [
-                        (name.to_string(), family.to_string()),
-                        (format!("{name}_size"), size.to_string()),
-                    ]
-                    .map(|(token, is)| {
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .child(value(format!("{token}  {is}"), t).w(px(150.)))
-                            .child(job(&format!("fonts.{token}")))
-                    }),
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .child(value(format!("{name}  {family}"), t).w(px(150.)))
+                        .child(job(&format!("fonts.{name}"))),
                 )
                 .child(
                     div()
@@ -252,6 +242,41 @@ fn type_styles(cx: &App) -> AnyElement {
                         .text_size(size)
                         .child(sample),
                 )
+        }))
+        .into_any_element()
+}
+
+fn type_sizes(cx: &App) -> AnyElement {
+    let t = cx.theme();
+    let TextSizes {
+        caption,
+        small,
+        label,
+        body,
+        title,
+        display,
+    } = t.text;
+    let steps = [
+        ("caption", caption),
+        ("small", small),
+        ("label", label),
+        ("body", body),
+        ("title", title),
+        ("display", display),
+    ];
+    column(t)
+        .children(steps.map(|(name, size)| {
+            line(t)
+                .child(token(name, t))
+                .child(value(size.to_string(), t).w(px(48.)))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(150.))
+                        .text_size(size)
+                        .child("Left half"),
+                )
+                .child(job(&format!("text.{name}")))
         }))
         .into_any_element()
 }
@@ -304,7 +329,7 @@ fn radii(cx: &App) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap(t.space.sm)
-                .text_size(t.fonts.ui_size)
+                .text_size(t.text.body)
                 .child(bordered(radius, t.colors.border_strong).size(px(96.)))
                 .child(value(format!("{name}  {radius}"), t))
                 .child(job(&format!("radius.{name}")))
@@ -416,7 +441,7 @@ fn column(t: &Theme) -> Div {
         .flex()
         .flex_col()
         .gap(t.space.md)
-        .text_size(t.fonts.ui_size)
+        .text_size(t.text.body)
 }
 
 fn line(t: &Theme) -> Div {
@@ -443,7 +468,7 @@ fn value(text: impl Into<SharedString>, t: &Theme) -> Div {
     div()
         .flex_none()
         .font_family(t.fonts.mono.clone())
-        .text_size(t.fonts.mono_size)
+        .text_size(t.text.caption)
         .text_color(t.colors.text_muted)
         .child(text.into())
 }

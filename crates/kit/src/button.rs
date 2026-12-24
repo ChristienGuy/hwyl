@@ -129,8 +129,8 @@ impl RenderOnce for Button {
         let t = cx.theme();
         let c = t.colors;
         let (height, pad, text): (Pixels, Pixels, Pixels) = match self.size {
-            ButtonSize::Small => (px(24.), px(10.), px(12.)),
-            ButtonSize::Medium => (px(30.), px(14.), px(13.)),
+            ButtonSize::Small => (px(24.), px(10.), t.text.small),
+            ButtonSize::Medium => (px(30.), px(14.), t.text.label),
         };
         let (bg, fg, border, hover_bg, hover_fg) = match self.variant {
             Variant::Primary => (

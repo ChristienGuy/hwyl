@@ -68,7 +68,7 @@ impl RenderOnce for Tooltip {
                 .blur_radius(px(8.)),
             ])
             .font_family(t.fonts.ui.clone())
-            .text_size(px(12.))
+            .text_size(t.text.small)
             .line_height(px(16.))
             .text_color(c.text)
             .whitespace_nowrap()

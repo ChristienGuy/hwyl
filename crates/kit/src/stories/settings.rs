@@ -2,7 +2,7 @@
 //! content: the real window is `app/src/settings/view.rs`.
 
 use gpui_kit::{
-    AnyElement, App, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window, div, px,
+    AnyElement, App, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window, div,
 };
 
 use super::{Page, Story};
@@ -66,7 +66,7 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(t.fonts.ui_size)
+                                .text_size(t.text.body)
                                 .child(name)
                                 .children(note.map(|note| muted(note, t))),
                         )
@@ -84,7 +84,7 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(t.space.md)
-                .text_size(t.fonts.ui_size)
+                .text_size(t.text.body)
                 .child(
                     Toggle::new("login")
                         .label("Launch at login")
@@ -114,7 +114,7 @@ fn permission(t: &Theme) -> gpui_kit::Div {
         .border_1()
         .border_color(red.opacity(0.28))
         .bg(red.opacity(if t.mode.is_dark() { 0.10 } else { 0.06 }))
-        .text_size(t.fonts.ui_size)
+        .text_size(t.text.body)
         .child(StatusDot::new("status", Status::Error))
         .child(
             div()
@@ -127,7 +127,7 @@ fn permission(t: &Theme) -> gpui_kit::Div {
 
 fn muted(text: &'static str, t: &Theme) -> gpui_kit::Div {
     div()
-        .text_size(px(12.))
+        .text_size(t.text.small)
         .text_color(t.colors.text_muted)
         .child(text)
 }
