@@ -197,3 +197,52 @@ fn focus_on_its_action_holds_it_open(cx: &mut TestAppContext) {
     wait(cx, Duration::from_millis(1) + fade);
     assert!(toast(cx).is_none(), "stays");
 }
+
+#[gpui_kit::test]
+fn a_click_on_its_text_does_not_hold_it_open(cx: &mut TestAppContext) {
+    let cx = stage(cx, false);
+    let fade = fade(cx);
+    show(cx, "a");
+    wait(cx, Duration::from_secs(1));
+    let text = cx.debug_bounds("a").expect("showing");
+    cx.simulate_click(text.center(), Modifiers::default());
+    hover(cx, point(px(1.), px(1.)));
+    wait(
+        cx,
+        LIFETIME - Duration::from_secs(1) - Duration::from_millis(1),
+    );
+    assert!(toast(cx).is_some(), "early");
+    wait(cx, Duration::from_millis(1) + fade);
+    assert!(toast(cx).is_none(), "held by a click");
+}
+
+#[gpui_kit::test]
+fn the_next_one_is_not_held_by_the_last(cx: &mut TestAppContext) {
+    let cx = stage(cx, false);
+    let fade = fade(cx);
+    // Focus left on the first: on its host by a click, then on its action.
+    show(cx, "a");
+    wait(cx, Duration::from_secs(1));
+    let text = cx.debug_bounds("a").expect("showing");
+    cx.simulate_click(text.center(), Modifiers::default());
+    hover(cx, point(px(1.), px(1.)));
+    wait(cx, LIFETIME + fade);
+    assert!(toast(cx).is_none(), "first stays");
+    show(cx, "b");
+    wait(cx, LIFETIME + fade);
+    assert!(toast(cx).is_none(), "second held");
+    cx.update(|window, cx| {
+        show_toast(window, cx, || {
+            Toast::new("moved").child("Moved").action("Undo", |_, _| {})
+        })
+    });
+    wait(cx, Duration::from_secs(1));
+    cx.update(|window, cx| window.focus_next(cx));
+    wait(cx, Duration::from_millis(1));
+    cx.update(|window, cx| dismiss_toast(window, cx));
+    wait(cx, fade + Duration::from_millis(1));
+    assert!(toast(cx).is_none(), "third stays");
+    show(cx, "c");
+    wait(cx, LIFETIME + fade);
+    assert!(toast(cx).is_none(), "fourth held");
+}

@@ -43,11 +43,13 @@ pub(crate) struct Layer {
     left: Duration,
     /// When the countdown last started; `None` while it waits.
     since: Option<Instant>,
-    /// The pointer is over it, or focus is in it (its action): the countdown waits.
+    /// The pointer is over it, or focus is in its action: the countdown waits.
     hovered: bool,
     focused: bool,
+    /// The toast's host. Clicking anywhere on the toast focuses it, which
+    /// holds nothing: only focus inside it, on its action, does.
     focus: FocusHandle,
-    _focus_watch: [Subscription; 2],
+    _focus_watch: [Subscription; 4],
     /// Ends the countdown, or removes a toast once it has faded.
     timer: Option<Task<()>>,
 }
@@ -61,12 +63,19 @@ impl RootPlugin for Layer {
 impl Layer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
+        // Every change of focus into, out of or within the host.
         let _focus_watch = [
-            cx.on_focus_in(&focus, window, |this, _, cx| {
-                this.set_held(Hold::Focus, true, cx)
+            cx.on_focus_in(&focus, window, |this, window, cx| {
+                this.sync_focus(window, cx)
             }),
-            cx.on_focus_out(&focus, window, |this, _, _, cx| {
-                this.set_held(Hold::Focus, false, cx)
+            cx.on_focus_out(&focus, window, |this, _, window, cx| {
+                this.sync_focus(window, cx)
+            }),
+            cx.on_focus(&focus, window, |this, window, cx| {
+                this.sync_focus(window, cx)
+            }),
+            cx.on_blur(&focus, window, |this, window, cx| {
+                this.sync_focus(window, cx)
             }),
         ];
         Self {
@@ -137,6 +146,13 @@ impl Layer {
             cx.background_executor().timer(left).await;
             this.update(cx, |this, cx| this.dismiss(cx)).ok();
         }));
+    }
+
+    /// Held while focus is on something inside the host (its action), not on
+    /// the host itself.
+    fn sync_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let inside = self.focus.contains_focused(window, cx) && !self.focus.is_focused(window);
+        self.set_held(Hold::Focus, inside, cx);
     }
 
     fn held(&self) -> bool {
@@ -210,6 +226,7 @@ impl Render for Layer {
                     // Nothing behind it takes the pointer.
                     .occlude()
                     // Focus on its action holds it open, as the pointer does.
+                    // Focus on the host itself, from a click on its text, doesn't.
                     .track_focus(&self.focus)
                     .on_hover(move |hovered, _, cx| {
                         this.update(cx, |this, cx| this.set_held(Hold::Hover, *hovered, cx))
