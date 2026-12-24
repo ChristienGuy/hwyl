@@ -26,12 +26,12 @@ pub enum Fraction {
 }
 
 impl Fraction {
-    /// The next size when the same snap is pressed again: ½ → ⅓ → ⅔ → ½.
+    /// The next size when the same snap is pressed again: ½ → ⅔ → ⅓ → ½.
     pub fn next(self) -> Fraction {
         match self {
-            Fraction::Half => Fraction::Third,
-            Fraction::Third => Fraction::TwoThirds,
-            Fraction::TwoThirds => Fraction::Half,
+            Fraction::Half => Fraction::TwoThirds,
+            Fraction::TwoThirds => Fraction::Third,
+            Fraction::Third => Fraction::Half,
         }
     }
 
@@ -48,9 +48,9 @@ impl Fraction {
 /// A window-management command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
-    /// Snap to the left edge; repeats cycle ½ → ⅓ → ⅔.
+    /// Snap to the left edge; repeats cycle ½ → ⅔ → ⅓.
     SnapLeft,
-    /// Snap to the right edge; repeats cycle ½ → ⅓ → ⅔.
+    /// Snap to the right edge; repeats cycle ½ → ⅔ → ⅓.
     SnapRight,
     /// Fill the visible frame.
     Maximise,

@@ -29,14 +29,14 @@ fn first_snap_right_is_half() {
 }
 
 #[test]
-fn repeated_left_cycles_half_third_two_thirds_half() {
+fn repeated_left_cycles_half_two_thirds_third_half() {
     let plans = run(&[SnapLeft; 4], free_window(), &three_displays(), 0.0);
     assert_eq!(
         frames(&plans),
         vec![
             Rect::new(0.0, 25.0, 960.0, 1055.0),
-            Rect::new(0.0, 25.0, 640.0, 1055.0),
             Rect::new(0.0, 25.0, 1280.0, 1055.0),
+            Rect::new(0.0, 25.0, 640.0, 1055.0),
             Rect::new(0.0, 25.0, 960.0, 1055.0),
         ]
     );
@@ -51,8 +51,8 @@ fn repeated_left_cycles_half_third_two_thirds_half() {
         fractions,
         vec![
             Fraction::Half,
-            Fraction::Third,
             Fraction::TwoThirds,
+            Fraction::Third,
             Fraction::Half
         ]
     );
@@ -65,8 +65,8 @@ fn repeated_right_cycles_anchored_to_right_edge() {
         frames(&plans),
         vec![
             Rect::new(960.0, 25.0, 960.0, 1055.0),
-            Rect::new(1280.0, 25.0, 640.0, 1055.0),
             Rect::new(640.0, 25.0, 1280.0, 1055.0),
+            Rect::new(1280.0, 25.0, 640.0, 1055.0),
             Rect::new(960.0, 25.0, 960.0, 1055.0),
         ]
     );
@@ -80,7 +80,7 @@ fn cycle_tolerates_small_ax_drift() {
     // App clamped its width by 2pt and AX reported y off by 1.
     let reported = Rect::new(0.0, 26.0, 958.0, 1054.0);
     let p = plan(SnapLeft, reported, &ds, Some(&last), 0.0).unwrap();
-    assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 640.0, 1055.0));
+    assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 1280.0, 1055.0));
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn cycle_restarts_at_half_after_manual_move() {
     let plans = run(&[SnapLeft, SnapLeft], free_window(), &ds, 0.0);
     let last = plans[1].next_last.unwrap();
     // User dragged the window 50pt right.
-    let moved = Rect::new(50.0, 25.0, 640.0, 1055.0);
+    let moved = Rect::new(50.0, 25.0, 1280.0, 1055.0);
     let p = plan(SnapLeft, moved, &ds, Some(&last), 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 960.0, 1055.0));
     // A new sequence starts: the restore frame is where the user left it.
@@ -144,13 +144,13 @@ fn snaps_on_negative_origin_display() {
     );
     assert_eq!(
         plans[1].target_frame,
-        Rect::new(-1440.0, -200.0, 480.0, 900.0)
+        Rect::new(-1440.0, -200.0, 960.0, 900.0)
     );
     assert_eq!(plans[0].display, LEFT);
     let plans = run(&[SnapRight, SnapRight], w, &ds, 0.0);
     assert_eq!(
         plans[1].target_frame,
-        Rect::new(-480.0, -200.0, 480.0, 900.0)
+        Rect::new(-960.0, -200.0, 960.0, 900.0)
     );
 }
 
@@ -172,12 +172,12 @@ fn odd_display() -> Display {
     }
 }
 
-/// Left ⅓ from a fresh window, and right ⅔ via Right → Right → Right.
+/// Left ⅓ via Left → Left → Left, and right ⅔ via Right → Right.
 fn third_and_two_thirds(gap: f64) -> (Rect, Rect) {
     let ds = [odd_display()];
     let w = Rect::new(100.0, 100.0, 300.0, 300.0);
-    let l = run(&[SnapLeft, SnapLeft], w, &ds, gap)[1].target_frame;
-    let r = run(&[SnapRight, SnapRight, SnapRight], w, &ds, gap)[2].target_frame;
+    let l = run(&[SnapLeft, SnapLeft, SnapLeft], w, &ds, gap)[2].target_frame;
+    let r = run(&[SnapRight, SnapRight], w, &ds, gap)[1].target_frame;
     (l, r)
 }
 

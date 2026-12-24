@@ -210,8 +210,8 @@ fn type_styles(cx: &App) -> AnyElement {
             "ui",
             ui,
             t.text.body,
-            "Move the window to the left half of the display. Press again for a third, \
-             and once more for two thirds.",
+            "Move the window to the left half of the display. Press again for two thirds, \
+             and once more for a third.",
         ),
         (
             "mono",

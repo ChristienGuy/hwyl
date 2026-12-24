@@ -33,24 +33,24 @@ fn snap_cycle_continues_after_a_display_move() {
         &three_displays(),
         0.0,
     );
-    // ⅓ of 2560 = 853.33: right edge rounds to 2773.
+    // ⅔ of 2560 = 1706.67: right edge rounds to 3627.
     assert_eq!(
         plans[2].target_frame,
-        Rect::new(1920.0, 25.0, 853.0, 1415.0)
+        Rect::new(1920.0, 25.0, 1707.0, 1415.0)
     );
 }
 
 #[test]
 fn snapped_third_moves_to_negative_origin_display() {
     let plans = run(
-        &[SnapRight, SnapRight, PrevDisplay],
+        &[SnapRight, SnapRight, SnapRight, PrevDisplay],
         free_window(),
         &three_displays(),
         0.0,
     );
-    assert_eq!(plans[2].display, LEFT);
+    assert_eq!(plans[3].display, LEFT);
     assert_eq!(
-        plans[2].target_frame,
+        plans[3].target_frame,
         Rect::new(-480.0, -200.0, 480.0, 900.0)
     );
 }

@@ -6,7 +6,7 @@ Native macOS menu-bar utility: Caps Lock as a Hyper key (⌃⌥⇧⌘) and keybo
 
 | Keys | Action |
 | --- | --- |
-| Hyper ← / → | Snap left / right half; repeat cycles ½ → ⅓ → ⅔ |
+| Hyper ← / → | Snap left / right half; repeat cycles ½ → ⅔ → ⅓ |
 | Hyper Space | Maximise |
 | Hyper ↓ | Centre |
 | Hyper ↑ | Restore frame before last snap |
