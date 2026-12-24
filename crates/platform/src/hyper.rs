@@ -53,6 +53,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use objc2_core_foundation::{
     CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
@@ -327,7 +328,23 @@ unsafe impl Send for SendRunLoop {}
 pub struct HyperTap {
     run_loop: SendRunLoop,
     stop: Arc<AtomicBool>,
+    enabled: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// Disconnects when the thread ends.
+    ended: mpsc::Receiver<()>,
+}
+
+/// How long stopping waits for the tap thread before leaving it behind.
+const STOP_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Join `thread`, whose end disconnects `ended`. `false` if it is still busy
+/// after `timeout`: it is left to end by itself.
+fn join_within(thread: JoinHandle<()>, ended: &mpsc::Receiver<()>, timeout: Duration) -> bool {
+    if ended.recv_timeout(timeout) == Err(mpsc::RecvTimeoutError::Timeout) {
+        return false;
+    }
+    let _ = thread.join();
+    true
 }
 
 impl HyperTap {
@@ -343,15 +360,29 @@ impl HyperTap {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let thread_stop = stop.clone();
+        let enabled = Arc::new(AtomicBool::new(false));
+        let thread_enabled = enabled.clone();
+        let (alive, ended) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("helm-hyper-tap".into())
-            .spawn(move || run_tap(bindings, Box::new(on_chord), thread_stop, tx))
+            .spawn(move || {
+                let _alive = alive;
+                run_tap(
+                    bindings,
+                    Box::new(on_chord),
+                    thread_stop,
+                    thread_enabled,
+                    tx,
+                )
+            })
             .map_err(|_| Error::ThreadDied)?;
         match rx.recv() {
             Ok(Ok(run_loop)) => Ok(HyperTap {
                 run_loop,
                 stop,
+                enabled,
                 thread: Some(thread),
+                ended,
             }),
             Ok(Err(e)) => {
                 let _ = thread.join();
@@ -364,7 +395,13 @@ impl HyperTap {
         }
     }
 
-    /// Remove the tap and join its thread.
+    /// Whether macOS delivers events to the tap, as of the last half second.
+    /// It switches a tap off when a permission is taken away.
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::SeqCst)
+    }
+
+    /// Remove the tap and join its thread, waiting at most [`STOP_TIMEOUT`].
     pub fn stop(mut self) {
         self.shutdown();
     }
@@ -373,7 +410,9 @@ impl HyperTap {
         if let Some(thread) = self.thread.take() {
             self.stop.store(true, Ordering::SeqCst);
             self.run_loop.0.stop();
-            let _ = thread.join();
+            if !join_within(thread, &self.ended, STOP_TIMEOUT) {
+                eprintln!("helm: the key tap's thread is stuck; leaving it behind");
+            }
         }
     }
 }
@@ -395,6 +434,7 @@ fn run_tap(
     bindings: ChordKeys,
     on_chord: Box<dyn Fn(Chord) + Send>,
     stop: Arc<AtomicBool>,
+    enabled: Arc<AtomicBool>,
     started: mpsc::Sender<Result<SendRunLoop, Error>>,
 ) {
     let ctx = Box::new(Ctx {
@@ -433,6 +473,7 @@ fn run_tap(
     run_loop.add_source(Some(&source), common);
     CGEvent::tap_enable(&port, true);
     let _ = ctx.port.set(port.clone());
+    enabled.store(CGEvent::tap_is_enabled(&port), Ordering::SeqCst);
 
     if started.send(Ok(SendRunLoop(run_loop))).is_err() {
         stop.store(true, Ordering::SeqCst);
@@ -440,6 +481,7 @@ fn run_tap(
     // Timed slices so a `stop()` racing the first `run_in_mode` can't hang.
     while !stop.load(Ordering::SeqCst) {
         CFRunLoop::run_in_mode(default, 0.5, false);
+        enabled.store(CGEvent::tap_is_enabled(&port), Ordering::SeqCst);
     }
 
     CGEvent::tap_enable(&port, false);
@@ -514,6 +556,24 @@ unsafe extern "C-unwind" fn tap_callback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopping_waits_for_the_thread_but_not_forever() {
+        let spawn = |work: Duration| {
+            let (alive, ended) = mpsc::channel::<()>();
+            let thread = std::thread::spawn(move || {
+                let _alive = alive;
+                std::thread::sleep(work);
+            });
+            (thread, ended)
+        };
+        let (thread, ended) = spawn(Duration::ZERO);
+        assert!(join_within(thread, &ended, Duration::from_secs(5)));
+        let (thread, ended) = spawn(Duration::from_secs(5));
+        let before = std::time::Instant::now();
+        assert!(!join_within(thread, &ended, Duration::from_millis(20)));
+        assert!(before.elapsed() < Duration::from_secs(2));
+    }
 
     const KVK_A: u16 = 0x00;
     const KVK_SHIFT: u16 = 0x38;

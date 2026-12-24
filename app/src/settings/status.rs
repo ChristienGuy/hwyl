@@ -2,11 +2,12 @@
 
 use std::time::Duration;
 
-use gpui_kit::{App, Context, Task};
+use gpui_kit::{App, Context, Global, Task};
 use platform::{login_item, permissions};
 
 use super::Settings;
-use crate::hyper;
+use crate::hyper::{self, Health, Off};
+use crate::setup;
 
 /// How often permission and login-item status are re-read while open.
 const POLL: Duration = Duration::from_secs(1);
@@ -77,6 +78,10 @@ impl Permission {
     /// Ask macOS, which adds the app to the pane's list, and open the pane.
     /// Both, as macOS doesn't always show its prompt again once refused.
     pub fn request(self, cx: &mut App) {
+        // Not for `--no-hyper`, which never finishes setting up.
+        if hyper::off(cx) != Some(Off::Disabled) {
+            setup::begin();
+        }
         let pane = match self {
             Permission::Accessibility => {
                 permissions::accessibility_trusted(true);
@@ -84,6 +89,7 @@ impl Permission {
             }
             Permission::InputMonitoring => {
                 permissions::request_input_monitoring();
+                cx.set_global(InputMonitoringAsked);
                 permissions::INPUT_MONITORING_PANE_URL
             }
         };
@@ -91,23 +97,42 @@ impl Permission {
     }
 }
 
+/// Set once this process asked for Input Monitoring. macOS may not tell a
+/// running app that it was switched on.
+pub struct InputMonitoringAsked;
+impl Global for InputMonitoringAsked {}
+
 /// What the strip under the header says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Strip {
-    Missing(Vec<Permission>),
+    Missing {
+        permissions: Vec<Permission>,
+        /// Also offer to quit and reopen.
+        reopen: bool,
+    },
+    /// Everything is granted, but shortcuts keep failing to start.
+    Failed,
     /// Set up in this window, and shortcuts now run.
     Ready,
 }
 
 impl Strip {
     /// `setup`: a permission was missing at some point while this window was
-    /// open.
-    pub fn of(status: Snapshot, setup: bool, shortcuts_on: bool) -> Option<Self> {
-        let missing = status.missing();
-        if !missing.is_empty() {
-            Some(Strip::Missing(missing))
-        } else {
-            (setup && shortcuts_on).then_some(Strip::Ready)
+    /// open, or before a relaunch. `back`: someone came back to it after
+    /// being asked for Input Monitoring.
+    pub fn of(status: Snapshot, setup: bool, hyper: Health, back: bool) -> Option<Self> {
+        let permissions = status.missing();
+        if !permissions.is_empty() {
+            let reopen = back && permissions == [Permission::InputMonitoring];
+            return Some(Strip::Missing {
+                permissions,
+                reopen,
+            });
+        }
+        match hyper {
+            Health::Stuck => Some(Strip::Failed),
+            Health::On if setup => Some(Strip::Ready),
+            Health::On | Health::Off => None,
         }
     }
 }
@@ -132,15 +157,34 @@ impl Settings {
         }
         let status = Snapshot::read();
         // Hyper starts a moment after the last grant.
-        let shortcuts_on = hyper::off(cx).is_none();
-        if (status, shortcuts_on) != (self.status, self.shortcuts_on) {
+        let health = hyper::health(cx);
+        if (status, health) != (self.status, self.health) {
             self.status = status;
-            self.shortcuts_on = shortcuts_on;
-            self.setup |= !status.missing().is_empty();
+            self.health = health;
+            if !status.missing().is_empty() {
+                self.setup = true;
+                self.unseen = true;
+            }
             cx.notify();
         }
+        self.finish_setup();
         // A permission taken away while a row records.
         self.hyper_changed(cx);
+    }
+
+    /// What to show under the header.
+    pub(super) fn strip(&self) -> Option<Strip> {
+        Strip::of(self.status, self.setup, self.health, self.back)
+    }
+
+    /// Setup is over once someone has seen that shortcuts are on, so not
+    /// while the window is behind System Settings: macOS may still offer to
+    /// quit and reopen.
+    pub(super) fn finish_setup(&mut self) {
+        if self.unseen && self.active && !self.frozen && self.strip() == Some(Strip::Ready) {
+            setup::finish();
+            self.unseen = false;
+        }
     }
 
     /// Pin the displayed status (snapshots only).
@@ -151,13 +195,13 @@ impl Settings {
         cx.notify();
     }
 
-    /// Show the end of setting up: both permissions just granted (snapshots
-    /// only).
+    /// Pin what else [`Strip::of`] goes by (snapshots only).
     #[cfg(feature = "snapshot")]
-    pub fn force_ready(&mut self, ready: bool, cx: &mut Context<Self>) {
+    pub fn force_setup(&mut self, setup: bool, health: Health, back: bool, cx: &mut Context<Self>) {
         self.frozen = true;
-        self.setup = ready;
-        self.shortcuts_on = ready;
+        self.setup = setup;
+        self.health = health;
+        self.back = back;
         cx.notify();
     }
 }
@@ -189,21 +233,48 @@ mod tests {
 
     #[test]
     fn a_missing_permission_shows_whatever_else_is_true() {
-        for (setup, on) in [(false, false), (false, true), (true, false), (true, true)] {
-            assert_eq!(
-                Strip::of(status(true, false), setup, on),
-                Some(Strip::Missing(vec![Permission::InputMonitoring]))
-            );
+        for setup in [false, true] {
+            for hyper in [Health::On, Health::Off, Health::Stuck] {
+                assert_eq!(
+                    Strip::of(status(true, false), setup, hyper, false),
+                    Some(Strip::Missing {
+                        permissions: vec![Permission::InputMonitoring],
+                        reopen: false
+                    })
+                );
+            }
         }
     }
 
     #[test]
+    fn reopening_is_offered_once_only_input_monitoring_is_left() {
+        let reopen = |status, back| match Strip::of(status, true, Health::Off, back) {
+            Some(Strip::Missing { reopen, .. }) => reopen,
+            other => panic!("{other:?}"),
+        };
+        assert!(reopen(status(true, false), true));
+        assert!(!reopen(status(true, false), false));
+        assert!(!reopen(status(false, false), true));
+        assert!(!reopen(status(false, true), true));
+    }
+
+    #[test]
     fn ready_shows_only_after_setup_and_once_shortcuts_run() {
-        let granted = status(true, true);
-        assert_eq!(Strip::of(granted, true, true), Some(Strip::Ready));
-        // Granted, but the tap hasn't started (or is paused).
-        assert_eq!(Strip::of(granted, true, false), None);
+        let strip = |setup, hyper| Strip::of(status(true, true), setup, hyper, true);
+        assert_eq!(strip(true, Health::On), Some(Strip::Ready));
+        // Granted, but not started yet, or paused.
+        assert_eq!(strip(true, Health::Off), None);
         // Settings opened with nothing to set up.
-        assert_eq!(Strip::of(granted, false, true), None);
+        assert_eq!(strip(false, Health::On), None);
+    }
+
+    #[test]
+    fn failing_to_start_shows_with_or_without_setup() {
+        for setup in [false, true] {
+            assert_eq!(
+                Strip::of(status(true, true), setup, Health::Stuck, false),
+                Some(Strip::Failed)
+            );
+        }
     }
 }

@@ -11,9 +11,10 @@ use gpui_kit::{
 use kit::{ActiveTheme, Theme, Toast};
 
 use super::recorder::{Plain, Recorder};
-use super::status::{self, Snapshot};
+use super::status::{self, InputMonitoringAsked, Snapshot};
 use crate::config::Config;
-use crate::hyper::{self, Recording};
+use crate::hyper::{self, Health, Recording};
+use crate::setup;
 use crate::state::AppState;
 
 /// Traffic lights' inset from the window's top-left corner. AppKit sizes its
@@ -26,10 +27,16 @@ const TITLEBAR: Pixels = px(40.);
 
 pub struct Settings {
     pub(super) status: Snapshot,
-    /// A permission was missing at some point while this window was open.
+    /// A permission was missing at some point while this window was open, or
+    /// before a relaunch.
     pub(super) setup: bool,
-    /// Hyper runs, as of the last poll.
-    pub(super) shortcuts_on: bool,
+    /// `setup` may be saved for the next launch: nobody has seen it end.
+    pub(super) unseen: bool,
+    /// As of the last poll.
+    pub(super) health: Health,
+    /// Someone came back to the window after being asked for Input Monitoring.
+    pub(super) back: bool,
+    pub(super) active: bool,
     /// Snapshot mode pins `status` and the recorder.
     pub(super) frozen: bool,
     pub(super) recorder: Recorder,
@@ -56,9 +63,14 @@ impl Settings {
             cx.observe_global::<Config>(|_, cx| cx.notify()),
             // Pause stops Hyper, and with it recording.
             cx.observe_global::<AppState>(|this, cx| this.hyper_changed(cx)),
-            // Window blur stops recording.
+            // Window blur stops recording. Coming back may be from System Settings.
             cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
+                this.active = window.is_window_active();
+                if this.active {
+                    this.back = cx.has_global::<InputMonitoringAsked>();
+                    this.finish_setup();
+                    cx.notify();
+                } else {
                     this.cancel(cx);
                 }
             }),
@@ -80,10 +92,14 @@ impl Settings {
             }),
         ];
         let status = Snapshot::read();
+        let setup = !status.missing().is_empty() || setup::in_progress();
         Self {
             status,
-            setup: !status.missing().is_empty(),
-            shortcuts_on: hyper::off(cx).is_none(),
+            setup,
+            unseen: setup,
+            health: hyper::health(cx),
+            back: cx.has_global::<InputMonitoringAsked>(),
+            active: window.is_window_active(),
             frozen: false,
             recorder: Recorder::default(),
             capture: None,
@@ -210,7 +226,7 @@ impl Render for Settings {
                     })
                     .child(self.header(&t)),
             )
-            .children(self.strip(cx))
+            .children(self.notice(cx))
             .child(self.shortcuts(cx))
             .child(div().flex_1())
             .child(self.footer(cx))

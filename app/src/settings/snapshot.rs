@@ -6,7 +6,9 @@
 //!
 //! Writes `app/screenshots/settings-{light,dark}.png` with Input Monitoring
 //! missing, `settings-first-run-{light,dark}.png` with both missing,
-//! `settings-ready-{light,dark}.png` just after both were granted,
+//! `settings-reopen-{light,dark}.png` back from being asked for Input
+//! Monitoring, `settings-failed-{light,dark}.png` with everything granted but
+//! no shortcuts, `settings-ready-{light,dark}.png` just after both were granted,
 //! `settings-granted-{light,dark}.png` with everything granted, then
 //! `settings-config-swap.png` after replacing the `Config` global (checks the
 //! shortcuts list re-renders; Accessibility missing, launch at login
@@ -29,6 +31,7 @@ use super::Settings;
 use super::recorder::{Hint, Moved, Recorder};
 use super::status::Snapshot;
 use crate::config::{Binding, Config};
+use crate::hyper::Health;
 
 pub fn requested() -> bool {
     std::env::args().any(|a| a == "--settings-snapshot")
@@ -93,16 +96,18 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
         login: login_item::Status::NotRegistered,
         login_available: true,
     };
-    for (status, ready, prefix) in [
-        (missing, false, "settings"),
-        (first_run, false, "settings-first-run"),
-        (granted, true, "settings-ready"),
-        (granted, false, "settings-granted"),
+    for (status, setup, health, back, prefix) in [
+        (missing, true, Health::Off, false, "settings"),
+        (first_run, true, Health::Off, false, "settings-first-run"),
+        (missing, true, Health::Off, true, "settings-reopen"),
+        (granted, true, Health::Stuck, false, "settings-failed"),
+        (granted, true, Health::On, false, "settings-ready"),
+        (granted, false, Health::On, false, "settings-granted"),
     ] {
         cx.update(|cx| {
             view.update(cx, |v, cx| {
                 v.force_status(status, cx);
-                v.force_ready(ready, cx);
+                v.force_setup(setup, health, back, cx);
             })
         });
         for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
