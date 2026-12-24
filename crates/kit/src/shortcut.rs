@@ -21,7 +21,7 @@ const INSET: f32 = 3.;
 
 /// A shortcut that can be changed: its keycaps are the children, and a
 /// click, Return or Space asks to record a new one. While `recording`, it
-/// edges itself in violet; pass the prompt as its child then. Controlled: the
+/// edges itself in the accent; pass the prompt as its child then. Controlled: the
 /// caller keeps whether it records and what keys it shows.
 ///
 /// `Shortcut::new("left").label("Left half shortcut").child(Keycap::hyper("h")).on_click(…)`
@@ -45,7 +45,7 @@ impl Shortcut {
         }
     }
 
-    /// Waiting for the new shortcut: a violet edge and fill.
+    /// Waiting for the new shortcut: an accent edge and fill.
     pub fn recording(mut self, recording: bool) -> Self {
         self.recording = recording;
         self
@@ -97,11 +97,11 @@ impl RenderOnce for Shortcut {
             .rounded(t.radius.md)
             .border_1()
             .border_color(if recording {
-                c.violet
+                c.accent
             } else {
                 gpui_kit::transparent_black()
             })
-            .when(recording, |b| b.bg(c.violet_soft))
+            .when(recording, |b| b.bg(c.accent_soft))
             .when(!recording, |b| b.hover_style(|s| s.bg(c.surface_raised)))
             .cursor_pointer()
             .font_family(t.fonts.ui.clone())

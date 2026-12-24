@@ -113,7 +113,7 @@ impl Shell {
                     .text_size(t.text.label)
                     .when(open, |b| b.bg(c.surface_raised))
                     .hover(|s| s.bg(c.surface_raised))
-                    .focus_visible(|s| s.border_color(c.violet))
+                    .focus_visible(|s| s.border_color(c.accent))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open = ix;
                         this.copied = None;

@@ -77,7 +77,7 @@ impl Look {
 /// centred on top.
 ///
 /// ```ignore
-/// MiniScreen::new().accent(c.teal)
+/// MiniScreen::new().accent(c.gold)
 ///     .region(Region::new(0., 0., 0.5, 1.))
 ///     .ghost(Region::new(0., 0., 2. / 3., 1.))
 /// ```
@@ -115,7 +115,7 @@ impl MiniScreen {
         self
     }
 
-    /// Colour of the region, ghost and active edge (default violet).
+    /// Colour of the region, ghost and active edge (default coral).
     pub fn accent(mut self, accent: Hsla) -> Self {
         self.accent = Some(accent);
         self
@@ -150,7 +150,7 @@ impl RenderOnce for MiniScreen {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let c = t.colors;
-        let accent = self.accent.unwrap_or(c.violet);
+        let accent = self.accent.unwrap_or(c.coral);
         let (w, h) = (f32::from(self.size.width), f32::from(self.size.height));
         let look = Look::for_height(h);
         let iw = (w - 2. * look.inset).max(0.);
@@ -214,7 +214,7 @@ pub enum Direction {
 
 /// A window moving to another display: the display it leaves outlined behind,
 /// the one it lands on in front, filled, with an arrow the way it moved.
-/// Always amber, the colour of display moves.
+/// Always plum, the colour of display moves.
 ///
 /// `DisplayMove::new(Direction::Right)`
 #[derive(IntoElement)]
@@ -231,7 +231,7 @@ impl DisplayMove {
 impl RenderOnce for DisplayMove {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let accent = t.colors.amber;
+        let accent = t.colors.plum;
         // Behind the front screen, so it hides the back one, and the arrow's
         // colour, so it reads on the fill.
         let backdrop = t.colors.background;

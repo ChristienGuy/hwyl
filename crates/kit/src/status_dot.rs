@@ -15,7 +15,7 @@ pub enum Status {
     Error,
 }
 
-/// A 7pt status dot with a faint halo: green ok, amber warn, red error.
+/// A 7pt status dot with a faint halo: green ok, gold warn, red error.
 /// Fades between them when the status changes.
 #[derive(IntoElement)]
 pub struct StatusDot {
@@ -58,16 +58,12 @@ impl Mix {
     pub fn color(self, cx: &App) -> Hsla {
         let c = cx.theme().colors;
         // At rest, the token exactly.
-        for (share, color) in [
-            (self.ok, c.green),
-            (self.warn, c.amber),
-            (self.error, c.red),
-        ] {
+        for (share, color) in [(self.ok, c.green), (self.warn, c.gold), (self.error, c.red)] {
             if share == 1. {
                 return color;
             }
         }
-        let [ok, warn, error] = [c.green, c.amber, c.red].map(Rgba::from);
+        let [ok, warn, error] = [c.green, c.gold, c.red].map(Rgba::from);
         let channel = |of: fn(&Rgba) -> f32| {
             of(&ok) * self.ok + of(&warn) * self.warn + of(&error) * self.error
         };

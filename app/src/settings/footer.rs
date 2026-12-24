@@ -279,9 +279,9 @@ mod tests {
         });
         for text in [
             "Accessibility is off — needed to move your windows",
-            "Allow Accessibility",
+            "Allow Accessibility…",
             "Input Monitoring is off — needed to see Caps Lock",
-            "Allow Input Monitoring",
+            "Allow Input Monitoring…",
             "Already on? — quit and reopen to finish",
             "Quit & Reopen",
         ] {

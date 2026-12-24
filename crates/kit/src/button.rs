@@ -42,14 +42,14 @@ pub enum ButtonSize {
 /// the text among them its name for screen readers. It shrinks a little while
 /// pressed, as does its text; other children keep their size.
 ///
-/// `Button::primary("open").size(ButtonSize::Small).child("Open Settings").on_click(…)`
+/// `Button::primary("open").size(ButtonSize::Small).child("Open Settings…").on_click(…)`
 #[derive(IntoElement)]
 pub struct Button {
     id: ElementId,
     variant: Variant,
     size: ButtonSize,
     disabled: bool,
-    /// Violet text, for an action inside a raised surface (`Toast`).
+    /// Accent text, for an action inside a raised surface (`Toast`).
     accent: bool,
     children: SmallVec<[AnyElement; 2]>,
     on_click: Option<ClickHandler>,
@@ -68,7 +68,7 @@ impl Button {
         }
     }
 
-    /// Violet fill: the one main action in a view.
+    /// Solid fill: the one main action in a view.
     pub fn primary(id: impl Into<ElementId>) -> Self {
         Self::new(id, Variant::Primary)
     }
@@ -93,7 +93,7 @@ impl Button {
         self
     }
 
-    /// Ghost only: violet text and a violet hover, as the hover fill would
+    /// Ghost only: accent text and an accent hover, as the hover fill would
     /// match a raised surface.
     pub(crate) fn accent(mut self) -> Self {
         self.accent = true;
@@ -140,15 +140,17 @@ impl RenderOnce for Button {
         let c = t.colors;
         let (height, pad, text): (Pixels, Pixels, Pixels) = match self.size {
             ButtonSize::Small => (px(24.), px(10.), t.text.small),
-            ButtonSize::Medium => (px(30.), px(14.), t.text.label),
+            ButtonSize::Medium => (px(30.), px(16.), t.text.label),
         };
+        // Fully round, so a button never looks like a keycap.
+        let radius = height / 2.;
         let (bg, fg, border, hover_bg, hover_fg) = match self.variant {
             Variant::Primary => (
-                c.violet,
-                c.on_violet,
+                c.primary,
+                c.on_primary,
                 gpui_kit::transparent_black(),
-                c.violet.opacity(0.88),
-                c.on_violet,
+                c.primary.opacity(0.88),
+                c.on_primary,
             ),
             Variant::Outline => (
                 gpui_kit::transparent_black(),
@@ -159,10 +161,10 @@ impl RenderOnce for Button {
             ),
             Variant::Ghost if self.accent => (
                 gpui_kit::transparent_black(),
-                c.violet,
+                c.accent,
                 gpui_kit::transparent_black(),
-                c.violet_soft,
-                c.violet,
+                c.accent_soft,
+                c.accent,
             ),
             Variant::Ghost => (
                 gpui_kit::transparent_black(),
@@ -185,7 +187,7 @@ impl RenderOnce for Button {
             .right(relative(lost / 2.))
             .top(above)
             .bottom(above)
-            .rounded(t.radius.md * (1. - lost))
+            .rounded(radius * (1. - lost))
             .border_1()
             .border_color(border)
             .bg(bg)
@@ -235,7 +237,7 @@ impl RenderOnce for Button {
                         _ => div().min_w_0().truncate().child(child),
                     }),
             )
-            .children(focus.ring(t.radius.md, px(0.), cx))
+            .children(focus.ring(radius, px(0.), cx))
     }
 }
 

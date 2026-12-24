@@ -27,7 +27,7 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
     let rows = [
         (
             MiniScreen::new()
-                .accent(t.colors.teal)
+                .accent(t.colors.gold)
                 .region(Region::new(0., 0., 0.5, 1.))
                 .ghost(Region::new(0., 0., 2. / 3., 1.))
                 .into_any_element(),
@@ -122,7 +122,7 @@ fn permission(t: &Theme) -> gpui_kit::Div {
                 .child("Input Monitoring is off"),
         )
         .child(muted("Hyper can't see Caps Lock", t).flex_1())
-        .child(Button::primary("open").child("Open Settings"))
+        .child(Button::primary("open").child("Open Settings…"))
 }
 
 fn muted(text: &'static str, t: &Theme) -> gpui_kit::Div {

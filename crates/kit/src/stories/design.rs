@@ -2,14 +2,14 @@
 
 const DESIGN: &str = include_str!("../../../../DESIGN.md");
 
-/// The job of a token named as in code: `colors.violet`.
+/// The job of a token named as in code: `colors.coral`.
 pub(super) fn job(token: &str) -> &'static str {
     jobs()
         .find(|(name, _)| *name == token)
         .map_or("Missing from DESIGN.md", |(_, job)| job)
 }
 
-/// Each "- `colors.violet`: What it is for" line.
+/// Each "- `colors.coral`: What it is for" line.
 fn jobs() -> impl Iterator<Item = (&'static str, &'static str)> {
     DESIGN
         .lines()
@@ -24,7 +24,7 @@ mod tests {
 
     use super::*;
 
-    /// `colors.violet` and so on: the fields of each group in `Theme`.
+    /// `colors.coral` and so on: the fields of each group in `Theme`.
     fn tokens() -> BTreeSet<String> {
         let theme = syn::parse_file(include_str!("../theme.rs")).unwrap();
         let fields = |of: &str| {
@@ -52,7 +52,7 @@ mod tests {
     #[test]
     fn design_md_and_theme_have_the_same_tokens() {
         let tokens = tokens();
-        assert!(tokens.contains("colors.violet") && tokens.contains("motion.fade"));
+        assert!(tokens.contains("colors.coral") && tokens.contains("motion.fade"));
         let groups: BTreeSet<&str> = tokens.iter().filter_map(|t| t.split('.').next()).collect();
 
         let mut problems = Vec::new();

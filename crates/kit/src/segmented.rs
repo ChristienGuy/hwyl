@@ -179,7 +179,7 @@ impl RenderOnce for Segmented {
                     .w(at.size.width)
                     .h(at.size.height)
                     .rounded(t.radius.sm)
-                    .bg(c.violet_soft)
+                    .bg(c.accent_soft)
             }))
             .children(
                 self.options
@@ -214,9 +214,9 @@ impl RenderOnce for Segmented {
                             .when(!checked, |r| r.hover_style(|s| s.text_color(c.text)))
                             .styles(|s| {
                                 s.checked(|s| {
-                                    let s = s.text_color(c.violet);
+                                    let s = s.text_color(c.accent);
                                     if sliding.is_none() {
-                                        s.bg(c.violet_soft)
+                                        s.bg(c.accent_soft)
                                     } else {
                                         s
                                     }
