@@ -302,10 +302,11 @@ staple() {
     exit 1
 }
 
-# What people will download.
+# What people will download. Before the upload, all but Apple's part: a DMG that fails here is
+# deleted, not sent. After stapling, everything on the final file.
 verify() {
     local app="$mount/$APP_NAME.app"
-    step "Verify"
+    step "Verify${1:+ ($1)}"
     hdiutil verify -quiet "$dmg"
     codesign --verify --strict --verbose=2 "$dmg"
     hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$mount" -quiet
@@ -317,7 +318,7 @@ verify() {
         echo "The files above contain your home folder's path, $HOME." >&2
         exit 1
     fi
-    if [ $mode != dry-run ]; then
+    if [ "${1:-}" = notarized ]; then
         xcrun stapler validate "$dmg"
         spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
         spctl --assess --type execute --verbose=2 "$app"
@@ -330,14 +331,17 @@ verify() {
 
 # An older dry-run DMG would look like this run's, should it fail.
 if [ $mode = dry-run ]; then rm -f "${DIST:?}/${name:?}"; fi
-if [ $mode != resume ]; then build; fi
+if [ $mode != resume ]; then
+    build
+    verify
+fi
 if [ $mode != dry-run ]; then
     if [ -n "$given_id" ]; then echo "$given_id" > "$work/submission-id"; fi
     if ! [ -s "$work/submission-id" ]; then submit; fi
     wait_for_apple
     staple
+    verify notarized
 fi
-verify
 
 commit="$(cat "$work/commit")"
 mv "$dmg" "$DIST/$name"
