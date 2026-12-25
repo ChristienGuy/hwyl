@@ -36,7 +36,7 @@ just restore-caps  # clear the Caps Lock remap if Helm died mid-session
 
 A stable signing identity keeps the code signature's designated requirement constant across rebuilds, so Accessibility / Input Monitoring grants survive `just bundle`.
 
-`just icon` regenerates the icons, which are checked in: the menu bar's (`resources/tray*.png`) from `scripts/make-icon.swift`, the app's (`resources/Assets.car`, and `AppIcon.icns` for older macOS) from `resources/AppIcon.icon`, which opens in Icon Composer. The app icon needs Xcode; `just bundle` doesn't.
+The icons are checked in. `just icon-menu-bar` regenerates the menu bar's (`resources/tray*.png`) from `scripts/make-icon.swift`. `just icon-app` regenerates the app's (`resources/Assets.car`, with `AppIcon.icns` as a fallback) from `resources/AppIcon.icon`, which opens in Icon Composer; it needs Xcode, and `Assets.car` changes on every run even if the icon didn't. `just bundle` needs neither.
 
 ## Release
 

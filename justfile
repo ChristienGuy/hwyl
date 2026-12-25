@@ -82,9 +82,12 @@ stories-accept:
 restore-caps:
     hidutil property --set '{"UserKeyMapping":[]}'
 
-# Regenerate the icons: menu-bar PNGs from scripts/make-icon.swift, app icon from resources/AppIcon.icon (needs Xcode)
-icon:
+# Regenerate the menu-bar icon PNGs from scripts/make-icon.swift
+icon-menu-bar:
     swift scripts/make-icon.swift resources
+
+# Regenerate the app icon from resources/AppIcon.icon (needs Xcode). Assets.car differs every time
+icon-app:
     @mkdir -p target
     @# Absolute paths: actool runs in a daemon that keeps an older working directory.
     xcrun actool "{{justfile_directory()}}/resources/AppIcon.icon" --compile "{{justfile_directory()}}/resources" \

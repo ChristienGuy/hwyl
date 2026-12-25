@@ -327,6 +327,18 @@ staple() {
     exit 1
 }
 
+# A missing icon breaks nothing else: Finder and the permission lists show a generic one.
+check_icon() {
+    local plist="$1/Contents/Info.plist" resources="$1/Contents/Resources" file name assets
+    file="$(plutil -extract CFBundleIconFile raw "$plist")"
+    name="$(plutil -extract CFBundleIconName raw "$plist")"
+    assets="$(xcrun assetutil --info "$resources/Assets.car")" || assets=
+    if ! [ -s "$resources/$file.icns" ] || ! grep -qF "\"Name\" : \"$name\"" <<<"$assets"; then
+        echo "The app icon is missing from the app: $file.icns, or $name in Assets.car." >&2
+        exit 1
+    fi
+}
+
 # What people will download. Before the upload, all but Apple's part: a DMG that fails here is
 # deleted, not sent. After stapling, everything on the final file.
 verify() {
@@ -339,6 +351,7 @@ verify() {
     codesign --verify --deep --strict --verbose=2 "$app"
     [ "$(readlink "$mount/Applications")" = /Applications ]
     [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]
+    check_icon "$app"
     if grep -rlaF -- "$HOME" "$app"; then
         echo "The files above contain your home folder's path, $HOME." >&2
         exit 1
