@@ -33,4 +33,6 @@ just restore-caps  # clear the Caps Lock remap if Helm died mid-session
 
 `gh stack push` hides why a push was stopped: it only says it failed. `just kit-check` gives the reason.
 
-A stable signing identity keeps the code signature's designated requirement constant across rebuilds, so Accessibility / Input Monitoring grants survive `just bundle`. Menu-bar icon source: `scripts/make-icon.swift` (`just icon` regenerates `resources/tray*.png`).
+A stable signing identity keeps the code signature's designated requirement constant across rebuilds, so Accessibility / Input Monitoring grants survive `just bundle`.
+
+`just icon` regenerates the icons, which are checked in: the menu bar's (`resources/tray*.png`) from `scripts/make-icon.swift`, the app's (`resources/Assets.car`, and `AppIcon.icns` for older macOS) from `resources/AppIcon.icon`, which opens in Icon Composer. The app icon needs Xcode; `just bundle` doesn't.

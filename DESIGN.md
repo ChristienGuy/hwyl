@@ -96,6 +96,12 @@ Named by what happens, not by speed. All ease out.
 
 Flat, with hairlines. Of the panels, only those over other content have a shadow: tooltips and toasts.
 
+## Icon
+
+A paper boat, on a sunset in the Dock and Finder, in one colour in the menu bar. Two layers, sail and hull, flat: macOS adds the depth, and makes the clear and tinted versions. Dark has its own background, because the automatic one recolours the hull and loses its fold.
+
+The menu bar's boat is drawn separately, with gaps for folds. Change both together.
+
 ## Toasts
 
 For something that just happened where the eye wasn't, with a way to take it back: "Moved ✦ ← from Left half · Undo". One line, at the bottom of the window, gone after six seconds; the pointer on it, or focus on its action, holds it. One at a time: a new one replaces it.

@@ -16,6 +16,7 @@ bundle:
     rm -rf {{app}}
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp target/release/helm {{app}}/Contents/MacOS/helm
+    cp resources/AppIcon.icns resources/Assets.car {{app}}/Contents/Resources/
     sed "s/__VERSION__/$(cargo pkgid -p helm | sed 's/.*[@#]//')/g" resources/Info.plist > {{app}}/Contents/Info.plist
     plutil -lint {{app}}/Contents/Info.plist
     codesign --force --options runtime --sign "{{identity}}" {{app}}
@@ -72,6 +73,12 @@ stories-accept:
 restore-caps:
     hidutil property --set '{"UserKeyMapping":[]}'
 
-# Regenerate menu-bar icon PNGs from scripts/make-icon.swift
+# Regenerate the icons: menu-bar PNGs from scripts/make-icon.swift, app icon from resources/AppIcon.icon (needs Xcode)
 icon:
     swift scripts/make-icon.swift resources
+    @mkdir -p target
+    @# Absolute paths: actool runs in a daemon that keeps an older working directory.
+    xcrun actool "{{justfile_directory()}}/resources/AppIcon.icon" --compile "{{justfile_directory()}}/resources" \
+        --app-icon AppIcon --platform macosx --minimum-deployment-target 13.0 \
+        --output-partial-info-plist "{{justfile_directory()}}/target/icon.plist" \
+        --errors --warnings --output-format human-readable-text

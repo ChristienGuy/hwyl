@@ -1,4 +1,4 @@
-// Draws Helm's menu-bar template icon (a ship's wheel) as PNGs.
+// Draws the menu-bar template icon (a paper boat, like the app icon) as PNGs.
 // Usage: swift scripts/make-icon.swift resources
 // Output: tray.png (18x18), tray@2x.png (36x36). Black on transparent; macOS tints template images.
 import CoreGraphics
@@ -17,36 +17,16 @@ func render(scale: CGFloat, to path: String) {
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.scaleBy(x: scale, y: scale)
     ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-    ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-    ctx.setLineCap(.round)
 
-    let c = CGPoint(x: points / 2, y: points / 2)
-    let ring: CGFloat = 5.4      // rim radius
-    let reach: CGFloat = 8.2     // spoke/handle tip radius
-    let spokes = 8
-
-    // Rim
-    ctx.setLineWidth(1.6)
-    ctx.addEllipse(in: CGRect(x: c.x - ring, y: c.y - ring, width: ring * 2, height: ring * 2))
-    ctx.strokePath()
-
-    // Spokes, running through the rim into handles
-    for i in 0..<spokes {
-        let a = CGFloat(i) * (2 * .pi / CGFloat(spokes)) + .pi / 8
-        let dir = CGPoint(x: cos(a), y: sin(a))
-        ctx.setLineWidth(1.3)
-        ctx.move(to: CGPoint(x: c.x + dir.x * 1.8, y: c.y + dir.y * 1.8))
-        ctx.addLine(to: CGPoint(x: c.x + dir.x * (reach - 0.9), y: c.y + dir.y * (reach - 0.9)))
-        ctx.strokePath()
-        // Handle knob
-        let k = CGPoint(x: c.x + dir.x * (reach - 0.9), y: c.y + dir.y * (reach - 0.9))
-        let r: CGFloat = 0.95
-        ctx.fillEllipse(in: CGRect(x: k.x - r, y: k.y - r, width: r * 2, height: r * 2))
+    // Points from the top left. The gaps are the folds; without them it is a blob at 18 pt.
+    func fill(_ corners: [(CGFloat, CGFloat)]) {
+        ctx.addLines(between: corners.map { CGPoint(x: $0.0, y: points - $0.1) })
+        ctx.closePath()
+        ctx.fillPath()
     }
-
-    // Hub
-    let hub: CGFloat = 2.0
-    ctx.fillEllipse(in: CGRect(x: c.x - hub, y: c.y - hub, width: hub * 2, height: hub * 2))
+    fill([(8.5, 2), (8.5, 8), (5.2, 8)])                                          // Sail, left
+    fill([(9.5, 2), (9.5, 8), (12.8, 8)])                                         // Sail, right
+    fill([(0.5, 7), (4.8, 9), (13.2, 9), (17.5, 7), (13.5, 15.5), (4.5, 15.5)])   // Hull
 
     let img = ctx.makeImage()!
     let url = URL(fileURLWithPath: path) as CFURL
