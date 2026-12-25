@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Release build -> signed app bundle. Shared by `just bundle` and scripts/release.sh.
+# usage: bundle.sh <out.app> <signing identity> [extra codesign flags...]
+# BUNDLE_CARGO_CONFIG: extra cargo config, as `key=value`
+set -euo pipefail
+
+: "${APP_NAME:?run this through just}"
+APP="$1"
+IDENTITY="$2"
+shift 2
+
+cargo ${BUNDLE_CARGO_CONFIG:+--config "$BUNDLE_CARGO_CONFIG"} build --release -p helm
+version="$(cargo pkgid -p helm | sed 's/.*[@#]//')"
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "${CARGO_TARGET_DIR:-target}/release/helm" "$APP/Contents/MacOS/helm"
+cp resources/AppIcon.icns resources/Assets.car "$APP/Contents/Resources/"
+sed -e "s/__VERSION__/$version/g" -e "s/__APP_NAME__/$APP_NAME/g" \
+    resources/Info.plist > "$APP/Contents/Info.plist"
+plutil -lint "$APP/Contents/Info.plist"
+
+codesign --force --options runtime "$@" --sign "$IDENTITY" "$APP"
+codesign --verify --strict "$APP"
+echo "built $APP"
