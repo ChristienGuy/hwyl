@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use platform::keys::KeyCode;
 
-pub use status::{Strip, update_to_offer};
+pub use status::{Strip, update_in_sight};
 pub use view::Settings;
 
 /// The open settings window, if any. Closed windows fail `update`, so a stale

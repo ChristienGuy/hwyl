@@ -7,13 +7,15 @@ use gpui_kit::{
     Context, Div, InteractiveElement as _, ParentElement as _, Pixels, Role, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Popover, Theme, Toggle};
+use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Popover, Theme, Toast, Toggle};
 use platform::login_item;
 
 use super::Settings;
 use super::shortcuts::not_saved;
-use super::view::{column, mono, muted};
+use super::status::update_to_offer;
+use super::view::{Showing, column, mono, muted};
 use crate::config::{self, Config};
+use crate::updates::{self, Offer};
 
 /// Room for a label with a note under it.
 const ROW: Pixels = px(44.);
@@ -33,7 +35,35 @@ fn row(name: &'static str, note: Option<&'static str>, t: &Theme) -> Div {
     )
 }
 
+/// "Update", or that it's happening.
+pub(super) fn update_button(id: &'static str, offer: Offer) -> Button {
+    let updating = offer == Offer::Updating;
+    Button::outline(id)
+        .size(ButtonSize::Small)
+        .disabled(updating)
+        .child(if updating { "Updating…" } else { "Update" })
+        .on_click(|_, _, cx| updates::update(cx))
+}
+
+pub(super) fn update_failed(page: String) -> Toast {
+    Toast::new("update-failed")
+        .child("Update failed")
+        .action("Download", move |_, cx| cx.open_url(&page))
+}
+
 impl Settings {
+    /// Says that an update failed, once someone is looking and no other toast is
+    /// open. Again, if another one took its place.
+    pub(super) fn tell_failed_update(&self, cx: &mut Context<Self>) {
+        let untold = updates::failed_untold(cx).is_some();
+        match self.showing {
+            None if untold && self.active => self.show(Showing::FailedUpdate, cx),
+            // Tried again, or there is nothing to get any more.
+            Some(Showing::FailedUpdate) if !untold => self.toast(None, cx),
+            _ => {}
+        }
+    }
+
     fn set_launch_at_login(&mut self, on: bool, cx: &mut Context<Self>) {
         if let Err(err) = login_item::set_enabled(on) {
             log::error!("launch at login → {on}: {err}");
@@ -45,14 +75,30 @@ impl Settings {
     }
 
     fn set_check_for_updates(&mut self, on: bool, cx: &mut Context<Self>) {
-        match config::set_check_for_updates(&config::path(), on) {
+        let saved = config::set_check_for_updates(&self.config_path, on);
+        self.saved("check for updates", on, saved, cx);
+    }
+
+    fn set_update_automatically(&mut self, on: bool, cx: &mut Context<Self>) {
+        let saved = config::set_update_automatically(&self.config_path, on);
+        self.saved("update automatically", on, saved, cx);
+    }
+
+    fn saved(
+        &mut self,
+        what: &str,
+        on: bool,
+        saved: anyhow::Result<Config>,
+        cx: &mut Context<Self>,
+    ) {
+        match saved {
             Ok(config) => {
-                log::info!("check for updates: {on}");
+                log::info!("{what}: {on}");
                 // At once, not after the watcher's reload.
                 cx.set_global(config);
             }
             Err(err) => {
-                log::error!("check for updates → {on} not saved: {err:#}");
+                log::error!("{what} → {on} not saved: {err:#}");
                 self.toast(Some(Rc::new(not_saved)), cx);
             }
         }
@@ -84,7 +130,7 @@ impl Settings {
             .when(self.app_open, |p| p.children(self.app_rows(approve, t, cx)))
     }
 
-    fn app_rows(&self, approve: bool, t: &Theme, cx: &Context<Self>) -> [Div; 3] {
+    fn app_rows(&self, approve: bool, t: &Theme, cx: &Context<Self>) -> [Div; 4] {
         let available = self.status.login_available;
         let note = match (approve, available) {
             (true, _) => Some("Needs approval"),
@@ -111,25 +157,45 @@ impl Settings {
                     }),
             );
 
+        let config = cx.global::<Config>();
         let view = cx.entity();
         let updates = row("Check for updates", None, t).child(
             Toggle::new("check-for-updates-toggle")
                 .label("Check for updates")
-                .checked(cx.global::<Config>().check_for_updates)
+                .checked(config.check_for_updates)
                 .on_change(move |on, _, cx| {
                     view.update(cx, |this, cx| this.set_check_for_updates(on, cx))
                 }),
         );
 
-        let version = env!("CARGO_PKG_VERSION");
-        let version = row("Version", None, t).child(
-            mono(version, t.colors.text_muted, t)
-                .id("version")
-                .role(Role::Label)
-                .aria_value(SharedString::from(format!("Version {version}"))),
+        let can_install = updates::can_install(cx);
+        let note = (!can_install).then_some("Only in releases");
+        let view = cx.entity();
+        let automatic = row("Update automatically", note, t).child(
+            Toggle::new("update-automatically-toggle")
+                .label("Update automatically")
+                .checked(config.update_automatically && can_install)
+                .disabled(!config.check_for_updates || !can_install)
+                .on_change(move |on, _, cx| {
+                    view.update(cx, |this, cx| this.set_update_automatically(on, cx))
+                }),
         );
+
+        // Otherwise the header has it.
+        let update = updates::automatic(cx)
+            .then(|| update_to_offer(|| self.strip(), cx))
+            .flatten();
+        let version = env!("CARGO_PKG_VERSION");
+        let version = row("Version", None, t)
+            .child(
+                mono(version, t.colors.text_muted, t)
+                    .id("version")
+                    .role(Role::Label)
+                    .aria_value(SharedString::from(format!("Version {version}"))),
+            )
+            .children(update.map(|offer| update_button("update-now", offer)));
         let line = |row: Div| row.border_t_1().border_color(t.colors.border);
-        [login, line(updates), line(version)]
+        [login, line(updates), line(automatic), line(version)]
     }
 }
 
@@ -142,9 +208,11 @@ mod tests {
         point, px,
     };
 
+    use platform::updater::Pretend;
+
     use super::super::recorder::Recorder;
     use super::super::status::Snapshot;
-    use super::super::view::tests::{GRANTED, open, read, show};
+    use super::super::view::tests::{GRANTED, can_press, found, labelled, next, open, read, show};
     use super::*;
     use crate::hyper::Health;
 
@@ -274,6 +342,135 @@ mod tests {
         click(point(buttons.left() + px(10.), buttons.center().y), cx);
         assert!(cx.opened_url().is_some());
         assert!(!recording(&view, cx));
+    }
+
+    fn set(checks: bool, automatic: bool, cx: &mut VisualTestContext) {
+        cx.update(|_, cx| {
+            cx.set_global(Config {
+                check_for_updates: checks,
+                update_automatically: automatic,
+                ..Config::default()
+            })
+        });
+        settle(cx);
+    }
+
+    #[gpui_kit::test]
+    fn each_toggle_saves_its_own_setting_and_applies_it(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        // Launch at login can't be pressed: that one is macOS's own.
+        let status = Snapshot {
+            login_available: false,
+            ..GRANTED
+        };
+        show(&view, status, Health::On, cx);
+        found(cx);
+        click_button(cx);
+        let path = view.read_with(cx, |view, _| view.config_path.clone());
+        let now = |cx: &mut VisualTestContext| {
+            let config = cx.update(|_, cx| cx.global::<Config>().clone());
+            assert_eq!(config::load(&path).unwrap(), config);
+            (config.check_for_updates, config.update_automatically)
+        };
+        // By keyboard, down the rows: the pop-over has focus.
+        for _ in 0..3 {
+            press("tab", cx);
+        }
+        press("space", cx);
+        assert_eq!(now(cx), (true, true));
+        press("shift-tab", cx);
+        press("space", cx);
+        assert_eq!(now(cx), (false, true));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The buttons that say `label`: in the header, then the pop-over.
+    fn buttons(label: &str, cx: &mut VisualTestContext) -> usize {
+        labelled(label, cx).len()
+    }
+
+    #[gpui_kit::test]
+    fn an_automatic_update_is_only_beside_the_version(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        found(cx);
+        click_button(cx);
+        assert_eq!(buttons("Update", cx), 1);
+        press("escape", cx);
+        assert_eq!(buttons("Update", cx), 1);
+
+        set(true, true, cx);
+        assert_eq!(buttons("Update", cx), 0);
+        click_button(cx);
+        assert_eq!(buttons("Update", cx), 1);
+        // Something wrong comes first.
+        show(&view, GRANTED, Health::Stuck, cx);
+        assert_eq!(buttons("Update", cx), 0);
+        show(&view, GRANTED, Health::On, cx);
+        read(cx);
+        // The last button drawn.
+        let button = cx.debug_bounds("button-fill").unwrap();
+        click(button.center(), cx);
+        assert_eq!(buttons("Update", cx), 0);
+        assert_eq!(buttons("Updating…", cx), 1);
+        show(&view, GRANTED, Health::Stuck, cx);
+        assert_eq!(buttons("Updating…", cx), 1);
+    }
+
+    /// As where replacing the app takes a password.
+    #[gpui_kit::test]
+    fn an_update_that_needs_a_click_is_offered_as_without_automatic(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        found(cx);
+        set(true, true, cx);
+        assert_eq!(buttons("Update", cx), 0);
+        let version = "999.0.0".to_owned();
+        let alone = false;
+        next(Pretend::Found { version, alone }, cx);
+        // In the header, and not again beside the version.
+        assert_eq!(buttons("Update", cx), 1);
+        click_button(cx);
+        assert_eq!(buttons("Update", cx), 1);
+        cx.update(|_, cx| updates::update(cx));
+        settle(cx);
+        assert_eq!(buttons("Updating…", cx), 1);
+        press("escape", cx);
+        assert_eq!(buttons("Updating…", cx), 1);
+        next(Pretend::Failed, cx);
+        assert_eq!(buttons("Update", cx), 1);
+        assert_eq!(buttons("Download", cx), 1);
+    }
+
+    #[gpui_kit::test]
+    fn quit_and_reopen_leaves_it_to_an_update_that_is_ready(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        found(cx);
+        next(Pretend::Ready, cx);
+        cx.update(|_, cx| super::super::status::quit_and_reopen(cx));
+        settle(cx);
+        assert_eq!(buttons("Updating…", cx), 1);
+    }
+
+    #[gpui_kit::test]
+    fn updating_automatically_needs_checks_and_a_release(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        let toggle = |cx: &mut VisualTestContext| {
+            let nodes = labelled("Update automatically", cx);
+            assert_eq!(nodes.len(), 1);
+            (nodes[0]["aria"]["toggled"] == "True", can_press(&nodes[0]))
+        };
+        click_button(cx);
+        // A build that can't, whatever the file says.
+        set(true, true, cx);
+        assert_eq!(toggle(cx), (false, false));
+        assert!(read(cx).contains("Only in releases"));
+
+        found(cx);
+        assert!(!read(cx).contains("Only in releases"));
+        assert_eq!(toggle(cx), (true, true));
+        set(true, false, cx);
+        assert_eq!(toggle(cx), (false, true));
+        set(false, true, cx);
+        assert_eq!(toggle(cx), (true, false));
     }
 
     /// The poll takes "Allow…" away with focus on it.

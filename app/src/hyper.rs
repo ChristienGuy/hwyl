@@ -73,23 +73,25 @@ pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
         keys: keys.clone(),
         on_chord: Arc::new(on_chord),
     };
-    let mut hyper = Hyper::new(Box::new(keyboard), keys.clone());
+    run(Box::new(keyboard), keys, permitted(), cx);
+}
+
+/// Everything about Hyper that isn't the real keyboard.
+fn run(
+    keyboard: Box<dyn Keyboard>,
+    keys: ChordKeys,
+    permitted_now: Result<(), StartError>,
+    cx: &mut App,
+) {
+    let mut hyper = Hyper::new(keyboard, keys.clone());
     // A rebind or "none" takes effect without restarting the tap.
     cx.observe_global::<Config>(move |cx| keys.set(cx.global::<Config>().bound_keys()))
         .detach();
-    if let Err(err) = hyper.resume(permitted(), Instant::now()) {
+    if let Err(err) = hyper.resume(permitted_now, Instant::now()) {
         log::warn!("hyper not started: {err}");
     }
     cx.set_global(HyperGlobal(Some(hyper)));
-    // GPUI never drops globals on quit, so `Drop for Hyper` won't run: give
-    // Caps Lock back explicitly (menu Quit, ⌘Q, logout, `osascript ... quit`).
-    cx.on_app_quit(|cx| {
-        if let Some(hyper) = cx.global_mut::<HyperGlobal>().0.as_mut() {
-            hyper.pause(Instant::now());
-        }
-        async {}
-    })
-    .detach();
+    give_back_on_quit(cx);
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(POLL).await;
@@ -110,6 +112,19 @@ pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
                 settings::open(cx);
             }
         }
+    })
+    .detach();
+}
+
+/// GPUI never drops globals on quit, so `Drop for Hyper` won't run: give Caps
+/// Lock back explicitly. macOS says it's quitting for all of these: menu Quit,
+/// ⌘Q, logout, `osascript ... quit`, and Sparkle's quit to install an update.
+fn give_back_on_quit(cx: &App) {
+    cx.on_app_quit(|cx| {
+        if let Some(hyper) = cx.global_mut::<HyperGlobal>().0.as_mut() {
+            hyper.pause(Instant::now());
+        }
+        async {}
     })
     .detach();
 }
@@ -219,6 +234,15 @@ impl Drop for Recording {
     }
 }
 
+/// Asks whether a shortcut is being recorded, at any time after [`init`].
+pub fn recording(cx: &App) -> impl Fn() -> bool + use<> {
+    let keys = cx
+        .try_global::<HyperGlobal>()
+        .and_then(|h| h.0.as_ref())
+        .map(|h| h.keys.clone());
+    move || keys.as_ref().is_some_and(|keys| keys.get().recording)
+}
+
 /// Both permissions, checked without prompting (safe to poll): settings says
 /// why first, then asks on a click.
 fn permitted() -> Result<(), StartError> {
@@ -323,5 +347,46 @@ mod tests {
         for granted in [false, true] {
             assert!(!setup_needed(Some(Off::Disabled), granted, true));
         }
+    }
+}
+
+/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
+#[cfg(all(test, feature = "snapshot"))]
+pub mod app_tests {
+    use gpui_kit::TestAppContext;
+
+    use super::run::tests::Fake;
+    use super::*;
+
+    pub fn running(cx: &mut TestAppContext) -> Fake {
+        let fake = Fake::default();
+        let hyper = fake.running(Instant::now());
+        cx.update(|cx| cx.set_global(HyperGlobal(Some(hyper))));
+        fake
+    }
+
+    /// What GPUI does when macOS says the app is quitting, whoever asked.
+    #[gpui_kit::test]
+    fn quitting_gives_caps_lock_back(cx: &mut TestAppContext) {
+        let fake = Fake::default();
+        cx.update(|cx| {
+            cx.set_global(Config::default());
+            cx.set_global(AppState::default());
+            run(Box::new(fake.clone()), ChordKeys::new([]), Ok(()), cx);
+        });
+        assert_eq!(fake.did(), ["start", "remap"]);
+        cx.update(|cx| cx.shutdown());
+        assert_eq!(fake.did(), ["stop", "restore"]);
+    }
+
+    #[gpui_kit::test]
+    fn an_update_waits_only_for_a_recording(cx: &mut TestAppContext) {
+        let _fake = running(cx);
+        let recording = cx.update(|cx| recording(cx));
+        assert!(!recording());
+        let row = cx.update(|cx| Recording::start(cx));
+        assert!(recording());
+        drop(row);
+        assert!(!recording());
     }
 }

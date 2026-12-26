@@ -10,7 +10,12 @@ Tracked in Miniban project `helm`.
 
 `~/.config/hwyl/config.toml`, or the file named by `$HWYL_CONFIG`. If there's no such file at launch and Helm (this app's old name) left one in `~/.config/helm/config.toml`, its settings are carried over. Permissions and Launch at login aren't: macOS ties them to the app, so set them again.
 
-Shortly after launch, then about once a day, Hwyl asks GitHub whether a newer version is out, and if so shows an Update button in the settings window and "Update Hwyl" in the menu bar menu. Both open the release page (`updates::update`). It installs nothing: `brew upgrade` does. The request carries no version or ID. Turn it off behind the settings window's sliders button, or with `check-for-updates = false` at the top of the file. It's also off after a launch where the file has an error, until that is fixed. Development builds ask only the URL in `$HWYL_UPDATE_URL`, if set.
+Two settings are about updates, both behind the settings window's sliders button and at the top of the file. Both are off after a launch where the file has an error, until that is fixed.
+
+- `check-for-updates`, on by default: shortly after launch, then about once a day, Hwyl asks GitHub whether a newer version is out. If so, there's an Update button in the settings window and "Update Hwyl" in the menu bar menu, which install it (`updates::update`; see [Updates](#updates)).
+- `update-automatically`, off by default: install it without being asked. Then the button is only beside the version number, behind the sliders button, unless the update needs a click (`Updater::needs_click`: an administrator's password, or a feed that isn't signed as it should be). Turned off after a download, that version still goes in when the app next quits.
+
+Builds without Sparkle can't install updates: "Update" opens the release page, and `update-automatically` does nothing. Development builds ask only the URL in `$HWYL_UPDATE_URL`, if set.
 
 ## Build
 

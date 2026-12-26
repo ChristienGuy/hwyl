@@ -73,6 +73,9 @@ gap = 0
 # Look for a new version about once a day
 check-for-updates = true
 
+# Install it too, while you're not using your Mac
+update-automatically = false
+
 # The key to press with Caps Lock, or "none"
 [bindings]
 snap-left = "left"
@@ -84,11 +87,15 @@ prev-display = "["
 next-display = "]"
 ```
 
-Leave out anything you don't want to change. If the file has a mistake in it, Hwyl keeps the settings it had until it's next opened. From then on it uses the standard ones, until you fix the file, and doesn't check for updates.
+Leave out anything you don't want to change. If the file has a mistake in it, Hwyl keeps the settings it had until it's next opened. From then on it uses the standard ones, until you fix the file, and doesn't check for updates or install them.
 
 ## Update
 
-Hwyl checks for a new version about once a day, and offers **Update** when there is one: at the top of Settings, and in the menu bar icon's menu. It opens the new version's page. To update with Homebrew, again with the full name, so that it looks for the newest version:
+Hwyl checks for a new version about once a day. When there is one, click **Update** at the top of Settings, or **Update Hwyl** in the menu bar icon's menu. Hwyl installs it and opens again. Your settings and permissions stay.
+
+To have that happen by itself while you're not using your Mac, click the sliders button in Settings and turn on **Update automatically**. Where replacing Hwyl takes an administrator's password, it still waits for you to click **Update**. If you turn it off again, a version that's already downloaded still goes in when Hwyl next quits.
+
+If an update fails, try again, or get it another way. With Homebrew, use the full name, so that it looks for the newest version:
 
 ```sh
 brew upgrade --cask ChristienGuy/tap/hwyl
@@ -96,7 +103,7 @@ brew upgrade --cask ChristienGuy/tap/hwyl
 
 This quits Hwyl, updates it and opens it again. If macOS asks whether Terminal may control Hwyl, allow it: that's how Homebrew quits it.
 
-Without Homebrew: quit Hwyl from its menu bar icon, then install the new `.dmg` over the old copy. Your settings and permissions stay.
+Without Homebrew: quit Hwyl from its menu bar icon, then install the new `.dmg` from [Releases](https://github.com/ChristienGuy/homebrew-tap/releases/latest) over the old copy.
 
 ## Uninstall
 
@@ -130,7 +137,7 @@ If you've already deleted Hwyl, restart your Mac.
 
 ## Privacy
 
-About once a day, Hwyl asks GitHub what the latest version is. The request holds nothing that identifies you or your Mac, though GitHub sees your internet address, as any website does. To stop that, click the sliders button in Settings and turn off **Check for updates**. Hwyl sends nothing else.
+About once a day, Hwyl asks GitHub what the latest version is, and it downloads updates from there. These requests hold nothing that identifies you or your Mac, though GitHub sees your internet address, as any website does. To stop them, click the sliders button in Settings and turn off **Check for updates**; a download that has begun still finishes, and goes in when Hwyl next quits. Hwyl sends nothing else.
 
 ## Report a problem
 

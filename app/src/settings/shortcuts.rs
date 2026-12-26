@@ -75,7 +75,7 @@ fn illustration(info: &ActionInfo, t: &Theme) -> AnyElement {
 impl Settings {
     /// A click on a row's keys: record, or stop if the press that began
     /// this click stopped this row recording.
-    fn clicked(&mut self, action: Action, keyboard: bool, cx: &mut Context<Self>) {
+    pub(super) fn clicked(&mut self, action: Action, keyboard: bool, cx: &mut Context<Self>) {
         let stopped = self.stopped_by_press.take();
         if !keyboard && stopped == Some(action) {
             return;
@@ -162,7 +162,7 @@ impl Settings {
     /// recording, tint what was saved.
     fn recorded(&mut self, writes: Option<Writes>, cx: &mut Context<Self>) {
         if let Some(writes) = writes {
-            match config::set_bindings(&config::path(), &writes) {
+            match config::set_bindings(&self.config_path, &writes) {
                 Ok(config) => {
                     log::info!("shortcuts: {writes:?}");
                     // At once, not after the watcher's reload (which then

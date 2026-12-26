@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::base::Root;
@@ -9,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::layer::{BOTTOM, LIFETIME, RISE};
-use super::{Toast, dismiss_toast, show_toast};
+use super::{Toast, dismiss_toast, show_toast, show_toast_then};
 use crate::ActiveTheme as _;
 
 struct Stage;
@@ -172,6 +173,38 @@ fn its_action_runs_and_closes_it(cx: &mut TestAppContext) {
     wait(cx, Duration::from_millis(1));
     assert_eq!(UNDONE.get(), 1);
     assert!(toast(cx).is_none(), "stays");
+}
+
+#[gpui_kit::test]
+fn says_when_it_has_gone_but_not_when_replaced(cx: &mut TestAppContext) {
+    let cx = stage(cx, true);
+    let gone = Rc::new(Cell::new(0));
+    let show_counted = |cx: &mut VisualTestContext| {
+        let gone = gone.clone();
+        cx.update(|window, cx| {
+            show_toast_then(
+                window,
+                cx,
+                || Toast::new("moved").child("Moved").action("Undo", |_, _| {}),
+                move |_| gone.set(gone.get() + 1),
+            )
+        });
+        wait(cx, Duration::from_millis(1));
+    };
+    show_counted(cx);
+    show(cx, "a");
+    wait(cx, LIFETIME);
+    assert_eq!(gone.get(), 0);
+    show_counted(cx);
+    wait(cx, LIFETIME);
+    assert_eq!(gone.get(), 1);
+    show_counted(cx);
+    cx.update(|window, cx| dismiss_toast(window, cx));
+    assert_eq!(gone.get(), 2);
+    show_counted(cx);
+    let button = cx.debug_bounds("button-fill").expect("an action");
+    cx.simulate_click(button.center(), Modifiers::default());
+    assert_eq!(gone.get(), 3);
 }
 
 #[gpui_kit::test]
