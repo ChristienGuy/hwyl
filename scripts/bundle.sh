@@ -5,11 +5,12 @@
 # EXTRA_RESOURCES: folder whose files also go in the app's Resources (the release's notices)
 set -euo pipefail
 
-: "${APP_NAME:?run this through just}"
+: "${APP_NAME:?run this through just}" "${MIN_MACOS:?}"
 APP="$1"
 IDENTITY="$2"
 shift 2
 
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
 cargo ${BUNDLE_CARGO_CONFIG:+--config "$BUNDLE_CARGO_CONFIG"} build --release -p hwyl
 version="$(cargo pkgid -p hwyl | sed 's/.*[@#]//')"
 
@@ -18,7 +19,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "${CARGO_TARGET_DIR:-target}/release/hwyl" "$APP/Contents/MacOS/hwyl"
 cp resources/AppIcon.icns resources/Assets.car "$APP/Contents/Resources/"
 sed -e "s/__VERSION__/$version/g" -e "s/__APP_NAME__/$APP_NAME/g" \
-    resources/Info.plist > "$APP/Contents/Info.plist"
+    -e "s/__MIN_MACOS__/$MIN_MACOS/g" resources/Info.plist > "$APP/Contents/Info.plist"
 if [ -n "${EXTRA_RESOURCES:-}" ]; then
     cp "$EXTRA_RESOURCES"/* "$APP/Contents/Resources/"
 fi

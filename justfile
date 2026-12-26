@@ -2,6 +2,8 @@
 
 # The app's name, everywhere outside the code: bundle, DMG, volume, Info.plist
 export APP_NAME := "Hwyl"
+# Oldest macOS it runs on: Info.plist, the binary, the icon
+export MIN_MACOS := "15.0"
 export DEV_IDENTITY := "Helm Dev"
 # notarytool keychain profile for `just release`
 export NOTARY_PROFILE := env("NOTARY_PROFILE", "notary")
@@ -107,6 +109,6 @@ icon-app:
     @mkdir -p target
     @# Absolute paths: actool runs in a daemon that keeps an older working directory.
     xcrun actool "{{justfile_directory()}}/resources/AppIcon.icon" --compile "{{justfile_directory()}}/resources" \
-        --app-icon AppIcon --platform macosx --minimum-deployment-target 13.0 \
+        --app-icon AppIcon --platform macosx --minimum-deployment-target {{MIN_MACOS}} \
         --output-partial-info-plist "{{justfile_directory()}}/target/icon.plist" \
         --errors --warnings --output-format human-readable-text

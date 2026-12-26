@@ -351,6 +351,17 @@ check_icon() {
     fi
 }
 
+# Info.plist decides where macOS opens the app, the binary where it loads.
+check_min_macos() {
+    local promised built
+    promised="$(plutil -extract LSMinimumSystemVersion raw "$1/Contents/Info.plist")"
+    built="$(xcrun vtool -show-build "$1/Contents/MacOS/hwyl" | awk '$1 == "minos" { print $2 }' | sort -u)"
+    if [ "$built" != "$promised" ]; then
+        echo "Info.plist says macOS $promised or later, but the binary is built for ${built:-an unknown version}." >&2
+        exit 1
+    fi
+}
+
 # What people will download. Before the upload, all but Apple's part: a DMG that fails here is
 # deleted, not sent. After stapling, everything on the final file.
 verify() {
@@ -364,6 +375,7 @@ verify() {
     [ "$(readlink "$mount/Applications")" = /Applications ]
     [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]
     check_icon "$app"
+    check_min_macos "$app"
     for file in "$work/notices"/*; do
         cmp "$file" "$app/Contents/Resources/$(basename "$file")"
     done
@@ -376,6 +388,7 @@ verify() {
         spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
         spctl --assess --type execute --verbose=2 "$app"
     fi
+    min_macos="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
     arch="$(lipo -archs "$app/Contents/MacOS/hwyl")"
     unmount
 }
@@ -407,6 +420,7 @@ echo "dmg      $PWD/$DIST/$name"
 echo "version  $version"
 echo "commit   $commit"
 echo "arch     $arch"
+echo "macOS    $min_macos or later"
 # Taken after stapling, which changes the file.
 echo "sha256   $(shasum -a 256 "$DIST/$name" | cut -d' ' -f1)"
 if [ $mode != dry-run ]; then

@@ -1,6 +1,6 @@
 # Hwyl
 
-Native macOS menu-bar utility: Caps Lock as a Hyper key (⌃⌥⇧⌘) and keyboard-driven window management.
+Native macOS menu-bar utility: Caps Lock as a Hyper key (⌃⌥⇧⌘) and keyboard-driven window management. For macOS 15 or later.
 
 ## Default bindings
 
@@ -44,7 +44,7 @@ The icons are checked in. `just icon-menu-bar` regenerates the menu bar's (`reso
 
 ## Release
 
-`just release` builds, signs with Developer ID, makes a DMG, notarizes and staples it, then prints its path, version, architecture and SHA-256. It checks the setup below before building.
+`just release` builds, signs with Developer ID, makes a DMG, notarizes and staples it, then prints its path, version, architecture, oldest macOS and SHA-256. It checks the setup below before building.
 
 Once per Mac:
 
@@ -71,4 +71,4 @@ If it stops after sending the DMG to Apple, it keeps the DMG in `target/dist/unf
 - `just release-dry-run` makes the same DMG signed with "Helm Dev", without an Apple account or upload. For testing the packaging only.
 - Licence notices for every linked crate and the Rust standard library ship in the app's Resources; `just notices` writes them to `target/notices`. A licence missing from `about.toml`, a crate without a licence text, or a licence file or notice in source comments nobody has read stops the release. What was settled by reading is in `resources/licenses/reviewed.json`, for exact crate versions, next to the texts copied from upstream; `scripts/notices.py` explains its format.
 - The signature differs from a `just install` build's, so switching between them means granting Accessibility and Input Monitoring again.
-- The app, DMG and volume name is `APP_NAME` in `justfile`.
+- The app, DMG and volume name is `APP_NAME` in `justfile`; the oldest macOS it runs on is `MIN_MACOS`.
