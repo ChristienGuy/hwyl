@@ -101,7 +101,7 @@ impl Settings {
 
     /// Why a row can't record now, if it can't.
     fn blocked(&self, cx: &Context<Self>) -> Option<Blocked> {
-        Blocked::of(hyper::off(cx), self.status.missing().is_some())
+        Blocked::of(hyper::off(cx), !self.status.missing().is_empty())
     }
 
     /// Hyper paused or lost while a row records: stop, and say why.

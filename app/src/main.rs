@@ -6,12 +6,14 @@
 //! - `actions` + `config`: action loop, AX moves, config file (HELM-7)
 //! - `catalog`: every action's name, label, drawing and default key
 //! - `settings`: settings window (HELM-10)
+//! - `setup`: permissions being set up, across a relaunch (HELM-51)
 
 mod actions;
 mod catalog;
 mod config;
 mod hyper;
 mod settings;
+mod setup;
 mod state;
 mod tray;
 
@@ -42,7 +44,12 @@ fn main() {
         let on_chord = actions::chord_handler(cx);
         hyper::init(cx, on_chord);
         actions::run_cli(cx);
-        if std::env::args().any(|a| a == "--open-settings") {
+        // Settings says what to do, then that shortcuts are on.
+        let needs_setup = hyper::needs_setup(setup::in_progress(), cx);
+        if needs_setup {
+            setup::begin();
+        }
+        if needs_setup || std::env::args().any(|a| a == "--open-settings") {
             settings::open(cx);
         }
         log::info!("helm {} running", env!("CARGO_PKG_VERSION"));

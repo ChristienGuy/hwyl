@@ -1,7 +1,8 @@
 //! TCC permission checks.
 //!
 //! The Hyper tap is an active (filtering) keyboard tap, which needs
-//! Accessibility; Input Monitoring covers listening. Request both up front.
+//! Accessibility; Input Monitoring covers listening. macOS only lists an app
+//! under Input Monitoring once it has requested access.
 
 use std::ffi::c_void;
 

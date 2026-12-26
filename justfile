@@ -57,6 +57,7 @@ storybook *args:
 # Every test. Story and snapshot tests need features the app can't be built with
 test:
     cargo test --workspace
+    cargo test -p helm --features snapshot
     cargo test -p kit -p storybook --features storybook/snapshot
 
 # The kit's fast rules: every component has a story, with pictures

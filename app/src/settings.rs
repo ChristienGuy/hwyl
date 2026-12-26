@@ -52,7 +52,7 @@ pub fn open(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(720.), px(704.)),
+            size(px(720.), px(740.)),
             cx,
         ))),
         // Transparent titlebar: the background runs to the top edge and the

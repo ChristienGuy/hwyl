@@ -9,10 +9,11 @@ use gpui_kit::{App, Global};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
+use crate::hyper::{self, Off};
 use crate::state::AppState;
 
 const ICON_2X: &[u8] = include_bytes!("../../resources/tray@2x.png");
-/// Alpha multiplier for the paused icon.
+/// Alpha multiplier for the icon while Hyper is off.
 const PAUSED_ALPHA: f32 = 0.35;
 
 const ID_SETTINGS: &str = "settings";
@@ -62,6 +63,7 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
 
     // Keep tray UI in sync with state, whoever changes it.
     cx.observe_global::<AppState>(sync).detach();
+    hyper::observe(cx, sync);
 
     let (tx, mut rx) = mpsc::unbounded::<MenuEvent>();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
@@ -96,10 +98,12 @@ fn handle(event: MenuEvent, cx: &mut App) {
 
 fn sync(cx: &mut App) {
     let paused = cx.global::<AppState>().paused;
+    // Dim too while Hyper can't run: a permission is missing, or it failed.
+    let off = matches!(hyper::off(cx), Some(Off::Paused | Off::NotStarted));
     let tray = cx.global::<Tray>();
     // Check items toggle themselves on click; set explicitly so state stays the source of truth.
     tray.pause_item.set_checked(paused);
-    let icon = if paused { &tray.paused } else { &tray.active };
+    let icon = if off { &tray.paused } else { &tray.active };
     if let Err(err) = tray.icon.set_icon_templated(Some(icon.clone())) {
         log::warn!("tray icon update failed: {err}");
     }
