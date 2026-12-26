@@ -14,6 +14,8 @@ mod actions;
 mod carry_over;
 mod catalog;
 mod config;
+#[cfg(test)]
+mod guide;
 mod hyper;
 mod settings;
 mod setup;
