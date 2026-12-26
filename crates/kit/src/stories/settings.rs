@@ -2,13 +2,13 @@
 //! content: the real window is `app/src/settings/view.rs`.
 
 use gpui_kit::{
-    AnyElement, App, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window, div,
+    AnyElement, App, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window, div, px,
 };
 
 use super::{Page, Story};
 use crate::{
-    ActiveTheme as _, Button, ButtonSize, Direction, DisplayMove, Key, Keycap, MiniScreen, Region,
-    Status, StatusDot, Theme, Toggle,
+    ActiveTheme as _, Button, ButtonSize, Direction, DisplayMove, Icon, Key, Keycap, MiniScreen,
+    Popover, Region, Status, StatusDot, Theme, Toggle,
 };
 
 pub(super) fn page() -> Page {
@@ -22,8 +22,31 @@ pub(super) fn page() -> Page {
 
 fn render(window: &mut Window, cx: &mut App) -> AnyElement {
     let login = window.use_state(cx, |_, _| true);
-    let on = *login.read(cx);
+    let open = window.use_state(cx, |_, _| false);
+    let (on, is_open) = (*login.read(cx), *open.read(cx));
     let t = cx.theme();
+    let login_row = div()
+        .h(px(44.))
+        .flex()
+        .items_center()
+        .gap(t.space.md)
+        .child(
+            div()
+                .flex_1()
+                .child("Launch at login")
+                .child(muted("Needs approval", t)),
+        )
+        .child(
+            Button::outline("allow")
+                .size(ButtonSize::Small)
+                .child("Allow…"),
+        )
+        .child(
+            Toggle::new("login")
+                .label("Launch at login")
+                .checked(on)
+                .on_change(move |on, _, cx| login.write(cx, on)),
+        );
     let rows = [
         (
             MiniScreen::new()
@@ -53,6 +76,19 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
         .flex()
         .flex_col()
         .gap(t.space.lg)
+        .child(
+            div().flex().justify_end().child(
+                Popover::new(
+                    "app",
+                    Button::icon("app-button", "App settings")
+                        .warning("needs approval")
+                        .child(Icon::sliders()),
+                )
+                .open(is_open)
+                .on_open_change(move |to, _, cx| open.write(cx, to))
+                .child(login_row),
+            ),
+        )
         .child(permission(t))
         .children(
             rows.into_iter()
@@ -78,26 +114,6 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
                                 .child(Keycap::new(("key", ix), key)),
                         )
                 }),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(t.space.md)
-                .text_size(t.text.body)
-                .child(
-                    Toggle::new("login")
-                        .label("Launch at login")
-                        .checked(on)
-                        .on_change(move |on, _, cx| login.write(cx, on)),
-                )
-                .child("Launch at login")
-                .child(muted("needs approval", t))
-                .child(
-                    Button::outline("allow")
-                        .size(ButtonSize::Small)
-                        .child("Allow…"),
-                ),
         )
         .into_any_element()
 }

@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::layer::{DELAY, GAP, SKIP_WINDOW};
 use super::{Tooltip, WithTooltip as _};
-use crate::{Button, Status, StatusDot};
+use crate::{Button, Icon, Status, StatusDot};
 
 type Build = fn() -> AnyElement;
 
@@ -78,6 +78,20 @@ fn buttons() -> AnyElement {
         .child(Button::outline("x").child("X").with_tooltip("a", tip("a")))
         .child(Button::outline("y").child("Y").with_tooltip("b", tip("b")))
         .into_any_element()
+}
+
+#[gpui_kit::test]
+fn an_icon_button_brings_its_own(cx: &mut TestAppContext) {
+    let cx = stage(cx, || {
+        Button::icon("app", "App settings")
+            .child(Icon::sliders())
+            .into_any_element()
+    });
+    hover(cx, 110., 110.);
+    assert_eq!(cx.debug_bounds("tooltip"), None);
+    wait(cx, DELAY);
+    let tooltip = cx.debug_bounds("tooltip").expect("showing");
+    assert!(tooltip.bottom() < px(100.));
 }
 
 #[gpui_kit::test]

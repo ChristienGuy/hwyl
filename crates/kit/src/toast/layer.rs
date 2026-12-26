@@ -17,9 +17,8 @@ use crate::ActiveTheme as _;
 pub(crate) const LIFETIME: Duration = Duration::from_secs(6);
 /// How far a toast rises as it fades in.
 pub(super) const RISE: Pixels = px(8.);
-/// From the window's bottom edge: clear of a footer row, whose controls stay
-/// in reach.
-pub(crate) const BOTTOM: Pixels = px(64.);
+/// From the window's bottom edge: the same as its sides.
+pub(crate) const BOTTOM: Pixels = px(36.);
 /// Over the window's content and its popups, under tooltips, so its own
 /// keycaps and button can show theirs.
 const PRIORITY: usize = gpui_kit::base::TOP_PRIORITY;

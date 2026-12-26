@@ -1,5 +1,5 @@
 //! The settings view: header, a strip while permissions are being set up,
-//! shortcuts grouped Snap / Window / Display, and a footer.
+//! and shortcuts grouped Snap / Window / Display.
 
 use std::rc::Rc;
 
@@ -10,14 +10,13 @@ use gpui_kit::{
 };
 use kit::{ActiveTheme, Button, ButtonSize, Theme, Toast};
 
-use super::footer::sentence;
 use super::recorder::{Plain, Recorder};
-use super::status::{self, InputMonitoringAsked, Snapshot, Strip};
+use super::status::{self, InputMonitoringAsked, Snapshot, update_to_offer};
 use crate::config::Config;
 use crate::hyper::{self, Health, Recording};
 use crate::setup;
 use crate::state::AppState;
-use crate::updates::{self, Version};
+use crate::updates;
 
 /// Traffic lights' inset from the window's top-left corner. AppKit sizes its
 /// titlebar container to `button height (16pt) + 2 * y`, centring the lights.
@@ -26,6 +25,9 @@ pub const TRAFFIC_LIGHTS: Point<Pixels> = point(px(16.), px(12.));
 /// Transparent titlebar strip above the header: matches AppKit's container
 /// (`16 + 2 * TRAFFIC_LIGHTS.y`) so the header starts just below the lights.
 const TITLEBAR: Pixels = px(40.);
+
+/// From the edge of the settings button to its icon.
+const ICON_INSET: Pixels = px(7.);
 
 pub struct Settings {
     pub(super) status: Snapshot,
@@ -47,6 +49,8 @@ pub struct Settings {
     /// The row a press in the window just stopped recording, so its own
     /// click doesn't start it again.
     pub(super) stopped_by_press: Option<geometry::Action>,
+    /// The pop-over with the app's own settings.
+    pub(super) app_open: bool,
     /// Clears the saved tint.
     pub(super) untint: Option<Task<()>>,
     /// For the toast layer, which belongs to the window rather than the view.
@@ -107,6 +111,7 @@ impl Settings {
             recorder: Recorder::default(),
             capture: None,
             stopped_by_press: None,
+            app_open: false,
             untint: None,
             window: this_window,
             _subscriptions: subscriptions,
@@ -156,42 +161,14 @@ pub(super) fn column() -> Div {
     div().flex().flex_col()
 }
 
-/// Quiet, beside the version it replaces.
-pub(super) fn new_version(version: Version, t: &Theme) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(t.space.md)
-        .child(sentence(
-            "new-version",
-            "New version available",
-            Some("update with brew upgrade"),
-            t,
-        ))
-        .child(
-            div()
-                // The header is a drag handle, which would take the press.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    Button::outline("view-release")
-                        .size(ButtonSize::Small)
-                        .child(SharedString::from(format!("View {version}")))
-                        .on_click(move |_, _, cx| cx.open_url(&version.release_url())),
-                ),
-        )
-}
-
 impl Settings {
-    /// Not beside something wrong, which comes first.
-    fn new_version(&self, cx: &Context<Self>) -> Option<Version> {
-        match self.strip() {
-            Some(Strip::Missing { .. } | Strip::Failed) => None,
-            Some(Strip::Ready) | None => updates::available(cx),
-        }
-    }
-
     fn header(&self, t: &Theme, cx: &Context<Self>) -> Div {
-        let c = t.colors;
+        let update = update_to_offer(self.strip().as_ref(), cx).map(|_| {
+            Button::outline("update")
+                .size(ButtonSize::Small)
+                .child("Update")
+                .on_click(|_, _, cx| updates::update(cx))
+        });
         div()
             .flex()
             .justify_between()
@@ -204,7 +181,7 @@ impl Settings {
                     .child(
                         div()
                             .text_size(t.text.display)
-                            .text_color(c.coral)
+                            .text_color(t.colors.coral)
                             .child("✦"),
                     )
                     .child(
@@ -218,13 +195,21 @@ impl Settings {
                 div()
                     .flex()
                     .items_center()
-                    .gap(t.space.lg)
-                    .children(self.new_version(cx).map(|version| new_version(version, t)))
-                    .child(mono(
-                        concat!("v", env!("CARGO_PKG_VERSION")),
-                        c.text_muted,
-                        t,
-                    )),
+                    .gap(t.space.sm)
+                    .debug_selector(|| "header-buttons".into())
+                    // The icon, not its button's edge, lines up with the rows.
+                    .mr(-ICON_INSET)
+                    // The header is a drag handle, which would take the press.
+                    // Kept from the window too, so stop a recording here.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.pressed(cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .children(update)
+                    .child(self.app(cx)),
             )
     }
 }
@@ -271,21 +256,19 @@ impl Render for Settings {
             )
             .children(self.notice(cx))
             .child(self.shortcuts(cx))
-            .child(div().flex_1())
-            .child(self.footer(cx))
     }
 }
 
 /// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
 #[cfg(all(test, feature = "snapshot"))]
-mod tests {
-    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+pub(super) mod tests {
+    use gpui_kit::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point};
     use platform::login_item;
     use platform::permissions::Accessibility;
 
     use super::*;
 
-    const GRANTED: Snapshot = Snapshot {
+    pub const GRANTED: Snapshot = Snapshot {
         accessibility: Accessibility::AllApps,
         input_monitoring: true,
         login: login_item::Status::Enabled,
@@ -293,7 +276,7 @@ mod tests {
     };
 
     /// The window with everything granted, shortcuts on and a new version out.
-    fn open(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
+    pub fn open(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
         cx.update(|cx| {
             kit::init(cx);
             cx.set_global(Config::default());
@@ -312,7 +295,12 @@ mod tests {
         (view, cx)
     }
 
-    fn show(view: &Entity<Settings>, status: Snapshot, health: Health, cx: &mut VisualTestContext) {
+    pub fn show(
+        view: &Entity<Settings>,
+        status: Snapshot,
+        health: Health,
+        cx: &mut VisualTestContext,
+    ) {
         view.update(cx, |view, cx| {
             view.force_status(status, cx);
             view.force_setup(false, health, false, cx);
@@ -320,11 +308,11 @@ mod tests {
     }
 
     fn tells(cx: &mut VisualTestContext) -> bool {
-        read(cx).contains("New version available")
+        read(cx).contains(r#""label": "Update""#)
     }
 
     /// Everything a screen reader finds.
-    fn read(cx: &mut VisualTestContext) -> String {
+    pub fn read(cx: &mut VisualTestContext) -> String {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.update(|window, _| window.debug_a11y_tree_json())
@@ -347,6 +335,38 @@ mod tests {
         assert!(tells(cx));
     }
 
+    #[gpui_kit::test]
+    fn no_checks_no_update(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        assert!(tells(cx));
+        // As after a launch with a broken config.toml.
+        cx.update(|_, cx| cx.global_mut::<Config>().check_for_updates = false);
+        assert!(!tells(cx));
+    }
+
+    #[gpui_kit::test]
+    fn update_opens_the_release(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        // First of the header's buttons. Dragging the window would panic here.
+        let buttons = cx.debug_bounds("header-buttons").unwrap();
+        let at = point(buttons.left() + px(10.), buttons.center().y);
+        cx.simulate_click(at, Modifiers::default());
+        assert_eq!(
+            cx.opened_url().as_deref(),
+            Some("https://github.com/ChristienGuy/homebrew-tap/releases/tag/v999.0.0")
+        );
+    }
+
+    #[gpui_kit::test]
+    fn the_toggle_follows_the_config(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        view.update(cx, |view, cx| view.set_app_open(true, cx));
+        read(cx);
+        assert_eq!(toggle(cx), "True");
+        cx.update(|_, cx| cx.global_mut::<Config>().check_for_updates = false);
+        assert_eq!(toggle(cx), "False");
+    }
+
     /// What the toggle says to a screen reader, which is what it shows.
     fn toggle(cx: &mut VisualTestContext) -> serde_json::Value {
         let tree: serde_json::Value = serde_json::from_str(&read(cx)).unwrap();
@@ -356,16 +376,5 @@ mod tests {
             .map(|node| &node["aria"])
             .filter(|aria| aria["label"] == "Check for updates");
         named.next().unwrap()["toggled"].clone()
-    }
-
-    #[gpui_kit::test]
-    fn the_toggle_follows_the_config_and_off_hides_the_notice(cx: &mut TestAppContext) {
-        let (_, cx) = open(cx);
-        assert!(tells(cx));
-        assert_eq!(toggle(cx), "True");
-        // As after a launch with a broken config.toml.
-        cx.update(|_, cx| cx.global_mut::<Config>().check_for_updates = false);
-        assert!(!tells(cx));
-        assert_eq!(toggle(cx), "False");
     }
 }

@@ -43,8 +43,8 @@ pub(super) fn pages() -> Vec<Page> {
         .child(Story::drawn("Scale", |_, cx| radii(cx))),
         Page::new(
             "Surfaces",
-            "Three fills and two edges. Of the panels, only those floating over other content, \
-             tooltips, have a shadow.",
+            "Three fills and two edges. Of the panels, only those floating over other content \
+             have a shadow: tooltips, toasts and pop-overs.",
         )
         .child(Story::drawn("Nested", |_, cx| nested(cx)))
         .child(Story::drawn("Edges", |_, cx| edges(cx))),
@@ -143,6 +143,7 @@ fn text_pairs(c: &Palette) -> Vec<Pair> {
 /// theme, says what else carries its meaning.
 fn shapes(c: &Palette) -> Vec<(Pair, Option<&'static str>)> {
     let page = ("background", c.background);
+    let panel = ("surface", c.surface);
     let screen = c.background.blend(c.surface_raised.opacity(SCREEN));
     let window = |color: Hsla| screen.blend(color.opacity(WINDOW));
     let screen = ("a mini screen", screen);
@@ -155,6 +156,16 @@ fn shapes(c: &Palette) -> Vec<(Pair, Option<&'static str>)> {
         ([("green", c.green), page], None),
         ([("red", c.red), page], None),
         ([("track_off", c.track_off), page], None),
+        (
+            [("track_off", c.track_off), panel],
+            Some("The white knob shows which way it is"),
+        ),
+        ([("coral", c.coral), panel], None),
+        // A button's warning, while the button is hovered or open.
+        (
+            [("gold", c.gold), ("surface_raised", c.surface_raised)],
+            None,
+        ),
         ([("coral", window(c.coral)), screen], None),
         ([("gold", window(c.gold)), screen], None),
         ([("plum", window(c.plum)), screen], None),

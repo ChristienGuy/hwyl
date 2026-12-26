@@ -1,12 +1,14 @@
-//! Settings window (HELM-10): shortcuts, permissions, launch at login.
+//! Settings window (HELM-10): shortcuts and permissions, with the app's own
+//! settings behind a button.
 //!
 //! One instance: the tray's "Settings…" calls [`open`], which focuses the
 //! window if it's already open.
 
-mod footer;
+mod app;
 mod recorder;
 mod shortcuts;
 mod status;
+mod strip;
 mod view;
 
 #[cfg(feature = "snapshot")]
@@ -18,6 +20,7 @@ use gpui_kit::{
 };
 use platform::keys::KeyCode;
 
+pub use status::{Strip, update_to_offer};
 pub use view::Settings;
 
 /// The open settings window, if any. Closed windows fail `update`, so a stale

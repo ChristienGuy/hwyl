@@ -7,6 +7,7 @@ The look is called Quiet Tool. Hwyl is glanced at, not lived in: a settings wind
 - Near-neutral, warm surfaces. The accents are a sunset, from the app icon. Colour is kept for meaning.
 - Space and alignment group things. A box is for something that floats, or something wrong.
 - One primary button per view, and only when there is something to do.
+- Words only where they change what someone does. What is normal goes unsaid.
 - Motion shows what changed, then gets out of the way.
 
 ## Tokens
@@ -20,7 +21,7 @@ Pick by job, not by looks: two tokens that look alike today can change apart. Wr
 Accents say what kind of thing something is, the same everywhere: a gold drawing is a half or a third, a plum one a display move. The primary button is neutral, as coral and the accent are too near `red`, which it often sits beside.
 
 - `colors.background`: Window background
-- `colors.surface`: Panels set apart from the background
+- `colors.surface`: Panels set apart from the background, pop-overs
 - `colors.surface_raised`: Tooltips, toasts, mini screens, hover on quiet buttons
 - `colors.border`: Dividers and panel edges
 - `colors.border_strong`: Edges: keycaps, outline buttons, mini screens
@@ -74,7 +75,7 @@ The bigger the box, the bigger the corner.
 
 - `radius.sm`: Keycaps, segments
 - `radius.md`: Shortcuts, segmented controls, tooltips
-- `radius.lg`: Notices, toasts
+- `radius.lg`: Notices, toasts, pop-overs
 
 Mini screens set their own, scaled to their size. Buttons and toggles are fully round.
 
@@ -82,7 +83,7 @@ Mini screens set their own, scaled to their size. Buttons and toggles are fully 
 
 Named by what happens, not by speed. All ease out.
 
-- `motion.enter`: A tooltip or toast appears
+- `motion.enter`: A tooltip, toast or pop-over appears
 - `motion.slide`: A toggle or selected fill moves, a button eases back
 - `motion.fade`: A status dot changes colour, a toast goes
 
@@ -97,7 +98,7 @@ Named by what happens, not by speed. All ease out.
 
 ## Depth
 
-Flat, with hairlines. Of the panels, only those over other content have a shadow: tooltips and toasts.
+Flat, with hairlines. Of the panels, only those over other content have a shadow: tooltips, toasts and pop-overs.
 
 ## Icon
 
@@ -124,4 +125,6 @@ Reopen one with a new reason, not by taste.
 - **A pressed button shrinks to 98%** (HELM-36). Lost: dimming (looks disabled), a key edge, a nudge down, an inner shadow (faint on dark outline buttons), a smaller fill with the label still, 99% (too little to change the height).
 - **Sunset colours, flat** (HELM-57). Lost: gradient fills on buttons and mini screens (colour is for meaning, and a gradient adds none), a glow or waves in the settings window (decoration beside the shortcuts).
 - **Primary button in ink, not a sunset colour** (HELM-57). Lost: deep coral and raspberry (look like the error they sit in), bright coral (pale on the light window), apricot (gold means halves), a coral tint (barely looks primary).
+- **App settings in a pop-over, behind a button in the header** (HELM-58). Lost: a footer (always there, for things set once), rows after the shortcuts (the window grows), tabs (hide the shortcuts), menu bar items (away from the other settings), "Permissions granted" and the version always shown (neither is needed at a glance).
+- **A new version is a small "Update" button, and "Update Hwyl" in the boat's menu** (HELM-58). Lost: a sentence with the version and how to update (long, and changes nothing), a dot on the boat (a colour in the menu bar for something that can wait).
 - **Buttons fully round** (HELM-57). Lost: 10pt corners, and the keycap's 7pt (a dark square button looks like a big keycap).
