@@ -1,5 +1,8 @@
 //! Permissions: a strip under the header while they are being set up, and
-//! "Permissions granted" in the footer beside launch at login.
+//! "Permissions granted" in the footer beside launch at login and checking for
+//! updates.
+
+use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -10,11 +13,11 @@ use kit::{ActiveTheme, Button, ButtonSize, Keycap, Status, StatusDot, Theme, Tog
 use platform::login_item;
 
 use super::Settings;
-use super::shortcuts::key;
+use super::shortcuts::{key, not_saved};
 use super::status::{Permission, Strip, quit_and_reopen};
 use super::view::{column, muted};
 use crate::catalog::ACTIONS;
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::hyper::Health;
 
 /// Row height in the strip.
@@ -24,7 +27,7 @@ const DOT: Pixels = px(13.);
 
 /// "**What** — why", on one line and read out as one: GPUI keeps plain text
 /// from screen readers.
-fn sentence(
+pub(super) fn sentence(
     id: impl Into<ElementId>,
     what: &'static str,
     why: Option<&'static str>,
@@ -179,13 +182,28 @@ impl Settings {
         cx.notify();
     }
 
-    /// Launch at login on the left; "Permissions granted" on the right once
-    /// nothing is missing.
+    fn set_check_for_updates(&mut self, on: bool, cx: &mut Context<Self>) {
+        match config::set_check_for_updates(&config::path(), on) {
+            Ok(config) => {
+                log::info!("check for updates: {on}");
+                // At once, not after the watcher's reload.
+                cx.set_global(config);
+            }
+            Err(err) => {
+                log::error!("check for updates → {on} not saved: {err:#}");
+                self.toast(Some(Rc::new(not_saved)), cx);
+            }
+        }
+    }
+
+    /// Launch at login and checking for updates on the left; "Permissions
+    /// granted" on the right once nothing is missing.
     pub(super) fn footer(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.theme().clone();
         let login = self.status.login;
         let unavailable = !self.status.login_available;
         let view = cx.entity();
+        let updates_view = view.clone();
 
         let toggle = Toggle::new("launch-at-login-toggle")
             .label("Launch at login")
@@ -213,6 +231,13 @@ impl Settings {
             _ => None,
         };
 
+        let updates = Toggle::new("check-for-updates-toggle")
+            .label("Check for updates")
+            .checked(cx.global::<Config>().check_for_updates)
+            .on_change(move |on, _, cx| {
+                updates_view.update(cx, |this, cx| this.set_check_for_updates(on, cx))
+            });
+
         // Not beside "Shortcuts didn't start".
         let granted = self.status.missing().is_empty() && self.health != Health::Stuck;
         div()
@@ -223,6 +248,8 @@ impl Settings {
             .child(toggle)
             .child(div().text_size(t.text.label).child("Launch at login"))
             .children(note)
+            .child(div().ml(t.space.md).child(updates))
+            .child(div().text_size(t.text.label).child("Check for updates"))
             .child(div().flex_1())
             .when(granted, |d| {
                 d.child(
@@ -240,11 +267,16 @@ impl Settings {
 /// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
 #[cfg(all(test, feature = "snapshot"))]
 mod tests {
+    use std::cell::Cell;
+
     use gpui_kit::{
-        AppContext as _, Context, IntoElement, Render, TestAppContext, VisualTestContext, Window,
+        AppContext as _, Context, IntoElement, Modifiers, MouseButton, Render, TestAppContext,
+        VisualTestContext, Window, point,
     };
 
+    use super::super::view::new_version;
     use super::*;
+    use crate::updates::Version;
 
     struct Stage(fn(&Theme) -> Div);
 
@@ -290,9 +322,16 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn ready_and_failed_are_read_out(cx: &mut TestAppContext) {
+    fn ready_new_version_and_failed_are_read_out(cx: &mut TestAppContext) {
         let tree = read(cx, |t| ready(&Config::default(), t));
         for text in ["Shortcuts are on — hold Caps Lock and press", "Left Arrow"] {
+            assert!(tree.contains(text), "{text}: {tree}");
+        }
+        let tree = read(cx, |t| new_version(Version::parse("0.10.0").unwrap(), t));
+        for text in [
+            "New version available — update with brew upgrade",
+            "View 0.10.0",
+        ] {
             assert!(tree.contains(text), "{text}: {tree}");
         }
         let tree = read(cx, failed);
@@ -300,5 +339,41 @@ mod tests {
             tree.contains("Shortcuts didn't start — quit and reopen to try again"),
             "{tree}"
         );
+    }
+
+    thread_local! {
+        static DRAGS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// In a header that drags the window, like the real one.
+    fn header(t: &Theme) -> Div {
+        let notice = new_version(Version::parse("0.10.0").unwrap(), t);
+        div().flex().child(
+            div()
+                .debug_selector(|| "header".into())
+                .on_mouse_down(MouseButton::Left, |_, _, _| DRAGS.set(DRAGS.get() + 1))
+                .child(notice),
+        )
+    }
+
+    #[gpui_kit::test]
+    fn view_opens_the_release_and_drags_nothing(cx: &mut TestAppContext) {
+        cx.update(kit::init);
+        let (_, cx): (_, &mut VisualTestContext) = cx.add_window_view(|window, cx| {
+            let stage = cx.new(|_| Stage(header));
+            gpui_kit::base::Root::new(stage, window, cx)
+        });
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds("header").unwrap();
+        let y = bounds.center().y;
+        cx.simulate_click(point(bounds.right() - px(20.), y), Modifiers::default());
+        assert_eq!(
+            cx.opened_url().as_deref(),
+            Some("https://github.com/ChristienGuy/homebrew-tap/releases/tag/v0.10.0")
+        );
+        assert_eq!(DRAGS.get(), 0);
+        // The words drag, as the rest of the header does.
+        cx.simulate_click(point(bounds.left() + px(5.), y), Modifiers::default());
+        assert_eq!(DRAGS.get(), 1);
     }
 }
