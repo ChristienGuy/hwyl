@@ -6,11 +6,29 @@ publish.workspace = true
 
 [dependencies]
 geometry.workspace = true
+log.workspace = true
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSValue"] }
+block2.workspace = true
+objc2-foundation = { workspace = true, features = [
+    "std",
+    "block2",
+    "NSArray",
+    "NSBundle",
+    "NSDate",
+    "NSDictionary",
+    "NSError",
+    "NSGeometry",
+    "NSHTTPCookieStorage",
+    "NSRunLoop",
+    "NSString",
+    "NSTimer",
+    "NSURLRequest",
+    "NSValue",
+] }
 objc2-app-kit = { workspace = true, features = ["NSScreen", "NSGraphics", "NSWorkspace", "NSRunningApplication"] }
 objc2-core-foundation = { workspace = true, features = [
     "std",
+    "CFBundle",
     "CFRunLoop",
     "CFMachPort",
     "CFDate",
@@ -25,3 +43,6 @@ objc2-service-management = { version = "0.3", default-features = false, features
     "objc2",
     "objc2-foundation",
 ] }
+
+[dev-dependencies]
+objc2-foundation = { workspace = true, features = ["NSUserDefaults"] }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Developer ID signed, notarized, stapled DMG in target/dist, and next to it what
-# `just publish` needs: <name>-publish, with the cask and user guide for the public tap in tap/.
+# `just publish` needs: <name>-publish, with the cask, user guide and signed update feed for the
+# public tap in tap/.
 # Setup is in README.md.
 #
 # usage: release.sh                 build, sign, notarize, verify
@@ -10,9 +11,13 @@
 #
 # DEVELOPER_ID    signing identity (name or SHA-1); needed only if the keychain has several
 # NOTARY_PROFILE  notarytool keychain profile
+# UPDATE_KEY_FILE a file with the private key for updates, instead of the one in the keychain
 set -euo pipefail
 
 : "${APP_NAME:?run this through just}" "${DEV_IDENTITY:?}" "${NOTARY_PROFILE:?}" "${MIN_MACOS:?}"
+: "${FEED_URL:?}" "${UPDATE_KEY_ACCOUNT:?}"
+public_key="${UPDATE_PUBLIC_KEY:-}"
+sparkle=target/sparkle
 DIST=target/dist
 
 mode=release
@@ -31,6 +36,7 @@ given_id="${2:-}"
 #                     it, so a submission can be matched to this DMG
 #   submitted         exists from just before the upload
 #   submission-id     Apple's ID, once known to be for this DMG
+#   public-key        of the key for updates, as in the app
 #   notices/          the licence notices that went into the app
 #   publish/          becomes $DIST/<name>-publish
 work="$DIST/unfinished"
@@ -141,6 +147,63 @@ check_notices_tools() {
     if ! output="$(scripts/notices.py --check 2>&1)"; then problems+=("$output"); fi
 }
 
+get_sparkle() {
+    local output
+    if ! output="$(scripts/sparkle.sh "$sparkle" 2>&1)"; then
+        problems+=("Can't get Sparkle, which installs updates:
+$(sed 's/^/      /' <<<"$output")")
+        return 1
+    fi
+}
+
+# Sparkle's tool. Reads the private key from the keychain by itself.
+sign_update() {
+    local output
+    if [ -n "${UPDATE_KEY_FILE:-}" ]; then
+        if ! output="$("$sparkle/bin/sign_update" --ed-key-file "$UPDATE_KEY_FILE" "$@" 2>&1)"; then
+            echo "It failed with the key in $UPDATE_KEY_FILE. What it said can hold that key, so it isn't shown." >&2
+            return 1
+        fi
+        echo "$output"
+    else
+        "$sparkle/bin/sign_update" --account "$UPDATE_KEY_ACCOUNT" "$@"
+    fi
+}
+
+# Signs something: with the wrong key, or none, every copy of the app would refuse the update.
+check_update_key() {
+    local probe output
+    if [ -z "$public_key" ]; then
+        problems+=("There's no key to sign updates with yet. Make it once, ever (see \"The key for updates\" in README.md):
+      scripts/sparkle.sh $sparkle
+      $sparkle/bin/generate_keys --account $UPDATE_KEY_ACCOUNT
+    Put the public key it prints, between <string> and </string>, in UPDATE_PUBLIC_KEY in justfile, and commit that.
+    Then back up the private key, in a folder only you can read:
+      (umask 077; mkdir ~/hwyl-update-key; $sparkle/bin/generate_keys --account $UPDATE_KEY_ACCOUNT -x ~/hwyl-update-key/update-key.txt)
+    Copy what the file holds into your password manager, then: rm -r ~/hwyl-update-key")
+        return
+    fi
+    # Before Sparkle sees it: that prints the whole file if it isn't a key.
+    if [ -n "${UPDATE_KEY_FILE:-}" ] &&
+        ! output="$(swift scripts/update-key.swift public "$UPDATE_KEY_FILE" 2>&1)"; then
+        problems+=("Can't sign updates. $output")
+        return
+    fi
+    get_sparkle || return 0
+    probe="$(mktemp)"
+    echo "$version" > "$probe"
+    if ! output="$(sign_update -p "$probe" 2>&1)"; then
+        problems+=("Can't sign updates. Sparkle said:
+$(sed 's/^/      /' <<<"$output")
+    Put the key back from its backup, in a file: $sparkle/bin/generate_keys --account $UPDATE_KEY_ACCOUNT -f <file>
+    Lost it? See \"Lost keys\" in README.md.")
+    elif ! output="$(swift scripts/update-key.swift check "$public_key" "$probe" "$output" 2>&1)"; then
+        problems+=("The private key for updates doesn't belong to UPDATE_PUBLIC_KEY in justfile, $public_key:
+$(sed 's/^/      /' <<<"$output")")
+    fi
+    rm "$probe"
+}
+
 # The cask is written last, when a mistake would cost the most time.
 check_cask() {
     local output
@@ -161,6 +224,7 @@ case $mode in
             check_not_released
             check_no_tag
         fi
+        check_update_key
         check_notices_tools
         check_cask
         timestamp=--timestamp
@@ -172,6 +236,8 @@ case $mode in
             exit 1
         fi
         version="$(cat "$work/version")"
+        public_key="$(cat "$work/public-key")"
+        check_update_key
         check_notary_profile
         check_not_released
         name="$APP_NAME-$version"
@@ -184,6 +250,7 @@ case $mode in
         fi
         check_lock
         if [ -n "$version" ]; then check_version; fi
+        get_sparkle || true
         check_notices_tools
         check_cask
         timestamp=--timestamp=none
@@ -268,10 +335,17 @@ build() {
     echo "$commit" > "$work/commit"
     echo "$dmg_name" > "$work/dmg-name"
     copy_guide "$work/publish/tap"
+    if [ $mode = dry-run ]; then
+        # Thrown away with $work, so no app will ever take an update signed with it.
+        UPDATE_KEY_FILE="$work/update-key"
+        openssl rand -base64 32 > "$UPDATE_KEY_FILE"
+        public_key="$(swift scripts/update-key.swift public "$UPDATE_KEY_FILE")"
+    fi
+    echo "$public_key" > "$work/public-key"
 
     # First: quick, and a licence problem stops the release.
     step "Third-party notices"
-    scripts/notices.py "$notices"
+    scripts/notices.py "$notices" "$sparkle/LICENSE"
 
     step "Bundle"
     app="$stage/$APP_NAME.app"
@@ -279,7 +353,8 @@ build() {
     # on every switch.
     export CARGO_TARGET_DIR=target/release-build
     hide_home_folder
-    EXTRA_RESOURCES="$notices" scripts/bundle.sh "$app" "$identity" "$timestamp"
+    EXTRA_RESOURCES="$notices" UPDATE_KEY="$public_key" SPARKLE="$sparkle" \
+        scripts/bundle.sh "$app" "$identity" "$timestamp"
     bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
 
     step "Disk image"
@@ -303,7 +378,8 @@ copy_guide() {
 # The rest of what `just publish` needs. After stapling, which changes the DMG.
 write_publish_files() {
     local files="$work/publish" cask="$work/publish/tap/Casks/hwyl.rb" cask_version="$version"
-    step "Cask"
+    local feed="$work/publish/tap/appcast.xml" signature
+    step "Cask and update feed"
     sha256="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
     mkdir -p "$files/tap/Casks"
     # Leads to a release that never exists, should it get out.
@@ -314,10 +390,18 @@ write_publish_files() {
         fi
         scripts/cask.sh "$cask_version" "$sha256" "$min_macos"
     } > "$cask"
+    signature="$(sign_update -p "$dmg")"
+    scripts/appcast.sh "$version" "$signature" "$(stat -f %z "$dmg")" "$min_macos" "$cask_version" > "$feed"
+    sign_update "$feed"
+    # As the app will.
+    swift scripts/update-key.swift check-update "$public_key" "$dmg" "$feed" "$app_id" "$min_macos"
     if [ $mode != dry-run ]; then
         echo "$version" > "$files/version"
         echo "$commit" > "$files/commit"
         echo "$sha256" > "$files/sha256"
+        echo "$public_key" > "$files/public-key"
+        echo "$app_id" > "$files/bundle-id"
+        echo "$min_macos" > "$files/min-macos"
     fi
 }
 
@@ -415,6 +499,45 @@ check_min_macos() {
     fi
 }
 
+# Without a mistake here showing: the app would only stop finding or installing updates.
+check_updates() {
+    local app="$1" framework="$1/Contents/Frameworks/Sparkle.framework" code details team
+    local expected found
+    # All of them, so that one nobody meant to add stops the release too. What each does is in
+    # embed-sparkle.sh.
+    expected="  \"SUAllowsAutomaticUpdates\" => true
+  \"SUAllowsPackageUpdates\" => false
+  \"SUAutomaticallyUpdate\" => true
+  \"SUEnableAutomaticChecks\" => false
+  \"SUFeedURL\" => \"$FEED_URL\"
+  \"SUPublicEDKey\" => \"$public_key\"
+  \"SURequireFeedBundleIdentifier\" => true
+  \"SURequireSignedFeed\" => true
+  \"SUVerifyUpdateBeforeExtraction\" => true"
+    found="$(plutil -p "$app/Contents/Info.plist" | grep '^  "SU' | LC_ALL=C sort)" || true
+    if [ "$found" != "$expected" ]; then
+        printf 'The app has other settings for updates than this release should:\n%s\n' \
+            "$(diff <(echo "$expected") <(echo "$found"))" >&2
+        exit 1
+    fi
+    team="$(codesign -dvv "$app" 2>&1 | grep '^TeamIdentifier=')"
+    for code in "$app" "$framework" "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app"; do
+        codesign --verify --strict --verbose=2 "$code"
+        details="$(codesign -dvv "$code" 2>&1)"
+        # Different teams, and macOS won't load it. Not the hardened runtime, and Apple refuses it.
+        if ! grep -qxF "$team" <<<"$details" || ! grep -q '^CodeDirectory .*flags=.*runtime' <<<"$details"; then
+            echo "$code isn't signed like the app, or without the hardened runtime." >&2
+            exit 1
+        fi
+        if [ -n "$(codesign -d --entitlements - --xml "$code" 2>/dev/null)" ]; then
+            echo "$code has entitlements. Hwyl needs none, and each takes away a protection." >&2
+            exit 1
+        fi
+    done
+    clang -fobjc-arc -Wall -Werror -framework Foundation -o "$work/try-sparkle" scripts/try-sparkle.m
+    "$work/try-sparkle" "$app"
+}
+
 # What people will download. Before the upload, all but Apple's part: a DMG that fails here is
 # deleted, not sent. After stapling, everything on the final file.
 verify() {
@@ -429,6 +552,7 @@ verify() {
     [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]
     check_icon "$app"
     check_min_macos "$app"
+    check_updates "$app"
     for file in "$work/notices"/*; do
         cmp "$file" "$app/Contents/Resources/$(basename "$file")"
     done
@@ -442,6 +566,7 @@ verify() {
         spctl --assess --type execute --verbose=2 "$app"
     fi
     min_macos="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
+    app_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
     arch="$(lipo -archs "$app/Contents/MacOS/hwyl")"
     unmount
 }

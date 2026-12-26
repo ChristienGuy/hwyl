@@ -37,9 +37,21 @@ A stable signing identity keeps the code signature's designated requirement cons
 
 The icons are checked in. `just icon-menu-bar` regenerates the menu bar's (`resources/tray*.png`) from `scripts/make-icon.swift`. `just icon-app` regenerates the app's (`resources/Assets.car`, with `AppIcon.icns` as a fallback) from `resources/AppIcon.icon`, which opens in Icon Composer; it needs Xcode, and `Assets.car` changes on every run even if the icon didn't. `just bundle` needs neither.
 
+## Updates
+
+[Sparkle](https://sparkle-project.org) installs them, without any of its windows: `crates/platform/src/updater.rs`. `scripts/sparkle.sh` fetches it, by version and SHA-256, and `scripts/embed-sparkle.sh` puts it in the app, for releases only. Builds signed with "Helm Dev" go without: the hardened runtime only loads libraries by the app's own Developer ID team or Apple, and turning that off isn't worth it. They look for a newer version as before, and leave installing it to you.
+
+The app quits normally before an update goes in, so Caps Lock is given back. An automatic update waits for 10 minutes without a key, click or movement, with nothing keeping the screen on, and not while a shortcut is being recorded or Hyper is held. If the app quits first, it goes in then. If putting it in fails after quitting, the old app stays, closed until someone opens it.
+
+If replacing the app takes an administrator's password, nothing goes in without a click. Then, and after a click that follows a lost key, Sparkle can show a small progress window while the app is closed.
+
+Requests go to GitHub, for the feed daily and for the DMG when there's an update. They hold `User-Agent: update-check` and `Accept-Language: en`, and no version, ID, cookie or system profile.
+
 ## Release
 
-Two commands. `just release` works on this Mac only, apart from Apple's notarization: it builds, signs with Developer ID, makes a DMG, notarizes and staples it, and writes its Homebrew cask. `just publish` puts the result in the public [ChristienGuy/homebrew-tap](https://github.com/ChristienGuy/homebrew-tap): a GitHub release with the DMG, then the cask and the user guide. Both check what they need first.
+Two commands. `just release` works on this Mac only, apart from Apple's notarization: it builds, signs with Developer ID, makes a DMG, notarizes and staples it, and writes its Homebrew cask and signed update feed. `just publish` puts the result in the public [ChristienGuy/homebrew-tap](https://github.com/ChristienGuy/homebrew-tap): a GitHub release with the DMG, then the cask, the user guide and the feed. Both check what they need first.
+
+### Set up
 
 Once per Mac:
 
@@ -52,15 +64,43 @@ Once per Mac:
 
 3. [GitHub CLI](https://cli.github.com), signed in as the tap's owner: `gh auth login`
 
-4. [cargo-about](https://github.com/EmbarkStudios/cargo-about), for the third-party notices: `cargo install --locked cargo-about --features cli`
+4. The private key for updates, in the login keychain: see [The key for updates](#the-key-for-updates).
 
-Once ever, the public repo. First turn on "Keep my email addresses private" in [GitHub's email settings](https://github.com/settings/emails), or its first commit shows yours:
+5. [cargo-about](https://github.com/EmbarkStudios/cargo-about), for the third-party notices: `cargo install --locked cargo-about --features cli`
+
+Once ever, the key for updates, below, and the public repo. First turn on "Keep my email addresses private" in [GitHub's email settings](https://github.com/settings/emails), or its first commit shows yours:
 
 ```sh
 gh repo create ChristienGuy/homebrew-tap --public --add-readme --description "Hwyl for macOS"
 ```
 
-Each release:
+### The key for updates
+
+Apps install updates signed with it, whoever controls the tap. Only after its signature on the feed has been wrong for 20 days does the Developer ID do instead (Lost keys, below). Make it once:
+
+```sh
+scripts/sparkle.sh target/sparkle
+target/sparkle/bin/generate_keys --account hwyl
+```
+
+It puts the private key in the login keychain and prints the public one. Put that, the text between `<string>` and `</string>`, in `UPDATE_PUBLIC_KEY` in `justfile`, and commit it. Then back up the private key:
+
+```sh
+(umask 077; mkdir ~/hwyl-update-key; target/sparkle/bin/generate_keys --account hwyl -x ~/hwyl-update-key/update-key.txt)
+```
+
+Copy what the file holds into your password manager, then `rm -r ~/hwyl-update-key`. Anyone who has it can sign updates. On another Mac, put it back from a file in such a folder with `-f <file>` instead of `-x`. macOS asks whether `sign_update` may use the key; that's `just release`.
+
+**Lost keys.** Copies of Hwyl that are already out believe only this key, and Apple's Developer ID as a second way in:
+
+- Lost the update key: make a new one, put it in `justfile`, and release. Existing copies refuse the feed, as it's signed with a key they don't know, for 20 days after they first see it. Then they show the update but don't install it automatically: someone has to click. They take it because the DMG is signed with a Developer ID of the same team; Sparkle doesn't look at notarization. Later updates work as before. Homebrew and the DMG work all along.
+- Lost the Developer ID, or changed team: sign with the same update key. macOS asks for the permissions again.
+- Lost both, or changed both in one release: existing copies can't update themselves. People have to use Homebrew or the DMG.
+- The update key got out: it lets someone sign an update, but they also need to get it into the tap. Make a new key and release at once.
+
+So never change both in one release.
+
+### Each release
 
 1. Bump `version` in `Cargo.toml`.
 2. `cargo update --workspace`, which puts the new version in `Cargo.lock` and changes nothing else.
@@ -73,12 +113,13 @@ Each release:
 
 If `just release` stops after sending the DMG to Apple, it keeps the DMG in `target/dist/unfinished` and prints how to carry on: `just release-resume` waits, staples and verifies without building again.
 
-If `just publish` stops halfway, run it again: it goes on from where it got to. The cask changes last, after the DMG has been downloaded from its public address and compared, so until then people get the version before.
+If `just publish` stops halfway, run it again: it goes on from where it got to. The cask and the feed change last, in one commit, after the DMG has been downloaded from its public address and compared, so until then people get the version before.
 
-- `target/dist/Hwyl-<version>-publish/tap` holds what goes in the tap. The cask is made from `resources/cask.rb`; the rest is `public/`, as it was when the app was built. Files that only the tap has stay, but changes made there to these are overwritten. So edit the guide here; the change goes out with the next release, and only then.
+- `target/dist/Hwyl-<version>-publish/tap` holds what goes in the tap. The cask is made from `resources/cask.rb`, the update feed (`appcast.xml`) by `scripts/appcast.sh`; the rest is `public/`, as it was when the app was built. Files that only the tap has stay, but changes made there to these are overwritten. So edit the guide here; the change goes out with the next release, and only then.
 - Commits to the tap are made with the GitHub account's no-reply address, not the one in git config.
 - `DEVELOPER_ID=<name or SHA-1>` picks a certificate when there are several; `NOTARY_PROFILE=<name>` uses another notarytool profile.
-- `just release-dry-run` makes the same DMG and cask signed with "Helm Dev", without an Apple account or upload. For testing the packaging only: `just publish` refuses them.
-- Licence notices for every linked crate and the Rust standard library ship in the app's Resources; `just notices` writes them to `target/notices`. A licence missing from `about.toml`, a crate without a licence text, or a licence file or notice in source comments nobody has read stops the release. What was settled by reading is in `resources/licenses/reviewed.json`, for exact crate versions, next to the texts copied from upstream; `scripts/notices.py` explains its format.
+- `just release-dry-run` makes the same DMG, cask and feed, signed with "Helm Dev" and an update key it throws away, without an Apple account or upload. For testing the packaging only: `just publish` refuses them.
+- Licence notices for every linked crate, the Rust standard library and Sparkle ship in the app's Resources; `just notices` writes them to `target/notices`. A licence missing from `about.toml`, a crate without a licence text, or a licence file or notice in source comments nobody has read stops the release. What was settled by reading is in `resources/licenses/reviewed.json`, for exact crate versions, next to the texts copied from upstream; `scripts/notices.py` explains its format.
 - The signature differs from a `just install` build's, so switching between them means granting Accessibility and Input Monitoring again.
+- Apps look for updates at `FEED_URL` in `justfile`, for as long as they're installed. Renaming or moving the tap, or its `appcast.xml`, cuts them off.
 - The app, DMG and volume name is `APP_NAME` in `justfile`; the oldest macOS it runs on is `MIN_MACOS`; a new one may need its Homebrew name in `scripts/cask.sh`. The public repo is `TAP_REPO`.

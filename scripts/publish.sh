@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Publishes what `just release` made: a GitHub release holding the DMG, then the cask and the user
-# guide, all in the public tap repo. Shows what it will do and asks first.
+# Publishes what `just release` made: a GitHub release holding the DMG, then the cask, the user guide
+# and the feed that apps update from, all in the public tap repo. Shows what it will do and asks first.
 #
 # usage: publish.sh <version>
 #
@@ -21,7 +21,8 @@ tag="v$version"
 DIST=target/dist
 name="$APP_NAME-$version.dmg"
 dmg="$DIST/$name"
-# From release.sh: version, commit and sha256 in files, and tap/, which goes in the tap repo.
+# From release.sh: version, commit, sha256, public-key, bundle-id and min-macos in files, and tap/,
+# which goes in the tap repo.
 # This script adds `started` just before it creates the release.
 files="$DIST/$APP_NAME-$version-publish"
 download="https://github.com/$TAP_REPO/releases/download/$tag/$name"
@@ -37,14 +38,14 @@ trap 'rm -rf "$work"' EXIT
 # --- What `just release` made ---
 
 check_files() {
-    local cask="$files/tap/Casks/hwyl.rb" name
+    local cask="$files/tap/Casks/hwyl.rb" name offered
     if ! [ -f "$dmg" ] || ! [ -d "$files" ]; then
         if [ -e "$DIST/$APP_NAME-$version-dry-run.dmg" ]; then
             stop "Only a dry run of $version is in $DIST, and those can't be published. Make a real one: just release"
         fi
         stop "No finished release of $version in $DIST (it needs $dmg and $files). Make it: just release"
     fi
-    for name in version commit sha256 tap/README.md tap/Casks/hwyl.rb; do
+    for name in version commit sha256 public-key bundle-id min-macos tap/README.md tap/appcast.xml tap/Casks/hwyl.rb; do
         [ -s "$files/$name" ] || stop "$files/$name is missing, so this isn't a finished release."
     done
     commit="$(cat "$files/commit")"
@@ -57,6 +58,14 @@ check_files() {
     fi
     if ! grep -qxF "  sha256 \"$sha\"" "$cask"; then
         stop "The cask in $files has another SHA-256 than $dmg. Not published."
+    fi
+    # Apps would refuse it, or worse, be sent somewhere else.
+    if ! offered="$(swift "$(dirname "$0")/update-key.swift" check-update "$(cat "$files/public-key")" "$dmg" \
+        "$files/tap/appcast.xml" "$(cat "$files/bundle-id")" "$(cat "$files/min-macos")" 2>&1)"; then
+        stop "Apps couldn't update to this. Not published. The check said:" "$(indent <<<"$offered")"
+    fi
+    if [ "$offered" != "$version $download" ]; then
+        stop "The update feed in $files offers something else than $version $download: $offered. Not published."
     fi
 }
 
@@ -189,12 +198,12 @@ check_download() {
         if [ "$attempt" -gt 1 ]; then sleep 10; fi
         if curl --fail --silent --show-error --location --output "$work/download" "$download"; then
             [ "$(sha256 "$work/download")" = "$sha" ] ||
-                stop "$download isn't the DMG this published. The tap still has the old cask."
+                stop "$download isn't the DMG this published. The tap still has the old cask and feed."
             echo "$download"
             return
         fi
     done
-    stop "Can't download $download yet. The tap still has the old cask. Run this again in a few minutes."
+    stop "Can't download $download yet. The tap still has the old cask and feed. Run this again in a few minutes."
 }
 
 update_tap() {
@@ -262,6 +271,7 @@ END
     check_download
     if [ $tap = new ]; then update_tap; fi
     step "Published"
+    echo "Apps find it at their next daily check. GitHub can keep giving out the old feed for 5 minutes."
     echo "https://github.com/$TAP_REPO/releases/tag/$tag"
 fi
 
