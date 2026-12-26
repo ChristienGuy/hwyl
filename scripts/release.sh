@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Developer ID signed, notarized, stapled DMG in target/dist. Setup is in README.md.
+# Developer ID signed, notarized, stapled DMG in target/dist, and next to it what
+# `just publish` needs: <name>-publish, with the cask and user guide for the public tap in tap/.
+# Setup is in README.md.
 #
 # usage: release.sh                 build, sign, notarize, verify
 #        release.sh --resume [ID]   carry on after the DMG was sent to Apple
@@ -10,7 +12,7 @@
 # NOTARY_PROFILE  notarytool keychain profile
 set -euo pipefail
 
-: "${APP_NAME:?run this through just}" "${DEV_IDENTITY:?}" "${NOTARY_PROFILE:?}"
+: "${APP_NAME:?run this through just}" "${DEV_IDENTITY:?}" "${NOTARY_PROFILE:?}" "${MIN_MACOS:?}"
 DIST=target/dist
 
 mode=release
@@ -30,6 +32,7 @@ given_id="${2:-}"
 #   submitted         exists from just before the upload
 #   submission-id     Apple's ID, once known to be for this DMG
 #   notices/          the licence notices that went into the app
+#   publish/          becomes $DIST/<name>-publish
 work="$DIST/unfinished"
 if [ $mode = dry-run ]; then work="$DIST/dry-run-work"; fi
 
@@ -87,6 +90,13 @@ $(sed 's/^/      /' <<<"$output")")
     fi
 }
 
+# `just publish` and the app's update check take nothing else.
+check_version() {
+    if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        problems+=("The version is \"$version\", and only ones like 1.2.3 can be published. Change \`version\` in Cargo.toml.")
+    fi
+}
+
 check_not_released() {
     if [ -e "$DIST/$APP_NAME-$version.dmg" ]; then
         problems+=("$DIST/$APP_NAME-$version.dmg already exists.
@@ -131,6 +141,12 @@ check_notices_tools() {
     if ! output="$(scripts/notices.py --check 2>&1)"; then problems+=("$output"); fi
 }
 
+# The cask is written last, when a mistake would cost the most time.
+check_cask() {
+    local output
+    if ! output="$(scripts/cask.sh 0 0 "$MIN_MACOS" 2>&1 >/dev/null)"; then problems+=("$output"); fi
+}
+
 identity=
 version=
 case $mode in
@@ -141,12 +157,14 @@ case $mode in
         check_nothing_unfinished
         check_lock
         if [ -n "$version" ]; then
+            check_version
             check_not_released
             check_no_tag
         fi
         check_notices_tools
+        check_cask
         timestamp=--timestamp
-        name="$APP_NAME-$version.dmg"
+        name="$APP_NAME-$version"
         ;;
     resume)
         if ! [ -e "$work/submitted" ]; then
@@ -156,7 +174,7 @@ case $mode in
         version="$(cat "$work/version")"
         check_notary_profile
         check_not_released
-        name="$APP_NAME-$version.dmg"
+        name="$APP_NAME-$version"
         ;;
     dry-run)
         identity="$DEV_IDENTITY"
@@ -165,9 +183,11 @@ case $mode in
             problems+=("No \"$DEV_IDENTITY\" identity in the keychain. Create it: just cert")
         fi
         check_lock
+        if [ -n "$version" ]; then check_version; fi
         check_notices_tools
+        check_cask
         timestamp=--timestamp=none
-        name="$APP_NAME-$version-dry-run.dmg"
+        name="$APP_NAME-$version-dry-run"
         ;;
 esac
 
@@ -247,6 +267,7 @@ build() {
     echo "$version" > "$work/version"
     echo "$commit" > "$work/commit"
     echo "$dmg_name" > "$work/dmg-name"
+    copy_guide "$work/publish/tap"
 
     # First: quick, and a licence problem stops the release.
     step "Third-party notices"
@@ -266,6 +287,38 @@ build() {
     hdiutil create -volname "$APP_NAME" -srcfolder "$stage" -format UDZO -ov "$dmg"
     codesign --force "$timestamp" --sign "$identity" --identifier "$bundle_id.dmg" "$dmg"
     rm -rf "${stage:?}"
+}
+
+# What public/ holds in git. Taken along with the build, as a resumed release may find it changed.
+# Its images are links to app/screenshots; the copies aren't.
+copy_guide() {
+    local file
+    git ls-files -z public | while IFS= read -r -d '' file; do
+        mkdir -p "$1/$(dirname "${file#public/}")"
+        cp "$file" "$1/${file#public/}"
+    done
+    [ -s "$1/README.md" ]
+}
+
+# The rest of what `just publish` needs. After stapling, which changes the DMG.
+write_publish_files() {
+    local files="$work/publish" cask="$work/publish/tap/Casks/hwyl.rb" cask_version="$version"
+    step "Cask"
+    sha256="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
+    mkdir -p "$files/tap/Casks"
+    # Leads to a release that never exists, should it get out.
+    if [ $mode = dry-run ]; then cask_version="$version-dry-run"; fi
+    {
+        if [ $mode = dry-run ]; then
+            echo "# DRY RUN. Not for publishing: its DMG is neither notarized nor on GitHub."
+        fi
+        scripts/cask.sh "$cask_version" "$sha256" "$min_macos"
+    } > "$cask"
+    if [ $mode != dry-run ]; then
+        echo "$version" > "$files/version"
+        echo "$commit" > "$files/commit"
+        echo "$sha256" > "$files/sha256"
+    fi
 }
 
 json_field() { plutil -extract "$1" raw - 2>/dev/null || true; }
@@ -395,8 +448,8 @@ verify() {
 
 # --- Run ---
 
-# An older dry-run DMG would look like this run's, should it fail.
-if [ $mode = dry-run ]; then rm -f "${DIST:?}/${name:?}"; fi
+# An older dry run would look like this one, should it fail.
+if [ $mode = dry-run ]; then rm -rf "${DIST:?}/${name:?}.dmg" "${DIST:?}/${name:?}-publish"; fi
 if [ $mode != resume ]; then
     build
     verify
@@ -409,21 +462,25 @@ if [ $mode != dry-run ]; then
     verify notarized
 fi
 
-mv "$dmg" "$DIST/$name"
+write_publish_files
+# The DMG last: once it's there, this version counts as released.
+rm -rf "${DIST:?}/${name:?}-publish"
+mv "$work/publish" "$DIST/$name-publish"
+mv "$dmg" "$DIST/$name.dmg"
 finished=true
 
 step "Done"
 if [ $mode = dry-run ]; then
-    echo "Dry run: not Developer ID signed, not notarized. Don't share this DMG."
+    echo "Dry run: not Developer ID signed, not notarized. Don't share this DMG or its cask."
 fi
-echo "dmg      $PWD/$DIST/$name"
+echo "dmg      $PWD/$DIST/$name.dmg"
+echo "tap      $PWD/$DIST/$name-publish/tap"
 echo "version  $version"
 echo "commit   $commit"
 echo "arch     $arch"
 echo "macOS    $min_macos or later"
-# Taken after stapling, which changes the file.
-echo "sha256   $(shasum -a 256 "$DIST/$name" | cut -d' ' -f1)"
+echo "sha256   $sha256"
 if [ $mode != dry-run ]; then
-    printf '\nOnce the DMG is published, tag its commit:\n'
-    echo "    git tag v$version $commit && git push origin v$version"
+    printf '\nTry the DMG, then publish it (this shows what it will do, and asks):\n'
+    echo "    just publish $version"
 fi

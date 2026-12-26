@@ -1,0 +1,37 @@
+cask "hwyl" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/__TAP_REPO__/releases/download/v#{version}/__APP_NAME__-#{version}.dmg"
+  name "__APP_NAME__"
+  desc "Move windows with the keyboard, using Caps Lock as a Hyper key"
+  homepage "https://github.com/__TAP_REPO__"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on arch: :arm64
+  depends_on macos: :__MACOS_NAME__
+
+  app "__APP_NAME__.app"
+
+  # Quitting gives Caps Lock back.
+  uninstall quit:       "__BUNDLE_ID__",
+            login_item: "__APP_NAME__"
+
+  # Moved to the Trash as they are: a linked config loses its link, not the file it points at.
+  zap trash: [
+    "~/.config/hwyl",
+    "~/Library/Application Support/__BUNDLE_ID__",
+    "~/Library/Preferences/__BUNDLE_ID__.plist",
+  ]
+
+  caveats <<~EOS
+    Open __APP_NAME__ to set it up. Its shortcuts need two permissions, and its
+    Settings window asks for both:
+      Accessibility, to move your windows
+      Input Monitoring, to see Caps Lock
+  EOS
+end
