@@ -21,8 +21,9 @@ use geometry::{Action, LastSnap, Rect};
 use gpui_kit::{App, AsyncApp, Global};
 use objc2::MainThreadMarker;
 use platform::ax::{self, WindowKey};
+use platform::displays;
 use platform::hyper::Chord;
-use platform::{displays, permissions};
+use platform::permissions::{self, Accessibility};
 
 use crate::config::{self, Config};
 use crate::settings;
@@ -195,8 +196,10 @@ pub fn run_cli(cx: &mut App) {
             return;
         }
     };
-    if !permissions::accessibility_trusted(false) {
-        log::error!("--action needs Accessibility; grant it to this binary or its terminal");
+    if permissions::accessibility() != Accessibility::AllApps {
+        log::error!(
+            "--action needs Accessibility for all apps; grant it to this binary or its terminal"
+        );
     }
     cx.spawn(async move |cx| {
         for action in actions {

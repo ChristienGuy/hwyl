@@ -27,6 +27,8 @@ pub trait RunningTap {
 pub enum StartError {
     /// Accessibility not granted.
     Accessibility,
+    /// Accessibility not granted for every app, perhaps for some.
+    AccessibilityPartial,
     /// Input Monitoring not granted.
     InputMonitoring,
     Hidutil(hidutil::Error),
@@ -39,7 +41,9 @@ impl StartError {
     pub fn is_permission(&self) -> bool {
         matches!(
             self,
-            StartError::Accessibility | StartError::InputMonitoring
+            StartError::Accessibility
+                | StartError::AccessibilityPartial
+                | StartError::InputMonitoring
         )
     }
 }
@@ -48,6 +52,9 @@ impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StartError::Accessibility => f.write_str("Accessibility permission not granted"),
+            StartError::AccessibilityPartial => {
+                f.write_str("Accessibility permission not granted for all apps")
+            }
             StartError::InputMonitoring => f.write_str("Input Monitoring permission not granted"),
             StartError::Hidutil(e) => write!(f, "{e}"),
             StartError::Tap(e) => write!(f, "{e}"),
@@ -452,6 +459,18 @@ mod tests {
         let mut hyper = fake.hyper();
         hyper.resume(Ok(()), t0).unwrap_err();
         assert_eq!(fake.did(), ["no tap", "restore"]);
+    }
+
+    #[test]
+    fn partial_accessibility_never_remaps() {
+        let (fake, t0) = (Fake::default(), Instant::now());
+        let mut hyper = fake.hyper();
+        hyper
+            .resume(Err(StartError::AccessibilityPartial), t0)
+            .unwrap_err();
+        assert_eq!(fake.did(), ["restore"]);
+        assert_eq!(check(&mut hyper, false, false, t0 + secs(2)), Step::Nothing);
+        assert_eq!(fake.did(), [""; 0]);
     }
 
     #[test]

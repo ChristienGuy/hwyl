@@ -6,7 +6,8 @@
 //!
 //! Writes `app/screenshots/settings-{light,dark}.png` with Input Monitoring
 //! missing, `settings-first-run-{light,dark}.png` with both missing,
-//! `settings-reopen-{light,dark}.png` back from being asked for Input
+//! `settings-partial-{light,dark}.png` the same with Accessibility on for
+//! but not for all apps, `settings-reopen-{light,dark}.png` back from being asked for Input
 //! Monitoring, `settings-failed-{light,dark}.png` with everything granted but
 //! no shortcuts, `settings-ready-{light,dark}.png` just after both were granted,
 //! `settings-granted-{light,dark}.png` with everything granted,
@@ -29,6 +30,7 @@ use gpui_kit::{AnyWindowHandle, App, AsyncApp, Entity};
 use kit::{Mode, Theme};
 use platform::keys::KeyCode;
 use platform::login_item;
+use platform::permissions::Accessibility;
 
 use super::Settings;
 use super::recorder::{Hint, Moved, Recorder};
@@ -82,26 +84,31 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
     cx.update(|cx| cx.set_reduce_motion(true));
 
     let missing = Snapshot {
-        accessibility: true,
+        accessibility: Accessibility::AllApps,
         input_monitoring: false,
         login: login_item::Status::RequiresApproval,
         login_available: true,
     };
     let granted = Snapshot {
-        accessibility: true,
+        accessibility: Accessibility::AllApps,
         input_monitoring: true,
         login: login_item::Status::Enabled,
         login_available: true,
     };
     let first_run = Snapshot {
-        accessibility: false,
+        accessibility: Accessibility::Off,
         input_monitoring: false,
         login: login_item::Status::NotRegistered,
         login_available: true,
     };
+    let partial = Snapshot {
+        accessibility: Accessibility::Partial,
+        ..first_run
+    };
     for (status, setup, health, back, prefix) in [
         (missing, true, Health::Off, false, "settings"),
         (first_run, true, Health::Off, false, "settings-first-run"),
+        (partial, true, Health::Off, false, "settings-partial"),
         (missing, true, Health::Off, true, "settings-reopen"),
         (granted, true, Health::Stuck, false, "settings-failed"),
         (granted, true, Health::On, false, "settings-ready"),
@@ -163,7 +170,7 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
         view.update(cx, |v, cx| {
             v.force_status(
                 Snapshot {
-                    accessibility: false,
+                    accessibility: Accessibility::Off,
                     input_monitoring: true,
                     login: login_item::Status::NotFound,
                     login_available: false,

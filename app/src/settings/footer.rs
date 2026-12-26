@@ -322,6 +322,20 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn access_to_partial_only_is_read_out(cx: &mut TestAppContext) {
+        let tree = read(cx, |t| {
+            missing(&[Permission::AccessibilityForAll], false, t)
+        });
+        for text in [
+            "Accessibility isn't on for all apps — needed to move windows",
+            "Allow Accessibility for All…",
+        ] {
+            assert!(tree.contains(text), "{text}: {tree}");
+        }
+        assert!(!tree.contains("Accessibility is off"), "{tree}");
+    }
+
+    #[gpui_kit::test]
     fn ready_new_version_and_failed_are_read_out(cx: &mut TestAppContext) {
         let tree = read(cx, |t| ready(&Config::default(), t));
         for text in ["Shortcuts are on — hold Caps Lock and press", "Left Arrow"] {
