@@ -22,7 +22,7 @@ unsafe extern "C" {
     fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
 }
 
-/// Whether Helm is trusted for Accessibility. With `prompt`, macOS shows its
+/// Whether Hwyl is trusted for Accessibility. With `prompt`, macOS shows its
 /// "grant access" dialog when not yet trusted (once per process launch).
 pub fn accessibility_trusted(prompt: bool) -> bool {
     // SAFETY: framework-provided static CFString, valid for the process lifetime.

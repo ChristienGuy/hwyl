@@ -97,7 +97,7 @@ fn open(args: Args, cx: &mut App) {
             None, args.size, cx,
         ))),
         titlebar: Some(TitlebarOptions {
-            title: Some("Helm kit".into()),
+            title: Some("Hwyl kit".into()),
             appears_transparent: true,
             ..Default::default()
         }),

@@ -37,8 +37,8 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
     let paused = Icon::from_rgba_with_scale(dim(rgba, PAUSED_ALPHA), w, h, 2.0)?;
 
     let settings_item = MenuItem::with_id(ID_SETTINGS, "Settings…", true, None);
-    let pause_item = CheckMenuItem::with_id(ID_PAUSE, "Pause Helm", true, false, None);
-    let quit_item = MenuItem::with_id(ID_QUIT, "Quit Helm", true, None);
+    let pause_item = CheckMenuItem::with_id(ID_PAUSE, "Pause Hwyl", true, false, None);
+    let quit_item = MenuItem::with_id(ID_QUIT, "Quit Hwyl", true, None);
     let menu = Menu::with_items(&[
         &settings_item,
         &pause_item,
@@ -47,11 +47,11 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
     ])?;
 
     let icon = TrayIconBuilder::new()
-        .with_id("helm")
+        .with_id("hwyl")
         .with_icon_templated(active.clone())
         .with_menu(Box::new(menu))
-        .with_tooltip("Helm")
-        .with_autosave_name("me.chrisguy.helm.tray")
+        .with_tooltip("Hwyl")
+        .with_autosave_name("me.chrisguy.hwyl.tray")
         .build()?;
 
     cx.set_global(Tray {

@@ -175,7 +175,7 @@ impl Settings {
                         div()
                             .text_size(t.text.title)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Helm"),
+                            .child("Hwyl"),
                     ),
             )
             .child(mono(

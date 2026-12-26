@@ -1,7 +1,7 @@
 //! In-process snapshots of the settings window (`--features snapshot`).
 //!
 //! ```sh
-//! cargo run -p helm --features snapshot -- --no-hyper --open-settings --settings-snapshot
+//! cargo run -p hwyl --features snapshot -- --no-hyper --open-settings --settings-snapshot
 //! ```
 //!
 //! Writes `app/screenshots/settings-{light,dark}.png` with Input Monitoring

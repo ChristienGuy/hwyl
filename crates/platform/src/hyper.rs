@@ -24,21 +24,21 @@
 //!
 //! Remaps the real Caps Lock: run it yourself, not from an agent.
 //!
-//! 1. `cargo build -p helm`, run `target/debug/helm`. Grant **Accessibility**
+//! 1. `cargo build -p hwyl`, run `target/debug/hwyl`. Grant **Accessibility**
 //!    and **Input Monitoring** to the binary (or the terminal it runs from)
 //!    in System Settings → Privacy & Security, then relaunch.
 //! 2. Check the remap took: `hidutil property --get UserKeyMapping` lists
 //!    `30064771129 → 30064771181`.
 //! 3. Open a key viewer (e.g. Key Codes app, or Karabiner-EventViewer). Hold
 //!    Caps + `A`: shows ⌃⌥⇧⌘A, no Caps Lock toggle, no F18. Caps alone: nothing.
-//! 4. Hyper + ←/→/↑/↓/Space/[/]: the viewer sees nothing (consumed) and Helm
+//! 4. Hyper + ←/→/↑/↓/Space/[/]: the viewer sees nothing (consumed) and Hwyl
 //!    logs/acts on the chord once, even when the arrow is held down.
 //! 5. Hold Shift, then Caps + ←: passes through as ⌃⌥⇧⌘← (not a chord).
 //! 6. Pause from the menu: Caps Lock toggles caps again (hidutil reset, tap
 //!    stopped). Resume: Hyper is back.
 //! 7. Quit with Ctrl-C (SIGINT) or `kill <pid>` (SIGTERM): Caps Lock restored.
 //! 8. `kill -9 <pid>`: Caps Lock stays as F18 (the mapping outlives the
-//!    process). Run `target/debug/helm --restore-caps`: Caps Lock works again,
+//!    process). Run `target/debug/hwyl --restore-caps`: Caps Lock works again,
 //!    `hidutil property --get UserKeyMapping` no longer lists it (other remaps stay).
 //! 9. Turn on Terminal → Secure Keyboard Entry. In another app, hold Caps,
 //!    click the Terminal window, release Caps, click back. Type `A`: plain
@@ -399,7 +399,7 @@ impl HyperTap {
         let thread_beats = beats.clone();
         let (alive, ended) = mpsc::channel();
         let thread = std::thread::Builder::new()
-            .name("helm-hyper-tap".into())
+            .name("hwyl-hyper-tap".into())
             .spawn(move || {
                 let _alive = alive;
                 run_tap(
@@ -458,7 +458,7 @@ impl HyperTap {
             self.stop.store(true, Ordering::SeqCst);
             self.run_loop.0.stop();
             if !join_within(thread, &self.ended, STOP_TIMEOUT) {
-                eprintln!("helm: the key tap's thread is stuck; leaving it behind");
+                eprintln!("hwyl: the key tap's thread is stuck; leaving it behind");
             }
         }
     }

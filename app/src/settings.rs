@@ -34,7 +34,7 @@ impl Global for SettingsWindow {}
 
 /// Open the settings window, or focus it if already open.
 pub fn open(cx: &mut App) {
-    // Helm is an accessory app: bring it forward so the window isn't behind others.
+    // Hwyl is an accessory app: bring it forward so the window isn't behind others.
     cx.activate(true);
 
     let state = cx.default_global::<SettingsWindow>();
@@ -59,7 +59,7 @@ pub fn open(cx: &mut App) {
         // header strip moves the window. Title stays for Mission Control and
         // the Window menu; AppKit hides it.
         titlebar: Some(TitlebarOptions {
-            title: Some("Helm".into()),
+            title: Some("Hwyl".into()),
             appears_transparent: true,
             traffic_light_position: Some(view::TRAFFIC_LIGHTS),
         }),

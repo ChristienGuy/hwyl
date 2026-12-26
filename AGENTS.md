@@ -1,4 +1,4 @@
-# Helm
+# Hwyl
 
 - Changing anything people see: read `DESIGN.md` first.
 - Adding, changing or documenting a component in `crates/kit`: follow `crates/kit/AGENTS.md`.

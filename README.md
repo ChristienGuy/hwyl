@@ -1,4 +1,4 @@
-# Helm
+# Hwyl
 
 Native macOS menu-bar utility: Caps Lock as a Hyper key (⌃⌥⇧⌘) and keyboard-driven window management.
 
@@ -12,6 +12,10 @@ Native macOS menu-bar utility: Caps Lock as a Hyper key (⌃⌥⇧⌘) and keybo
 | Hyper ↑ | Restore frame before last snap |
 | Hyper [ / ] | Move window to display on left / right |
 
+## Settings
+
+Shortcuts are changed in the settings window. They're kept, with the gap between windows, in `~/.config/hwyl/config.toml`, or the file named by `$HWYL_CONFIG`. If there's no such file at launch and Helm (this app's old name) left one in `~/.config/helm/config.toml`, its settings are carried over. Permissions and Launch at login aren't: macOS ties them to the app, so set them again.
+
 Personal use. Tracked in Miniban project `helm`.
 
 ## Build
@@ -20,16 +24,16 @@ Needs Rust (stable) and [`just`](https://github.com/casey/just).
 
 ```sh
 just cert          # once: self-signed "Helm Dev" code-signing identity in the login keychain
-just bundle        # release build -> signed target/Helm.app
+just bundle        # release build -> signed target/Hwyl.app
 just run           # bundle + launch
-just install       # bundle + copy to /Applications/Helm.app
+just install       # bundle + copy to /Applications/Hwyl.app
 just release       # Developer ID signed, notarized DMG in target/dist (see Release)
 just storybook     # kit components, one page each; `just storybook button` opens at one
 just stories-check # compare every story with its picture; `just stories-accept` keeps the new ones
 just test          # every test
 just lint          # formatting and clippy
 just hooks         # once per clone: check that every component has a story before each push
-just restore-caps  # clear the Caps Lock remap if Helm died mid-session
+just restore-caps  # clear the Caps Lock remap if Hwyl died mid-session
 ```
 
 `gh stack push` hides why a push was stopped: it only says it failed. `just kit-check` gives the reason.

@@ -1,9 +1,9 @@
 //! Caps Lock → F18 remap via `hidutil property --set`.
 //!
 //! The mapping lives in the HID system until reset or logout, so it outlives a
-//! crashed Helm: `reset()` (or `helm --restore-caps`) puts Caps Lock back.
+//! crashed Hwyl: `reset()` (or `hwyl --restore-caps`) puts Caps Lock back.
 //! Both read the current `UserKeyMapping` of every HID service first and touch
-//! only Helm's entry, so other user remaps survive, per-device ones (set with
+//! only Hwyl's entry, so other user remaps survive, per-device ones (set with
 //! `--matching`) included: they stay on their own device.
 
 use std::collections::HashMap;
@@ -24,7 +24,7 @@ pub struct Mapping {
     pub dst: u64,
 }
 
-/// Helm's entry: Caps Lock → F18.
+/// Hwyl's entry: Caps Lock → F18.
 pub const CAPS_TO_F18: Mapping = Mapping {
     src: CAPS_LOCK_USAGE,
     dst: F18_USAGE,
@@ -341,7 +341,7 @@ pub fn apply() -> Result<(), Error> {
 /// Remove Caps Lock → F18, keeping other user mappings where they are.
 /// Getting Caps Lock back matters more than keeping other remaps: if the
 /// services can't be listed, every service gets the base mappings minus
-/// Helm's (per-device remaps are lost); if the mappings can't be read, all
+/// Hwyl's (per-device remaps are lost); if the mappings can't be read, all
 /// are cleared.
 pub fn reset() -> Result<(), Error> {
     let rows = match run(get_command_args()) {
@@ -433,7 +433,7 @@ RegistryID  Key                   Value
 )
 ";
 
-    const GET_HELM_ONLY: &str = "\
+    const GET_HWYL_ONLY: &str = "\
 RegistryID  Key                   Value
 1000008b8   UserKeyMapping   (
         {
@@ -563,7 +563,7 @@ RegistryID  Key                   Value
     #[test]
     fn parse_keeps_rows_apart() {
         assert_eq!(
-            parse_rows(GET_HELM_ONLY),
+            parse_rows(GET_HWYL_ONLY),
             [
                 row(0x1000008b8, &[CAPS_TO_F18]),
                 row(0x100000b57, &[CAPS_TO_F18])
@@ -657,7 +657,7 @@ RegistryID  Key                   Value
     #[test]
     fn plan_already_done_is_noop() {
         let none = HashMap::new();
-        assert_eq!(plan(&parse_rows(GET_HELM_ONLY), &none, with_caps), []);
+        assert_eq!(plan(&parse_rows(GET_HWYL_ONLY), &none, with_caps), []);
         assert_eq!(plan(&parse_rows(GET_ALL_NULL), &none, without_caps), []);
     }
 
@@ -800,7 +800,7 @@ RegistryID  Key                   Value
     }
 
     #[test]
-    fn without_caps_removes_only_helm_entry() {
+    fn without_caps_removes_only_hwyl_entry() {
         assert_eq!(
             without_caps(&[ROPT_TO_RCTRL, CAPS_TO_F18, SECTION_TO_GRAVE]),
             [ROPT_TO_RCTRL, SECTION_TO_GRAVE]

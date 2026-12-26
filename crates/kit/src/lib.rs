@@ -1,4 +1,4 @@
-//! Helm's own copy-in components on `gpui-base`. Owned by HELM-8.
+//! Hwyl's own copy-in components on `gpui-base`. Owned by HELM-8.
 //!
 //! `gpui-base` supplies behaviour (focus, keyboard activation, a11y roles,
 //! motion); every visual decision lives here, read from [`Theme`].
