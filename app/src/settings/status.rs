@@ -70,8 +70,8 @@ impl Permission {
     /// the button, and there can be two.
     pub fn allow(self) -> &'static str {
         match self {
-            Permission::Accessibility => "Allow Accessibility",
-            Permission::InputMonitoring => "Allow Input Monitoring",
+            Permission::Accessibility => "Allow Accessibility…",
+            Permission::InputMonitoring => "Allow Input Monitoring…",
         }
     }
 

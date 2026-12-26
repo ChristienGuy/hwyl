@@ -4,20 +4,20 @@ How Helm looks and moves, and why. Values are in `crates/kit/src/theme.rs`; this
 
 The look is called Quiet Tool. Helm is glanced at, not lived in: a settings window opened now and then. So:
 
-- Near-neutral surfaces with a hint of violet. Colour is kept for meaning.
+- Near-neutral, warm surfaces. The accents are a sunset, from the app icon. Colour is kept for meaning.
 - Space and alignment group things. A box is for something that floats, or something wrong.
 - One primary button per view, and only when there is something to do.
 - Motion shows what changed, then gets out of the way.
 
 ## Tokens
 
-Pick by job, not by looks: two tokens that look alike today can change apart. Write each as it is here, on `cx.theme()`: `t.colors.violet`. The storybook shows these lines, so keep each to a few words.
+Pick by job, not by looks: two tokens that look alike today can change apart. Write each as it is here, on `cx.theme()`: `t.colors.coral`. The storybook shows these lines, so keep each to a few words.
 
-`Theme::apply` also copies colours, corners, spacing and font families into `gpui-base`'s own tokens, for what base draws itself (scrollbars, text selection, inputs): `violet` is its primary and ring, `violet_soft` its selection, `surface_raised` its accent. Base roles with no match here keep base's defaults.
+`Theme::apply` also copies colours, corners, spacing and font families into `gpui-base`'s own tokens, for what base draws itself (scrollbars, text selection, inputs): `primary` is its primary, `accent` its ring, `accent_soft` its selection, `surface_raised` its accent. Base roles with no match here keep base's defaults.
 
 ### Colour
 
-Accents say what kind of thing something is, the same everywhere: a teal drawing is a half or a third, an amber one a display move.
+Accents say what kind of thing something is, the same everywhere: a gold drawing is a half or a third, a plum one a display move. The primary button is neutral, as coral and the accent are too near `red`, which it often sits beside.
 
 - `colors.background`: Window background
 - `colors.surface`: Panels set apart from the background
@@ -27,15 +27,18 @@ Accents say what kind of thing something is, the same everywhere: a teal drawing
 - `colors.track_off`: A toggle that is off
 - `colors.text`: Body text
 - `colors.text_muted`: Secondary text
-- `colors.violet`: Hyper, primary action, selection, focus, whole-window moves
-- `colors.on_violet`: Text on a violet fill
-- `colors.violet_soft`: Behind the selected option
-- `colors.teal`: Halves and thirds
-- `colors.amber`: Display moves, warnings
+- `colors.primary`: The primary button
+- `colors.on_primary`: Text on the primary button
+- `colors.accent`: Focus, selection, recording, actions in a toast
+- `colors.accent_soft`: Behind the selected option
+- `colors.coral`: Hyper, a toggle that is on, whole-window moves
+- `colors.on_coral`: The knob of a toggle that is on
+- `colors.gold`: Halves and thirds, warnings
+- `colors.plum`: Display moves
 - `colors.green`: Working
 - `colors.red`: Not working
 
-Text needs 4.5:1 against what it sits on, and a shape that carries meaning 3:1, in both themes. A shape may miss only if something beside it says the same, and the Colour page gives that reason. A colour is never the only sign: a status dot has its text.
+Text needs 4.5:1 against what it sits on, and a shape that carries meaning 3:1, in both themes. The ✦ counts as a shape. A shape may miss only if something beside it says the same, and the Colour page gives that reason. A colour is never the only sign: a status dot has its text.
 
 ### Type
 
@@ -70,10 +73,10 @@ Keycap legends and the mini screen's arrow are sized to their drawing, not from 
 The bigger the box, the bigger the corner.
 
 - `radius.sm`: Keycaps, segments
-- `radius.md`: Buttons, tooltips
+- `radius.md`: Shortcuts, segmented controls, tooltips
 - `radius.lg`: Notices, toasts
 
-Mini screens set their own, scaled to their size.
+Mini screens set their own, scaled to their size. Buttons and toggles are fully round.
 
 ### Motion
 
@@ -116,6 +119,9 @@ Reopen one with a new reason, not by taste.
 - **Hyper shown on every row** (HELM-14). Lost: said once above the list, which breaks when a shortcut doesn't use Hyper.
 - **Keycaps one size, one glyph, full name in a tooltip** (HELM-17). Lost: caps as wide as their words.
 - **Tooltips belong to their element: above it, on hover and keyboard focus** (HELM-33). Lost: GPUI's own, which opens at the pointer and never for the keyboard.
-- **Focus ring: solid violet with a gap** (HELM-35). Lost: a soft glow, too faint to see at 1.3:1.
+- **Focus ring: solid, with a gap** (HELM-35). Lost: a soft glow, too faint to see at 1.3:1.
 - **A steal says so in a toast, with Undo** (HELM-19). Lost: swapping the row's note for "Moved from Left half  Undo" (changed some text, nearly unnoticed).
 - **A pressed button shrinks to 98%** (HELM-36). Lost: dimming (looks disabled), a key edge, a nudge down, an inner shadow (faint on dark outline buttons), a smaller fill with the label still, 99% (too little to change the height).
+- **Sunset colours, flat** (HELM-57). Lost: gradient fills on buttons and mini screens (colour is for meaning, and a gradient adds none), a glow or waves in the settings window (decoration beside the shortcuts).
+- **Primary button in ink, not a sunset colour** (HELM-57). Lost: deep coral and raspberry (look like the error they sit in), bright coral (pale on the light window), apricot (gold means halves), a coral tint (barely looks primary).
+- **Buttons fully round** (HELM-57). Lost: 10pt corners, and the keycap's 7pt (a dark square button looks like a big keycap).

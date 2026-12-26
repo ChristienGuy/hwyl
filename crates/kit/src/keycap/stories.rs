@@ -12,7 +12,7 @@ pub(crate) fn page() -> Page {
     .not_for("something to click", "Button")
     .not_for("a shortcut someone can change", "Shortcut")
     .moves(
-        "The key never moves. Highlighted, its violet tint fades in and out (`fade`). Its name \
+        "The key never moves. Highlighted, its tint fades in and out (`fade`). Its name \
          fades in like any tooltip.",
     )
     .child(Story::new(

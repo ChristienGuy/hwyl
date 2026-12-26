@@ -168,7 +168,7 @@ impl Settings {
                     .child(
                         div()
                             .text_size(t.text.display)
-                            .text_color(c.violet)
+                            .text_color(c.coral)
                             .child("✦"),
                     )
                     .child(

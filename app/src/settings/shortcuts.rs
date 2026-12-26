@@ -38,12 +38,12 @@ const SAVED_TINT: Duration = Duration::from_secs(1);
 /// How faint an unbound action's drawing is.
 const UNBOUND_OPACITY: f32 = 0.4;
 
-/// Teal snaps, violet whole-window, amber display moves.
+/// Gold snaps, coral whole-window, plum display moves.
 fn accent(group: Group, t: &Theme) -> Hsla {
     match group {
-        Group::Snap => t.colors.teal,
-        Group::Window => t.colors.violet,
-        Group::Display => t.colors.amber,
+        Group::Snap => t.colors.gold,
+        Group::Window => t.colors.coral,
+        Group::Display => t.colors.plum,
     }
 }
 
@@ -239,7 +239,7 @@ impl Settings {
                 line()
                     .gap(px(3.))
                     .child("Hold")
-                    .child(div().text_color(t.colors.violet).child("✦"))
+                    .child(div().text_color(t.colors.coral).child("✦"))
                     .child("Caps Lock too"),
             );
         }
@@ -320,7 +320,7 @@ impl Settings {
             div()
                 .flex()
                 .gap(px(4.))
-                .child(div().text_color(t.colors.violet).child("✦"))
+                .child(div().text_color(t.colors.coral).child("✦"))
                 .child("Hyper = Caps Lock")
         };
         let mut groups = column().gap(px(26.));

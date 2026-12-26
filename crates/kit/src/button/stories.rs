@@ -17,7 +17,7 @@ pub(crate) fn page() -> Page {
     .child(Story::new(
         "Variants",
         example! {
-            Button::primary("open").child("Open Settings"),
+            Button::primary("open").child("Open Settings…"),
             Button::outline("allow").child("Allow…"),
             Button::ghost("reset").child("Reset"),
         },
@@ -47,9 +47,9 @@ pub(crate) fn page() -> Page {
     .child(
         States::new(State::ALL)
             .row("Primary", |state| {
-                Button::primary("open")
+                Button::primary("reopen")
                     .disabled(state.is_disabled())
-                    .child("Open Settings")
+                    .child("Reopen")
             })
             .row("Outline", |state| {
                 Button::outline("allow")

@@ -48,12 +48,15 @@ pub struct Palette {
     pub track_off: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
-    pub violet: Hsla,
-    pub on_violet: Hsla,
+    pub primary: Hsla,
+    pub on_primary: Hsla,
+    pub accent: Hsla,
     /// See-through.
-    pub violet_soft: Hsla,
-    pub teal: Hsla,
-    pub amber: Hsla,
+    pub accent_soft: Hsla,
+    pub coral: Hsla,
+    pub on_coral: Hsla,
+    pub gold: Hsla,
+    pub plum: Hsla,
     pub green: Hsla,
     pub red: Hsla,
 }
@@ -61,41 +64,47 @@ pub struct Palette {
 impl Palette {
     pub fn light() -> Self {
         Self {
-            background: rgb(0xfbfaf8).into(),
-            surface: rgb(0xffffff).into(),
-            surface_raised: rgb(0xf1eef5).into(),
-            border: rgb(0xe7e4ea).into(),
-            border_strong: rgb(0xcfcad6).into(),
-            track_off: rgb(0x8b8695).into(),
-            text: rgb(0x1c1b1f).into(),
-            text_muted: rgb(0x6c6874).into(),
-            violet: rgb(0x7c3aed).into(),
-            on_violet: rgb(0xffffff).into(),
-            violet_soft: rgba(0x7c3aed1e).into(),
-            teal: rgb(0x0d9488).into(),
-            amber: rgb(0xd97706).into(),
-            green: rgb(0x16a34a).into(),
-            red: rgb(0xdc2626).into(),
+            background: rgb(0xfcf9f9).into(),
+            surface: rgb(0xfffefe).into(),
+            surface_raised: rgb(0xf4efee).into(),
+            border: rgb(0xe8e3e3).into(),
+            border_strong: rgb(0xd1caca).into(),
+            track_off: rgb(0x948d8d).into(),
+            text: rgb(0x1f1919).into(),
+            text_muted: rgb(0x696161).into(),
+            primary: rgb(0x2b1a22).into(),
+            on_primary: rgb(0xffffff).into(),
+            accent: rgb(0xb81d52).into(),
+            accent_soft: rgba(0xb81d521e).into(),
+            coral: rgb(0xd8474f).into(),
+            on_coral: rgb(0xffffff).into(),
+            gold: rgb(0xc0600f).into(),
+            plum: rgb(0xa92c6e).into(),
+            green: rgb(0x049041).into(),
+            red: rgb(0x9e122b).into(),
         }
     }
 
     pub fn dark() -> Self {
         Self {
-            background: rgb(0x151417).into(),
-            surface: rgb(0x1b1a1f).into(),
-            surface_raised: rgb(0x26242c).into(),
-            border: rgb(0x2e2c35).into(),
-            border_strong: rgb(0x47444f).into(),
-            track_off: rgb(0x6b6775).into(),
-            text: rgb(0xe8e6ee).into(),
-            text_muted: rgb(0x9a95a5).into(),
-            violet: rgb(0xa78bfa).into(),
-            on_violet: rgb(0x17131f).into(),
-            violet_soft: rgba(0xa78bfa33).into(),
-            teal: rgb(0x2dd4bf).into(),
-            amber: rgb(0xfbbf24).into(),
-            green: rgb(0x4ade80).into(),
-            red: rgb(0xf87171).into(),
+            background: rgb(0x191217).into(),
+            surface: rgb(0x20191e).into(),
+            surface_raised: rgb(0x2c2329).into(),
+            border: rgb(0x362d33).into(),
+            border_strong: rgb(0x51474d).into(),
+            track_off: rgb(0x6e626a).into(),
+            text: rgb(0xebe6e9).into(),
+            text_muted: rgb(0xa596a0).into(),
+            primary: rgb(0xf6ebe8).into(),
+            on_primary: rgb(0x2b1a22).into(),
+            accent: rgb(0xfb7887).into(),
+            accent_soft: rgba(0xfb788728).into(),
+            coral: rgb(0xfb7d82).into(),
+            on_coral: rgb(0x2b1a22).into(),
+            gold: rgb(0xffb87c).into(),
+            plum: rgb(0xd873bd).into(),
+            green: rgb(0x56dc85).into(),
+            red: rgb(0xf12941).into(),
         }
     }
 }
@@ -269,16 +278,16 @@ impl Theme {
         colors.foreground = c.text;
         colors.surface = c.surface;
         colors.surface_foreground = c.text;
-        colors.primary = c.violet;
-        colors.primary_foreground = c.on_violet;
+        colors.primary = c.primary;
+        colors.primary_foreground = c.on_primary;
         colors.muted_foreground = c.text_muted;
         colors.accent = c.surface_raised;
         colors.accent_foreground = c.text;
         colors.destructive = c.red;
         colors.border = c.border;
         colors.input = c.border_strong;
-        colors.ring = c.violet;
-        colors.selection = c.violet_soft;
+        colors.ring = c.accent;
+        colors.selection = c.accent_soft;
 
         let tokens = &mut base.tokens;
         tokens.colors = colors;
@@ -350,16 +359,16 @@ mod tests {
         assert_eq!(b.foreground, c.text);
         assert_eq!(b.surface, c.surface);
         assert_eq!(b.surface_foreground, c.text);
-        assert_eq!(b.primary, c.violet);
-        assert_eq!(b.primary_foreground, c.on_violet);
+        assert_eq!(b.primary, c.primary);
+        assert_eq!(b.primary_foreground, c.on_primary);
         assert_eq!(b.muted_foreground, c.text_muted);
         assert_eq!(b.accent, c.surface_raised);
         assert_eq!(b.accent_foreground, c.text);
         assert_eq!(b.destructive, c.red);
         assert_eq!(b.border, c.border);
         assert_eq!(b.input, c.border_strong);
-        assert_eq!(b.ring, c.violet);
-        assert_eq!(b.selection, c.violet_soft);
+        assert_eq!(b.ring, c.accent);
+        assert_eq!(b.selection, c.accent_soft);
         assert!(b.selection.a < 1., "selection is drawn under the glyphs");
 
         let base_default = match mode {

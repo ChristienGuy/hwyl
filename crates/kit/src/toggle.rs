@@ -9,6 +9,7 @@ use gpui_kit::{
 use crate::{
     ActiveTheme,
     interaction::{Focus, Press},
+    keycap::blend,
 };
 
 #[cfg(feature = "stories")]
@@ -96,14 +97,16 @@ impl RenderOnce for Toggle {
         let c = t.colors;
         let thumb = THUMB + stretch;
         let travel = TRACK_W - thumb - INSET * 2.;
-        // Track blends grey → violet with the thumb so the two move together.
+        // Track blends grey → coral with the thumb so the two move together.
         let off = c.track_off;
         let track = gpui_kit::Hsla {
-            h: c.violet.h,
-            s: off.s + (c.violet.s - off.s) * progress,
-            l: off.l + (c.violet.l - off.l) * progress,
+            h: c.coral.h,
+            s: off.s + (c.coral.s - off.s) * progress,
+            l: off.l + (c.coral.l - off.l) * progress,
             a: 1.0,
         };
+        // White while off: a theme-coloured thumb vanished (went black) in dark mode.
+        let thumb_color = blend(gpui_kit::white(), c.on_coral, progress);
 
         press
             .track(Switch::new(self.id))
@@ -123,7 +126,6 @@ impl RenderOnce for Toggle {
             .when(self.disabled, |s| s.opacity(0.45))
             .when(!self.disabled, |s| s.cursor_pointer())
             .child(
-                // Always white: a theme-coloured thumb vanished (went black) in dark mode.
                 div()
                     .debug_selector(|| "toggle-thumb".into())
                     .absolute()
@@ -132,7 +134,7 @@ impl RenderOnce for Toggle {
                     .w(px(thumb))
                     .h(px(THUMB))
                     .rounded_full()
-                    .bg(gpui_kit::white())
+                    .bg(thumb_color)
                     .shadow(vec![
                         gpui_kit::BoxShadow::new(px(0.), px(1.), gpui_kit::black().opacity(0.25))
                             .blur_radius(px(2.)),

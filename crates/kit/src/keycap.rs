@@ -153,7 +153,7 @@ impl Keycap {
         }
     }
 
-    /// The Hyper key (Caps Lock): a violet ✦.
+    /// The Hyper key (Caps Lock): a coral ✦.
     pub fn hyper(id: impl Into<ElementId>) -> Self {
         Self::new(id, Key::HYPER)
     }
@@ -167,7 +167,7 @@ impl Keycap {
         }
     }
 
-    /// Tinted violet, as just after the shortcut was saved. Fades in and out.
+    /// Tinted in the accent, as just after the shortcut was saved. Fades in and out.
     pub fn highlighted(mut self, highlighted: bool) -> Self {
         self.highlighted = highlighted;
         self
@@ -182,7 +182,7 @@ pub(crate) fn tint(id: ElementId, highlighted: bool, window: &mut Window, cx: &m
 }
 
 /// `from` blended towards `to`; exactly each at 0 and 1.
-fn blend(from: Hsla, to: Hsla, amount: f32) -> Hsla {
+pub(crate) fn blend(from: Hsla, to: Hsla, amount: f32) -> Hsla {
     if amount <= 0. {
         return from;
     }
@@ -230,7 +230,7 @@ impl RenderOnce for Keycap {
         let s = setting(&key);
         let name = key.name.clone();
         let (border, text) = if hyper {
-            (c.violet.opacity(0.45), c.violet)
+            (c.coral.opacity(0.45), c.coral)
         } else {
             (c.border_strong, c.text)
         };
@@ -246,9 +246,9 @@ impl RenderOnce for Keycap {
             .justify_center()
             .rounded(t.radius.sm)
             .border_1()
-            .border_color(blend(border, c.violet, tint))
-            .bg(c.violet_soft.opacity(tint))
-            .text_color(blend(text, c.violet, tint))
+            .border_color(blend(border, c.accent, tint))
+            .bg(c.accent_soft.opacity(tint))
+            .text_color(blend(text, c.accent, tint))
             .child(
                 div()
                     .font_family(if s.mono {

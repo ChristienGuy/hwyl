@@ -69,11 +69,14 @@ fn palette(cx: &App) -> AnyElement {
         track_off,
         text,
         text_muted,
-        violet,
-        on_violet,
-        violet_soft,
-        teal,
-        amber,
+        primary,
+        on_primary,
+        accent,
+        accent_soft,
+        coral,
+        on_coral,
+        gold,
+        plum,
         green,
         red,
     } = t.colors;
@@ -86,11 +89,14 @@ fn palette(cx: &App) -> AnyElement {
         ("track_off", track_off),
         ("text", text),
         ("text_muted", text_muted),
-        ("violet", violet),
-        ("on_violet", on_violet),
-        ("violet_soft", violet_soft),
-        ("teal", teal),
-        ("amber", amber),
+        ("primary", primary),
+        ("on_primary", on_primary),
+        ("accent", accent),
+        ("accent_soft", accent_soft),
+        ("coral", coral),
+        ("on_coral", on_coral),
+        ("gold", gold),
+        ("plum", plum),
         ("green", green),
         ("red", red),
     ];
@@ -114,17 +120,22 @@ fn text_pairs(c: &Palette) -> Vec<Pair> {
     let raised = ("surface_raised", c.surface_raised);
     let text = ("text", c.text);
     let muted = ("text_muted", c.text_muted);
-    let violet = ("violet", c.violet);
+    let accent = ("accent", c.accent);
     vec![
         [text, page],
         [text, panel],
         [text, raised],
         [muted, page],
         [muted, panel],
-        [violet, page],
-        // See-through fills sit on the window background.
-        [violet, ("violet_soft", c.background.blend(c.violet_soft))],
-        [("on_violet", c.on_violet), violet],
+        [accent, page],
+        [accent, raised],
+        // See-through fills sit on the window background, or a toast.
+        [accent, ("accent_soft", c.background.blend(c.accent_soft))],
+        [
+            accent,
+            ("accent_soft, raised", c.surface_raised.blend(c.accent_soft)),
+        ],
+        [("on_primary", c.on_primary), ("primary", c.primary)],
     ]
 }
 
@@ -135,19 +146,21 @@ fn shapes(c: &Palette) -> Vec<(Pair, Option<&'static str>)> {
     let screen = c.background.blend(c.surface_raised.opacity(SCREEN));
     let window = |color: Hsla| screen.blend(color.opacity(WINDOW));
     let screen = ("a mini screen", screen);
-    let named = Some("The text beside it names the action");
     vec![
-        ([("violet", c.violet), page], None),
+        ([("primary", c.primary), page], None),
+        ([("coral", c.coral), page], None),
+        ([("on_coral", c.on_coral), ("coral", c.coral)], None),
+        ([("gold", c.gold), page], None),
+        ([("plum", c.plum), page], None),
         ([("green", c.green), page], None),
         ([("red", c.red), page], None),
-        ([("amber", c.amber), page], None),
         ([("track_off", c.track_off), page], None),
-        ([("violet", window(c.violet)), screen], None),
-        ([("teal", window(c.teal)), screen], named),
-        ([("amber", window(c.amber)), screen], named),
+        ([("coral", window(c.coral)), screen], None),
+        ([("gold", window(c.gold)), screen], None),
+        ([("plum", window(c.plum)), screen], None),
         (
-            [("violet_soft", c.background.blend(c.violet_soft)), page],
-            Some("The selected text turns violet too"),
+            [("accent_soft", c.background.blend(c.accent_soft)), page],
+            Some("The selected text changes colour too"),
         ),
         (
             [("border_strong", c.border_strong), page],
@@ -310,7 +323,7 @@ fn spacing(cx: &App) -> AnyElement {
                     div()
                         .flex_none()
                         .w(px(48.))
-                        .child(div().w(step).h(t.space.lg).bg(t.colors.violet)),
+                        .child(div().w(step).h(t.space.lg).bg(t.colors.coral)),
                 )
                 .child(job(&format!("space.{name}")))
         }))
@@ -419,7 +432,7 @@ fn durations(window: &mut Window, cx: &mut App) -> AnyElement {
                                 .ml((track - block) * at)
                                 .size(block)
                                 .rounded(t.radius.sm)
-                                .bg(t.colors.violet),
+                                .bg(t.colors.coral),
                         ),
                 )
                 .child(

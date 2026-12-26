@@ -94,8 +94,8 @@ impl Press {
     }
 }
 
-/// Width of the focus ring, and the gap that keeps it apart from a fill of the
-/// same violet.
+/// Width of the focus ring, and the gap that keeps it apart from the
+/// control's own fill.
 const RING: Pixels = px(2.);
 const RING_GAP: Pixels = px(2.);
 
@@ -130,7 +130,7 @@ impl Focus {
                 .inset(-(outset + border))
                 .rounded(radius + outset)
                 .border(RING)
-                .border_color(cx.theme().colors.violet)
+                .border_color(cx.theme().colors.accent)
         })
     }
 }
