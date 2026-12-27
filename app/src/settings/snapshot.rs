@@ -14,7 +14,11 @@
 //! `settings-app-{light,dark}.png` the same with the app settings open,
 //! `settings-approval-{light,dark}.png` open with launch at login waiting for
 //! approval, `settings-app-unbundled-light.png` open and not run from Hwyl.app,
-//! `settings-update-{light,dark}.png` with a new version out, then
+//! `settings-app-automatic-{light,dark}.png` open with automatic updates on and
+//! one available, `settings-app-no-updates-{light,dark}.png` open with neither
+//! checks nor automatic updates, `settings-update-{light,dark}.png` with a new
+//! version out, `settings-updating-{light,dark}.png` with it being installed,
+//! `settings-update-failed-{light,dark}.png` after that failed, then
 //! `settings-config-swap.png` after replacing the `Config` global (checks the
 //! shortcuts list re-renders; Accessibility missing), `settings-recording-{light,dark}.png` (a row recording,
 //! after a plain key) and `settings-moved-{light,dark}.png` (Maximise took
@@ -31,12 +35,14 @@ use kit::{Mode, Theme};
 use platform::keys::KeyCode;
 use platform::login_item;
 use platform::permissions::Accessibility;
+use platform::updater::Pretend;
 
 use super::Settings;
 use super::recorder::{Hint, Moved, Recorder};
 use super::status::Snapshot;
 use crate::config::{Binding, Config};
 use crate::hyper::Health;
+use crate::updates;
 
 pub fn requested() -> bool {
     std::env::args().any(|a| a == "--settings-snapshot")
@@ -81,7 +87,11 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
 
     // Frames may not run between shots, so a transition can start in the shot
     // itself. Without motion every shot is the settled state.
-    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        // As in a release.
+        updates::pretend(cx);
+    });
 
     let missing = Snapshot {
         accessibility: Accessibility::AllApps,
@@ -150,6 +160,7 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
     };
     cx.update(|cx| {
         Theme::new(Mode::Light).apply(cx);
+        updates::force(None, cx);
         view.update(cx, |v, cx| v.force_status(unbundled, cx));
     });
     shoot(
@@ -159,18 +170,53 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
     )
     .await;
 
+    cx.update(updates::pretend);
+    for (open, checks, automatic, prefix) in [
+        (true, true, true, "settings-app-automatic"),
+        (true, false, false, "settings-app-no-updates"),
+        (false, true, false, "settings-update"),
+    ] {
+        cx.update(|cx| {
+            cx.set_global(Config {
+                check_for_updates: checks,
+                update_automatically: automatic,
+                ..Config::default()
+            });
+            updates::pretend_found("0.10.0", cx);
+            view.update(cx, |v, cx| {
+                v.force_status(granted, cx);
+                v.set_app_open(open, cx);
+            });
+        });
+        for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+            cx.update(|cx| Theme::new(mode).apply(cx));
+            shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;
+        }
+    }
+    cx.update(updates::update);
+    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+        cx.update(|cx| Theme::new(mode).apply(cx));
+        shoot(handle, &format!("{dir}/settings-updating-{name}.png"), cx).await;
+    }
     cx.update(|cx| {
-        crate::updates::force(Some("0.10.0"), cx);
+        updates::pretend_next(Pretend::Failed, cx);
+    });
+    cx.update(|cx| {
         view.update(cx, |v, cx| {
-            v.force_status(granted, cx);
-            v.set_app_open(false, cx);
+            // The window may be behind others.
+            v.active = true;
+            v.tell_failed_update(cx);
         });
     });
     for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
         cx.update(|cx| Theme::new(mode).apply(cx));
-        shoot(handle, &format!("{dir}/settings-update-{name}.png"), cx).await;
+        let path = format!("{dir}/settings-update-failed-{name}.png");
+        shoot(handle, &path, cx).await;
     }
-    cx.update(|cx| crate::updates::force(None, cx));
+    cx.update(|cx| {
+        updates::force(None, cx);
+        view.update(cx, |v, cx| v.toast(None, cx));
+    });
 
     // Live re-render: swap the Config global, as HELM-7's reload will.
     cx.update(|cx| {

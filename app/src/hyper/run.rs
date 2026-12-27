@@ -286,7 +286,7 @@ impl Drop for Hyper {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -294,7 +294,7 @@ mod tests {
 
     /// The system, with everything done to it in order.
     #[derive(Default)]
-    struct World {
+    pub struct World {
         did: Vec<&'static str>,
         no_tap: bool,
         tap_off: bool,
@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct Fake(Rc<RefCell<World>>);
+    pub struct Fake(Rc<RefCell<World>>);
 
     struct FakeTap(Fake);
 
@@ -321,7 +321,7 @@ mod tests {
         }
 
         /// What was done since last asked.
-        fn did(&self) -> Vec<&'static str> {
+        pub fn did(&self) -> Vec<&'static str> {
             std::mem::take(&mut self.0.borrow_mut().did)
         }
 
@@ -330,7 +330,7 @@ mod tests {
         }
 
         /// Running, with nothing left over from before.
-        fn running(&self, now: Instant) -> Hyper {
+        pub fn running(&self, now: Instant) -> Hyper {
             let mut hyper = self.hyper();
             hyper.resume(Ok(()), now).unwrap();
             check(&mut hyper, false, true, now);

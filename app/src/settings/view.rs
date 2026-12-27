@@ -1,6 +1,7 @@
 //! The settings view: header, a strip while permissions are being set up,
 //! and shortcuts grouped Snap / Window / Display.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -8,11 +9,12 @@ use gpui_kit::{
     ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div,
     point, px,
 };
-use kit::{ActiveTheme, Button, ButtonSize, Theme, Toast};
+use kit::{ActiveTheme, Theme, Toast};
 
+use super::app::{update_button, update_failed};
 use super::recorder::{Plain, Recorder};
-use super::status::{self, InputMonitoringAsked, Snapshot, update_to_offer};
-use crate::config::Config;
+use super::status::{self, InputMonitoringAsked, Snapshot, update_in_sight};
+use crate::config::{self, Config};
 use crate::hyper::{self, Health, Recording};
 use crate::setup;
 use crate::state::AppState;
@@ -28,6 +30,14 @@ const TITLEBAR: Pixels = px(40.);
 
 /// From the edge of the settings button to its icon.
 const ICON_INSET: Pixels = px(7.);
+
+/// The open toast.
+#[derive(Clone)]
+pub(super) enum Showing {
+    Notice(Rc<dyn Fn() -> Toast>),
+    /// Stays until it has been read: see `tell_failed_update`.
+    FailedUpdate,
+}
 
 pub struct Settings {
     pub(super) status: Snapshot,
@@ -51,6 +61,9 @@ pub struct Settings {
     pub(super) stopped_by_press: Option<geometry::Action>,
     /// The pop-over with the app's own settings.
     pub(super) app_open: bool,
+    /// Set when it opens, a moment after `show`.
+    pub(super) showing: Option<Showing>,
+    pub(super) config_path: PathBuf,
     /// Clears the saved tint.
     pub(super) untint: Option<Task<()>>,
     /// For the toast layer, which belongs to the window rather than the view.
@@ -67,7 +80,10 @@ impl Settings {
         let subscriptions = vec![
             kit::theme::follow_system(window, cx),
             cx.observe_global::<Config>(|_, cx| cx.notify()),
-            updates::observe(cx, |_, cx| cx.notify()),
+            updates::observe(cx, |this, cx| {
+                this.tell_failed_update(cx);
+                cx.notify();
+            }),
             // Pause stops Hyper, and with it recording.
             cx.observe_global::<AppState>(|this, cx| this.hyper_changed(cx)),
             // Window blur stops recording. Coming back may be from System Settings.
@@ -76,6 +92,7 @@ impl Settings {
                 if this.active {
                     this.back = cx.has_global::<InputMonitoringAsked>();
                     this.finish_setup();
+                    this.tell_failed_update(cx);
                     cx.notify();
                 } else {
                     this.cancel(cx);
@@ -100,7 +117,7 @@ impl Settings {
         ];
         let status = Snapshot::read();
         let setup = !status.missing().is_empty() || setup::in_progress();
-        Self {
+        let this = Self {
             status,
             setup,
             unseen: setup,
@@ -112,11 +129,15 @@ impl Settings {
             capture: None,
             stopped_by_press: None,
             app_open: false,
+            showing: None,
+            config_path: config::path(),
             untint: None,
             window: this_window,
             _subscriptions: subscriptions,
             _poll: status::poll(cx),
-        }
+        };
+        this.tell_failed_update(cx);
+        this
     }
 
     /// Show the recorder in this state (snapshots only).
@@ -128,16 +149,66 @@ impl Settings {
         cx.notify();
     }
 
-    /// Shows `toast`, in place of any open one; `None` takes it away. After
-    /// this update, as the window may be mid-update.
+    /// Shows `toast`, in place of any open one; `None` takes it away, unless it
+    /// says that an update failed and nobody has read it.
     pub(super) fn toast(&self, toast: Option<Rc<dyn Fn() -> Toast>>, cx: &mut Context<Self>) {
+        if let Some(toast) = toast {
+            self.show(Showing::Notice(toast), cx);
+            return;
+        }
         let window = self.window;
+        let view = cx.entity().downgrade();
         cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| match toast {
-                Some(toast) => kit::show_toast(window, cx, move || toast()),
-                None => kit::dismiss_toast(window, cx),
+            let unread = view.read_with(cx, |this, cx| {
+                matches!(this.showing, Some(Showing::FailedUpdate))
+                    && updates::failed_untold(cx).is_some()
+            });
+            if !unread.unwrap_or(false) {
+                let _ = window.update(cx, |_, window, cx| kit::dismiss_toast(window, cx));
+            }
+        });
+    }
+
+    /// After this update, as the window may be mid-update.
+    pub(super) fn show(&self, toast: Showing, cx: &mut Context<Self>) {
+        let window = self.window;
+        let view = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let build: Rc<dyn Fn() -> Toast> = match &toast {
+                Showing::Notice(build) => build.clone(),
+                Showing::FailedUpdate => {
+                    // One asked for in the same update came first: after it.
+                    let taken = view.read_with(cx, |this, _| {
+                        matches!(this.showing, Some(Showing::Notice(_)))
+                    });
+                    if taken.unwrap_or(false) {
+                        return;
+                    }
+                    let Some(page) = updates::failed_untold(cx).map(str::to_owned) else {
+                        return;
+                    };
+                    Rc::new(move || update_failed(page.clone()))
+                }
+            };
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, _| this.showing = Some(toast));
+                kit::show_toast_then(
+                    window,
+                    cx,
+                    move || build(),
+                    move |cx| {
+                        let _ = view.update(cx, |this, cx| this.toast_gone(cx));
+                    },
+                );
             });
         });
+    }
+
+    fn toast_gone(&mut self, cx: &mut Context<Self>) {
+        if let Some(Showing::FailedUpdate) = self.showing.take() {
+            updates::told(cx);
+        }
+        self.tell_failed_update(cx);
     }
 }
 
@@ -163,12 +234,8 @@ pub(super) fn column() -> Div {
 
 impl Settings {
     fn header(&self, t: &Theme, cx: &Context<Self>) -> Div {
-        let update = update_to_offer(self.strip().as_ref(), cx).map(|_| {
-            Button::outline("update")
-                .size(ButtonSize::Small)
-                .child("Update")
-                .on_click(|_, _, cx| updates::update(cx))
-        });
+        let update =
+            update_in_sight(|| self.strip(), cx).map(|offer| update_button("update", offer));
         div()
             .flex()
             .justify_between()
@@ -262,9 +329,18 @@ impl Render for Settings {
 /// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
 #[cfg(all(test, feature = "snapshot"))]
 pub(super) mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use geometry::Action;
     use gpui_kit::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point};
+    use platform::keys::KeyCode;
     use platform::login_item;
     use platform::permissions::Accessibility;
+    use platform::updater::Pretend;
+
+    use super::super::recorder::Moved;
+    use crate::hyper::app_tests::running;
 
     use super::*;
 
@@ -279,10 +355,15 @@ pub(super) mod tests {
     pub fn open(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
         cx.update(|cx| {
             kit::init(cx);
+            cx.set_reduce_motion(true);
             cx.set_global(Config::default());
             cx.set_global(AppState::default());
             updates::force(Some("999.0.0"), cx);
         });
+        window(cx)
+    }
+
+    fn window(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
         let mut view = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
             let settings = cx.new(|cx| Settings::new(window, cx));
@@ -290,9 +371,22 @@ pub(super) mod tests {
             gpui_kit::base::Root::new(settings, window, cx)
         });
         let view = view.unwrap();
+        // Never the real one.
+        view.update(cx, |view, _| view.config_path = temp_config());
         show(&view, GRANTED, Health::On, cx);
+        cx.update(|window, _| window.activate_window());
         cx.simulate_accessibility_activation();
         (view, cx)
+    }
+
+    /// A file of its own, not made yet.
+    fn temp_config() -> PathBuf {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let name = format!("hwyl-settings-{}-{n}.toml", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&path);
+        path
     }
 
     pub fn show(
@@ -355,6 +449,280 @@ pub(super) mod tests {
             cx.opened_url().as_deref(),
             Some("https://github.com/ChristienGuy/homebrew-tap/releases/tag/v999.0.0")
         );
+    }
+
+    const PAGE: &str = "https://github.com/ChristienGuy/homebrew-tap/releases/tag/v999.0.0";
+
+    pub fn next(next: Pretend, cx: &mut VisualTestContext) {
+        cx.update(|_, cx| updates::pretend_next(next, cx));
+        cx.run_until_parked();
+    }
+
+    /// In a release build, which has found a version.
+    pub fn found(cx: &mut VisualTestContext) {
+        cx.update(|_, cx| {
+            if !updates::can_install(cx) {
+                updates::pretend(cx);
+            }
+            updates::pretend_found("999.0.0", cx);
+        });
+        cx.run_until_parked();
+    }
+
+    fn click_update(cx: &mut VisualTestContext) {
+        let buttons = cx.debug_bounds("header-buttons").unwrap();
+        let at = point(buttons.left() + px(10.), buttons.center().y);
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+    }
+
+    fn status(cx: &mut VisualTestContext) -> Option<updates::Offer> {
+        cx.update(|_, cx| updates::offer(cx))
+    }
+
+    /// The nodes with this label.
+    pub fn labelled(label: &str, cx: &mut VisualTestContext) -> Vec<serde_json::Value> {
+        let tree: serde_json::Value = serde_json::from_str(&read(cx)).unwrap();
+        let nodes = tree["nodes"].as_object().unwrap();
+        let named = nodes.values().filter(|node| node["aria"]["label"] == label);
+        named.cloned().collect()
+    }
+
+    /// Whether a screen reader can, which is whether anyone can.
+    pub fn can_press(node: &serde_json::Value) -> bool {
+        node["aria"]["on_action"].to_string().contains("Click")
+    }
+
+    #[gpui_kit::test]
+    fn update_installs_and_says_so(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        found(cx);
+        assert!(can_press(&labelled("Update", cx)[0]));
+        click_update(cx);
+        assert_eq!(status(cx), Some(updates::Offer::Updating));
+        assert_eq!(cx.opened_url(), None);
+        let missing = Snapshot {
+            input_monitoring: false,
+            ..GRANTED
+        };
+        // Also when something goes wrong meanwhile.
+        for (status, health) in [
+            (GRANTED, Health::On),
+            (missing, Health::Off),
+            (GRANTED, Health::Stuck),
+        ] {
+            show(&view, status, health, cx);
+            assert!(!tells(cx));
+            let updating = labelled("Updating…", cx);
+            assert_eq!(updating.len(), 1);
+            assert!(!can_press(&updating[0]), "{updating:?}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_is_told_once_with_the_page(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        found(cx);
+        click_update(cx);
+        assert!(!toast(cx));
+        next(Pretend::Failed, cx);
+        assert!(tells(cx));
+        assert!(toast(cx));
+        press_action(cx);
+        assert_eq!(cx.opened_url().as_deref(), Some(PAGE));
+        // Nothing new to tell.
+        assert!(!cx.update(|_, cx| updates::failed_untold(cx).is_some()));
+        // The button tries again.
+        click_update(cx);
+        assert_eq!(status(cx), Some(updates::Offer::Updating));
+    }
+
+    fn toast(cx: &mut VisualTestContext) -> bool {
+        offers("Download", cx)
+    }
+
+    /// Whether the open toast has this action.
+    fn offers(action: &str, cx: &mut VisualTestContext) -> bool {
+        let shown = labelled(action, cx).len() == 1;
+        assert!(!shown || cx.debug_bounds("toast").is_some());
+        shown
+    }
+
+    /// Longer than one toast stays, and its fade.
+    fn wait(cx: &mut VisualTestContext) {
+        cx.executor().advance_clock(Duration::from_secs(7));
+        cx.run_until_parked();
+        wait_for_fade(cx);
+    }
+
+    fn fail_unseen(cx: &mut VisualTestContext) {
+        found(cx);
+        cx.deactivate_window();
+        cx.update(|_, cx| updates::update(cx));
+        next(Pretend::Failed, cx);
+    }
+
+    fn look(cx: &mut VisualTestContext) {
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_outlives_the_next_check(cx: &mut TestAppContext) {
+        for automatic in [false, true] {
+            let (_, cx) = open(cx);
+            cx.update(|_, cx| cx.global_mut::<Config>().update_automatically = automatic);
+            fail_unseen(cx);
+            found(cx);
+            assert!(!toast(cx));
+            look(cx);
+            assert!(toast(cx), "automatic: {automatic}");
+            wait(cx);
+            assert!(!toast(cx));
+            cx.deactivate_window();
+            look(cx);
+            assert!(!toast(cx), "told twice");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_is_not_told_once_it_no_longer_matters(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        fail_unseen(cx);
+        next(Pretend::Gone, cx);
+        look(cx);
+        assert!(!toast(cx));
+        // Tried again.
+        fail_unseen(cx);
+        look(cx);
+        assert!(toast(cx));
+        cx.update(|_, cx| updates::update(cx));
+        cx.run_until_parked();
+        wait_for_fade(cx);
+        assert!(!toast(cx));
+    }
+
+    fn wait_for_fade(cx: &mut VisualTestContext) {
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+    }
+
+    /// The click that brings the window forward is often on a row.
+    #[gpui_kit::test]
+    fn a_click_on_a_row_does_not_lose_a_failed_update(cx: &mut TestAppContext) {
+        let _hyper = running(cx);
+        let (view, cx) = open(cx);
+        fail_unseen(cx);
+        look(cx);
+        view.update(cx, |view, cx| view.clicked(Action::Centre, true, cx));
+        wait_for_fade(cx);
+        assert!(view.read_with(cx, |view, _| view.recorder.recording.is_some()));
+        assert!(toast(cx));
+        wait(cx);
+        assert!(!toast(cx));
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_takes_turns_with_other_toasts(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        found(cx);
+        cx.update(|_, cx| updates::update(cx));
+        moved(&view, cx);
+        assert!(offers("Undo", cx));
+        next(Pretend::Failed, cx);
+        assert!(offers("Undo", cx) && !toast(cx));
+        wait(cx);
+        assert!(toast(cx) && !offers("Undo", cx));
+        // One that comes later goes first.
+        moved(&view, cx);
+        assert!(offers("Undo", cx) && !toast(cx));
+        wait(cx);
+        assert!(toast(cx));
+        press_action(cx);
+        assert_eq!(cx.opened_url().as_deref(), Some(PAGE));
+        wait(cx);
+        assert!(!toast(cx) && !offers("Undo", cx));
+        moved(&view, cx);
+        wait(cx);
+        assert!(!toast(cx), "told twice");
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_waits_for_what_undo_has_to_say(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        found(cx);
+        cx.update(|_, cx| updates::update(cx));
+        moved(&view, cx);
+        next(Pretend::Failed, cx);
+        let config = view.read_with(cx, |view, _| view.config_path.clone());
+        std::fs::write(&config, "not toml").unwrap();
+        press_action(cx);
+        // "Not saved".
+        assert!(view.read_with(cx, |view, _| matches!(
+            view.showing,
+            Some(Showing::Notice(_))
+        )));
+        assert!(cx.debug_bounds("toast").is_some());
+        assert!(!toast(cx) && !offers("Undo", cx));
+        // Off the toast, which waits under the pointer.
+        cx.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+        wait(cx);
+        assert!(toast(cx));
+        wait(cx);
+        assert!(!toast(cx), "told twice");
+        std::fs::remove_file(config).unwrap();
+    }
+
+    fn moved(view: &Entity<Settings>, cx: &mut VisualTestContext) {
+        let recorder = Recorder {
+            moved: Some(Moved {
+                to: Action::Maximise,
+                from: Action::SnapLeft,
+                key: KeyCode::LEFT,
+                previous: Some(KeyCode::SPACE),
+            }),
+            ..Recorder::default()
+        };
+        view.update(cx, |view, cx| view.force_recorder(recorder, cx));
+        cx.run_until_parked();
+    }
+
+    /// The toast is over everything, so its button is drawn last.
+    fn press_action(cx: &mut VisualTestContext) {
+        let button = cx.debug_bounds("button-fill").unwrap();
+        cx.simulate_click(button.center(), Modifiers::default());
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_waits_for_someone_to_look(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        found(cx);
+        click_update(cx);
+        cx.deactivate_window();
+        next(Pretend::Failed, cx);
+        assert!(cx.update(|_, cx| updates::failed_untold(cx).is_some()));
+        assert!(!toast(cx));
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        assert!(toast(cx));
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_is_told_when_settings_opens(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(Config::default());
+            cx.set_global(AppState::default());
+            updates::pretend(cx);
+            updates::pretend_found("999.0.0", cx);
+            updates::update(cx);
+            updates::pretend_next(Pretend::Failed, cx);
+        });
+        let (_, cx) = window(cx);
+        assert!(toast(cx));
+        assert!(tells(cx));
     }
 
     #[gpui_kit::test]

@@ -85,8 +85,26 @@ pub struct Options {
     pub automatic: bool,
     /// Whether an automatic restart has to wait. Asked right before one.
     pub not_now: Box<dyn Fn() -> bool>,
-    /// `status` has changed.
+    /// `status`, `failures` or `needs_click` has changed.
     pub on_change: Box<dyn Fn()>,
+}
+
+/// What Sparkle might do, for [`Updater::pretend_next`].
+#[derive(Clone, Debug)]
+pub enum Pretend {
+    /// `alone`: it can go in without a click.
+    Found {
+        version: String,
+        alone: bool,
+    },
+    Installing,
+    Ready,
+    /// It ended without installing it.
+    Failed,
+    /// The app was told to quit, and hasn't.
+    StillOpen,
+    /// There is no update any more.
+    Gone,
 }
 
 /// What [`State`] wants done.
@@ -116,6 +134,8 @@ struct State {
     failures: usize,
     /// The newest version Sparkle found, shown or not.
     found: Option<String>,
+    /// That one never goes in by itself.
+    needs_click: bool,
     /// Between asking Sparkle to check and it being done.
     busy: bool,
     /// They asked for this check, so they get to see what it finds.
@@ -214,6 +234,7 @@ impl State {
     /// Sparkle found `version`. Whether to download it. `alone`: it can go in without anybody.
     fn found(&mut self, version: String, alone: bool) -> bool {
         self.found = Some(version.clone());
+        self.needs_click = !alone;
         self.installing = false;
         if self.wanted {
             self.status = Status::Working(version);
@@ -255,6 +276,7 @@ impl State {
             // Taken back, or already installed by Homebrew.
             (End::NoUpdate, _) => {
                 self.found = None;
+                self.needs_click = false;
                 self.status = Status::None;
             }
             // `restart` said that the app would.
@@ -410,14 +432,14 @@ struct Sparkle {
 impl Inner {
     fn act(&self, f: impl FnOnce(&mut State) -> Option<Do>) {
         let mut state = self.state.borrow_mut();
-        let before = (state.status.clone(), state.failures);
+        let before = (state.status.clone(), state.failures, state.needs_click);
         let mut action = f(&mut state);
         if action == Some(Do::Check) && !self.start_check() {
             log::warn!("updates: Sparkle is busy");
             state.finished(End::Failed, SystemTime::now());
             action = None;
         }
-        let changed = (&state.status, state.failures) != (&before.0, before.1);
+        let changed = (state.status.clone(), state.failures, state.needs_click) != before;
         drop(state);
         if action == Some(Do::Restart) {
             log::info!("updates: restarting to install");
@@ -494,6 +516,30 @@ impl Updater {
             state.found = state.version();
         }
         updater
+    }
+
+    /// Has a pretend one get to `next`.
+    pub fn pretend_next(&self, next: Pretend) {
+        let now = SystemTime::now();
+        self.0.act(|state| match next {
+            Pretend::Found { version, alone } => {
+                if state.found(version, alone) {
+                    return None;
+                }
+                state.finished(End::Fine, now)
+            }
+            Pretend::Installing => {
+                state.installing = true;
+                None
+            }
+            Pretend::Ready => state.ready(now),
+            Pretend::Failed => state.finished(End::Failed, now),
+            Pretend::StillOpen => {
+                state.failed();
+                None
+            }
+            Pretend::Gone => state.finished(End::NoUpdate, now),
+        });
     }
 
     fn new(options: Options) -> Self {
@@ -594,6 +640,12 @@ impl Updater {
     /// How often an update they asked for has failed since the app started.
     pub fn failures(&self) -> usize {
         self.0.state.borrow().failures
+    }
+
+    /// Whether the update there is only goes in with `install`, even if `automatic`: replacing the
+    /// app takes an administrator's password, or the feed isn't signed as it should be.
+    pub fn needs_click(&self) -> bool {
+        self.0.state.borrow().needs_click
     }
 
     /// Looks for an update now, and shows it, whatever the settings.
@@ -1061,6 +1113,30 @@ mod tests {
     }
     fn failed(version: &str) -> Status {
         Status::Failed(version.to_owned())
+    }
+
+    #[test]
+    fn tells_which_never_go_in_by_themselves() {
+        let changes = Rc::new(Cell::new(0));
+        let count = changes.clone();
+        let updater = Updater::pretend(Status::None, Box::new(move || count.set(count.get() + 1)));
+        updater.set_checks(true);
+        updater.set_automatic(true);
+        let find = |alone| {
+            updater.pretend_next(Pretend::Found {
+                version: "2.0.0".to_owned(),
+                alone,
+            });
+            (updater.needs_click(), changes.get())
+        };
+        assert_eq!(find(true), (false, 1));
+        // The same version, but Hwyl was moved to where only an administrator can replace it.
+        assert_eq!(find(false), (true, 2));
+        assert_eq!(updater.status(), available("2.0.0"));
+        assert_eq!(find(true), (false, 3));
+        find(false);
+        updater.pretend_next(Pretend::Gone);
+        assert!(!updater.needs_click());
     }
 
     #[test]

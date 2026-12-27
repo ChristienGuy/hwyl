@@ -5,6 +5,7 @@
 //! ```toml
 //! gap = 0
 //! check-for-updates = true
+//! update-automatically = false
 //! [bindings]          # Hyper + key: t f5 [ space left …  ("none" unbinds)
 //! snap-left = "left"
 //! ```
@@ -15,7 +16,7 @@
 //!
 //! [`set_bindings`] edits actions' lines with
 //! `toml_edit` (comments and order kept, only non-defaults written), and
-//! [`set_check_for_updates`] that one line; the watcher then reloads the file
+//! [`set_check_for_updates`] and [`set_update_automatically`] that one line; the watcher then reloads the file
 //! like any other edit.
 
 use std::collections::BTreeMap;
@@ -48,6 +49,8 @@ pub struct Config {
     pub gap: f64,
     /// Look for a newer release now and then (see `updates`).
     pub check_for_updates: bool,
+    /// Install it too, while nobody is using the Mac. Needs `check_for_updates`.
+    pub update_automatically: bool,
     pub bindings: Vec<Binding>,
 }
 
@@ -58,6 +61,7 @@ impl Default for Config {
         Self {
             gap: 0.0,
             check_for_updates: true,
+            update_automatically: false,
             bindings: ACTIONS
                 .iter()
                 .map(|info| Binding {
@@ -110,6 +114,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
 const UNBOUND: &str = "none";
 
 const CHECK_FOR_UPDATES: &str = "check-for-updates";
+const UPDATE_AUTOMATICALLY: &str = "update-automatically";
 
 /// Config-file name of a bound key (`"t"`, `"f5"`, `"["`, `"left"`).
 fn key_name(key: KeyCode) -> &'static str {
@@ -122,6 +127,8 @@ struct File {
     gap: Option<f64>,
     #[serde(rename = "check-for-updates")]
     check_for_updates: Option<bool>,
+    #[serde(rename = "update-automatically")]
+    update_automatically: Option<bool>,
     /// The removed HUD's table (HELM-40): still accepted, so old files load.
     hud: Option<toml::Value>,
     #[serde(default)]
@@ -146,6 +153,9 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
     }
     if let Some(check) = file.check_for_updates {
         config.check_for_updates = check;
+    }
+    if let Some(automatic) = file.update_automatically {
+        config.update_automatically = automatic;
     }
     if file.hud.is_some() {
         log::warn!("config: [hud] is ignored; the HUD was removed");
@@ -218,6 +228,11 @@ pub fn set_bindings(path: &Path, bindings: &[(Action, Option<KeyCode>)]) -> anyh
 /// config as written.
 pub fn set_check_for_updates(path: &Path, on: bool) -> anyhow::Result<Config> {
     edit_file(path, |text| edit_check_for_updates(text, on))
+}
+
+/// The same for installing them automatically.
+pub fn set_update_automatically(path: &Path, on: bool) -> anyhow::Result<Config> {
+    edit_file(path, |text| edit_update_automatically(text, on))
 }
 
 /// Applies `edit` to the file's text (empty if missing) and writes the result.
@@ -318,14 +333,26 @@ pub fn edit_binding(text: &str, action: Action, key: Option<KeyCode>) -> anyhow:
     Ok(doc.to_string())
 }
 
-/// `text` with checking for updates `on`. A line already there stays, even at
-/// the default: the comment above it may be the file's own.
+/// `text` with checking for updates `on`.
 fn edit_check_for_updates(text: &str, on: bool) -> anyhow::Result<String> {
-    if parse(text)?.check_for_updates == on {
+    let was = parse(text)?.check_for_updates;
+    edit_switch(text, CHECK_FOR_UPDATES, was, on)
+}
+
+/// `text` with installing updates automatically `on`.
+fn edit_update_automatically(text: &str, on: bool) -> anyhow::Result<String> {
+    let was = parse(text)?.update_automatically;
+    edit_switch(text, UPDATE_AUTOMATICALLY, was, on)
+}
+
+/// A line already there stays, even at the default: the comment above it may be
+/// the file's own.
+fn edit_switch(text: &str, name: &str, was: bool, on: bool) -> anyhow::Result<String> {
+    if was == on {
         return Ok(text.to_owned());
     }
     let mut doc: toml_edit::DocumentMut = text.parse()?;
-    set_value(doc.as_table_mut(), CHECK_FOR_UPDATES, on);
+    set_value(doc.as_table_mut(), name, on);
     Ok(doc.to_string())
 }
 
@@ -393,12 +420,14 @@ fn watch_dirs(
 }
 
 /// Loads `path` at launch. A bad file is logged and gives the defaults, but
-/// without checking for updates: it may be trying to turn that off.
+/// without checking for updates, and so without installing them: it may be
+/// trying to turn that off.
 fn load_at_launch(path: &Path) -> Config {
     load(path).unwrap_or_else(|e| {
         log::error!("config {}: {e:#}; using defaults", path.display());
         Config {
             check_for_updates: false,
+            update_automatically: false,
             ..Config::default()
         }
     })
@@ -717,6 +746,27 @@ maximise = "t"
     }
 
     #[test]
+    fn updating_automatically_is_off_unless_turned_on() {
+        assert!(!parse("").unwrap().update_automatically);
+        let on = edit_update_automatically(COMMENTED, true).unwrap();
+        assert_eq!(
+            on,
+            COMMENTED.replace("# points\n", "# points\nupdate-automatically = true\n")
+        );
+        assert!(parse(&on).unwrap().update_automatically);
+        // The other one is left alone, and this one by it.
+        let both = edit_check_for_updates(&on, false).unwrap();
+        let config = parse(&both).unwrap();
+        assert!(!config.check_for_updates && config.update_automatically);
+        // Back off: the line stays, and with it the file's own comment.
+        assert_eq!(
+            edit_update_automatically("# Mine\nupdate-automatically = true # ok\n", false).unwrap(),
+            "# Mine\nupdate-automatically = false # ok\n"
+        );
+        assert_eq!(edit_update_automatically("", false).unwrap(), "");
+    }
+
+    #[test]
     fn a_broken_file_at_launch_never_checks_for_updates() {
         let tmp = TempDir::new("broken");
         let path = tmp.0.join("config.toml");
@@ -726,14 +776,17 @@ maximise = "t"
             "check-for-updates = false\ngap = 400\n",
             "check-for-updates = \"no\"\n",
             "check_for_updates = false\n",
+            "update-automatically = true\ngap = 400\n",
             "gap = \n",
         ] {
             std::fs::write(&path, broken).unwrap();
             let config = load_at_launch(&path);
             assert!(!config.check_for_updates, "{broken}");
+            assert!(!config.update_automatically, "{broken}");
             assert_eq!(config.bindings, Config::default().bindings);
             // The toggle can't turn it on either: it says "Not saved".
             assert!(set_check_for_updates(&path, true).is_err(), "{broken}");
+            assert!(set_update_automatically(&path, true).is_err(), "{broken}");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
         }
         // Mended: what the file says.

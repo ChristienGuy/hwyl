@@ -27,8 +27,11 @@ pub(super) fn of(window: &Window, cx: &App) -> Option<Entity<Layer>> {
     window.root::<Root>()??.read(cx).plugin::<Layer>()
 }
 
+type Gone = Box<dyn FnOnce(&mut App)>;
+
 struct Shown {
     build: Rc<dyn Fn() -> Toast>,
+    gone: Option<Gone>,
     /// Tells one toast's motion from the one it replaced.
     serial: usize,
     leaving: bool,
@@ -90,10 +93,16 @@ impl Layer {
         }
     }
 
-    pub fn show(&mut self, build: Rc<dyn Fn() -> Toast>, cx: &mut Context<Self>) {
+    pub fn show(
+        &mut self,
+        build: Rc<dyn Fn() -> Toast>,
+        gone: Option<Gone>,
+        cx: &mut Context<Self>,
+    ) {
         self.serial += 1;
         self.shown = Some(Shown {
             build,
+            gone,
             serial: self.serial,
             leaving: false,
         });
@@ -110,6 +119,10 @@ impl Layer {
             return;
         };
         shown.leaving = true;
+        if let Some(gone) = shown.gone.take() {
+            // It may show another, here.
+            cx.defer(gone);
+        }
         let serial = shown.serial;
         let fade = if cx.reduce_motion() {
             Duration::ZERO

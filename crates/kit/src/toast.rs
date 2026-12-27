@@ -149,7 +149,23 @@ pub(crate) fn shadow(dark: bool) -> Vec<BoxShadow> {
 /// window nothing shows.
 pub fn show_toast(window: &Window, cx: &mut App, toast: impl Fn() -> Toast + 'static) {
     if let Some(layer) = layer::of(window, cx) {
-        layer.update(cx, |layer, cx| layer.show(Rc::new(toast), cx));
+        layer.update(cx, |layer, cx| layer.show(Rc::new(toast), None, cx));
+    }
+}
+
+/// The same, and calls `gone` once it has had its time, or its action was
+/// clicked, or [`dismiss_toast`] took it away. Not if another took its place or
+/// the window closed: it may not have been read.
+pub fn show_toast_then(
+    window: &Window,
+    cx: &mut App,
+    toast: impl Fn() -> Toast + 'static,
+    gone: impl FnOnce(&mut App) + 'static,
+) {
+    if let Some(layer) = layer::of(window, cx) {
+        layer.update(cx, |layer, cx| {
+            layer.show(Rc::new(toast), Some(Box::new(gone)), cx)
+        });
     }
 }
 

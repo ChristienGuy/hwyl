@@ -1,7 +1,11 @@
-//! Whether a newer release is out (HELM-52): asks GitHub shortly after launch,
-//! then about daily, and tells the settings window and the menu bar. Installs nothing.
+//! Whether a newer release is out, and installing it: for the settings window
+//! and the menu bar.
 //!
-//! The request says nothing about this Mac or its Hwyl, and only a version
+//! Released builds have [`Updater`], which does both (HELM-59). Without it, this
+//! asks GitHub shortly after launch, then about daily (HELM-52), and "Update"
+//! opens the release's page.
+//!
+//! That request says nothing about this Mac or its Hwyl, and only a version
 //! number is taken from the answer. A check that fails is logged, no more.
 //!
 //! Builds with debug assertions ask only `$HWYL_UPDATE_URL`, and nobody if it
@@ -12,10 +16,16 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use futures::StreamExt;
+use futures::channel::mpsc;
 use gpui_kit::{App, Global};
+#[cfg(feature = "snapshot")]
+use platform::updater::Pretend;
+use platform::updater::{Options, Status, Updater};
 use serde::Deserialize;
 
 use crate::config::Config;
+use crate::hyper;
 
 /// Where releases are published. The source repo is private. Its latest release
 /// must be Hwyl's: see [`latest_url`].
@@ -174,6 +184,15 @@ fn latest_url() -> String {
 /// What checks have found, and when the next is due. Not kept across launches.
 #[derive(Debug, Default)]
 struct Updates {
+    /// Checks and installs instead: the last two fields are unused.
+    engine: Option<Updater>,
+    /// How many failures of the engine were dealt with.
+    failures: usize,
+    /// Someone asked for the app to restart, which the engine is to do.
+    restarting: bool,
+    /// An update someone asked for failed, and nobody was told: the page to get it from. Kept when a later
+    /// check finds the version again.
+    untold: Option<String>,
     latest: Option<Version>,
     /// The last check: when it began, and how long until the next.
     last: Option<(SystemTime, Duration)>,
@@ -207,24 +226,87 @@ impl Updates {
     }
 }
 
-/// The newer version to tell people about, if checking is on.
-pub fn available(cx: &App) -> Option<Version> {
+/// What to say about a newer version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    Update,
+    /// Someone pressed it. Ends with the app restarting, or in `Update` again.
+    Updating,
+}
+
+/// `None`: nothing newer is known.
+pub fn offer(cx: &App) -> Option<Offer> {
+    let Some(engine) = engine(cx) else {
+        return available(cx).map(|_| Offer::Update);
+    };
+    match engine.status() {
+        Status::Working(_) => Some(Offer::Updating),
+        Status::Available(_) | Status::Failed(_) => Some(Offer::Update),
+        Status::None => None,
+    }
+}
+
+fn engine(cx: &App) -> Option<&Updater> {
+    cx.try_global::<Updates>()?.engine.as_ref()
+}
+
+/// Whether this build can install updates itself.
+pub fn can_install(cx: &App) -> bool {
+    engine(cx).is_some()
+}
+
+/// Whether updates go in by themselves, and the one there is, if any, can.
+pub fn automatic(cx: &App) -> bool {
+    let (checks, automatic) = switches(cx);
+    checks && automatic && engine(cx).is_some_and(|engine| !engine.needs_click())
+}
+
+/// If an update someone asked for failed, and they don't know yet, the page to
+/// get it from. Call [`told`] once they do.
+pub fn failed_untold(cx: &App) -> Option<&str> {
+    cx.try_global::<Updates>()?.untold.as_deref()
+}
+
+/// They know that it failed.
+pub fn told(cx: &mut App) {
+    if failed_untold(cx).is_some() {
+        cx.global_mut::<Updates>().untold = None;
+    }
+}
+
+/// The newer version, in a build that can't install it, if checking is on.
+fn available(cx: &App) -> Option<Version> {
     if !cx.global::<Config>().check_for_updates {
         return None;
     }
     cx.try_global::<Updates>()?.newer_than(Version::current())
 }
 
-/// What every "Update" does, wherever it is: for now, opens the newer version's
-/// page.
+/// What every "Update" does, wherever it is: installs the newer version, or
+/// opens its page.
 pub fn update(cx: &mut App) {
-    if let Some(version) = available(cx) {
+    if let Some(engine) = engine(cx).cloned() {
+        if offer(cx) == Some(Offer::Update) {
+            cx.global_mut::<Updates>().untold = None;
+            engine.install();
+        }
+    } else if let Some(version) = available(cx) {
         cx.open_url(&version.release_url());
     }
 }
 
-/// Call `f` when a check has answered.
-pub fn on_answer(cx: &mut App, f: impl FnMut(&mut App) + 'static) {
+/// Restarts the app, whatever for. With an update that is ready, or nearly, the
+/// engine has to do it: see [`Updater::restart`].
+pub fn restart(cx: &mut App) {
+    if engine(cx).cloned().is_some_and(|engine| engine.restart()) {
+        cx.global_mut::<Updates>().restarting = true;
+    } else {
+        cx.restart();
+    }
+}
+
+/// Call `f` when there may be something else to say.
+pub fn on_change(cx: &mut App, f: impl FnMut(&mut App) + 'static) {
     cx.observe_global::<Updates>(f).detach();
 }
 
@@ -236,13 +318,102 @@ pub fn observe<V: 'static>(
     cx.observe_global::<Updates>(f)
 }
 
-/// Starts checking, for as long as the app runs.
+/// Starts checking, for as long as the app runs. After `hyper::init`.
 pub fn init(cx: &mut App) {
-    let Some(url) = url() else {
+    let ask = url().map(|url| Arc::new(move || send(request(&url))) as Ask);
+    begin(Updater::start, ask, cx);
+}
+
+/// One of the two: the engine, if `start_engine` gives one, or `ask`.
+fn begin(start_engine: impl FnOnce(Options) -> Option<Updater>, ask: Option<Ask>, cx: &mut App) {
+    let recording = hyper::recording(cx);
+    let (checks, automatic) = switches(cx);
+    let engine = |on_change| {
+        start_engine(Options {
+            checks,
+            automatic,
+            not_now: Box::new(recording),
+            on_change,
+        })
+    };
+    if connect(engine, cx) {
+        return;
+    }
+    let Some(ask) = ask else {
         log::info!("development build: not checking for updates");
         return;
     };
-    start(Arc::new(move || send(request(&url))), cx);
+    start(ask, cx);
+}
+
+fn switches(cx: &App) -> (bool, bool) {
+    let config = cx.global::<Config>();
+    (config.check_for_updates, config.update_automatically)
+}
+
+/// Uses the engine `start` gives, if any, and keeps it to the config.
+fn connect(start: impl FnOnce(Box<dyn Fn()>) -> Option<Updater>, cx: &mut App) -> bool {
+    let (signal, mut signals) = mpsc::unbounded();
+    let Some(engine) = start(Box::new(move || drop(signal.unbounded_send(())))) else {
+        return false;
+    };
+    cx.set_global(Updates {
+        engine: Some(engine.clone()),
+        ..Updates::default()
+    });
+    cx.spawn(async move |cx| {
+        while signals.next().await.is_some() {
+            cx.update(changed);
+        }
+    })
+    .detach();
+    let mut set = switches(cx);
+    cx.observe_global::<Config>(move |cx| {
+        let (checks, automatic) = switches(cx);
+        let was = std::mem::replace(&mut set, (checks, automatic));
+        // Off first and on last: either setting going on can begin a check.
+        if !checks && was.0 {
+            engine.set_checks(false);
+        }
+        if automatic != was.1 {
+            engine.set_automatic(automatic);
+        }
+        if checks && !was.0 {
+            engine.set_checks(true);
+        }
+    })
+    .detach();
+    true
+}
+
+/// The engine's status may have changed.
+fn changed(cx: &mut App) {
+    let Some(engine) = engine(cx).cloned() else {
+        return;
+    };
+    // Tells observers.
+    let updates = cx.global_mut::<Updates>();
+    let failures = engine.failures();
+    let failed = std::mem::replace(&mut updates.failures, failures) < failures;
+    if failed && updates.restarting {
+        // They still want that, and hear of the update after it. The engine
+        // has given this one up, or takes two minutes to fail again.
+        restart(cx);
+        return;
+    }
+    match engine.status() {
+        // Nothing to get any more.
+        Status::None => updates.untold = None,
+        Status::Available(version) | Status::Working(version) | Status::Failed(version)
+            if failed =>
+        {
+            updates.untold = Some(Version::parse(&version).map_or_else(
+                || format!("https://github.com/{REPO}/releases"),
+                Version::release_url,
+            ));
+        }
+        _ => {}
+    }
 }
 
 /// Finds the latest version, blocking. Tests fake it.
@@ -293,8 +464,39 @@ fn check(ask: &Ask, cx: &mut App) {
 pub fn force(latest: Option<&str>, cx: &mut App) {
     cx.set_global(Updates {
         latest: latest.and_then(Version::parse),
-        last: None,
+        ..Updates::default()
     });
+}
+
+/// Pretend this build can install updates (snapshots only).
+#[cfg(feature = "snapshot")]
+pub fn pretend(cx: &mut App) {
+    connect(
+        |on_change| Some(Updater::pretend(Status::None, on_change)),
+        cx,
+    );
+    let (checks, automatic) = switches(cx);
+    let engine = engine(cx).unwrap();
+    engine.set_automatic(automatic);
+    engine.set_checks(checks);
+}
+
+/// Pretend that Sparkle got to `next` (snapshots only).
+#[cfg(feature = "snapshot")]
+pub fn pretend_next(next: Pretend, cx: &mut App) {
+    engine(cx).cloned().unwrap().pretend_next(next);
+}
+
+#[cfg(feature = "snapshot")]
+pub fn pretend_found(version: &str, cx: &mut App) {
+    let version = version.to_owned();
+    pretend_next(
+        Pretend::Found {
+            version,
+            alone: true,
+        },
+        cx,
+    );
 }
 
 #[cfg(test)]
@@ -505,11 +707,14 @@ mod tests {
 /// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
 #[cfg(all(test, feature = "snapshot"))]
 mod switch_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui_kit::TestAppContext;
 
     use super::*;
+    use crate::hyper::app_tests::running;
 
     /// Newer than any real one.
     const NEW: &str = "999.0.0";
@@ -532,13 +737,251 @@ mod switch_tests {
         });
     }
 
-    fn told(cx: &mut TestAppContext) -> bool {
+    fn known(cx: &mut TestAppContext) -> bool {
         cx.update(|cx| available(cx).is_some())
     }
 
     fn pass(time: Duration, cx: &mut TestAppContext) {
         cx.executor().advance_clock(time);
         cx.run_until_parked();
+    }
+
+    const PAGE: &str = "https://github.com/ChristienGuy/homebrew-tap/releases/tag/v999.0.0";
+
+    /// A release build that found [`NEW`].
+    fn found(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            switch(true, cx);
+            pretend(cx);
+            pretend_found(NEW, cx);
+        });
+        cx.run_until_parked();
+    }
+
+    fn next(next: Pretend, cx: &mut TestAppContext) {
+        cx.update(|cx| pretend_next(next, cx));
+        cx.run_until_parked();
+    }
+
+    fn offered(cx: &mut TestAppContext) -> Option<Offer> {
+        cx.update(|cx| offer(cx))
+    }
+
+    fn untold(cx: &mut TestAppContext) -> Option<String> {
+        cx.update(|cx| failed_untold(cx).map(str::to_owned))
+    }
+
+    fn state(cx: &mut TestAppContext) -> String {
+        cx.update(|cx| format!("{:?}", engine(cx).unwrap()))
+    }
+
+    #[gpui_kit::test]
+    fn the_engine_follows_the_config(cx: &mut TestAppContext) {
+        found(cx);
+        assert_eq!(offered(cx), Some(Offer::Update));
+        assert!(state(cx).contains("busy: false"), "{}", state(cx));
+        cx.update(|cx| cx.global_mut::<Config>().update_automatically = true);
+        assert!(state(cx).contains("automatic: true"), "{}", state(cx));
+        // It gets the one it found now, not tomorrow.
+        assert!(state(cx).contains("busy: true"), "{}", state(cx));
+        next(Pretend::Failed, cx);
+        cx.update(|cx| cx.global_mut::<Config>().check_for_updates = false);
+        assert!(state(cx).contains("checks: false"), "{}", state(cx));
+        assert_eq!(offered(cx), None);
+        cx.update(|cx| {
+            let config = cx.global_mut::<Config>();
+            config.check_for_updates = true;
+            config.update_automatically = false;
+        });
+        assert!(state(cx).contains("checks: true"), "{}", state(cx));
+        assert!(state(cx).contains("automatic: false"), "{}", state(cx));
+        assert_eq!(offered(cx), Some(Offer::Update));
+    }
+
+    /// One save of the file can change both.
+    #[gpui_kit::test]
+    fn checks_off_with_automatic_on_asks_nobody(cx: &mut TestAppContext) {
+        found(cx);
+        cx.update(|cx| {
+            let config = cx.global_mut::<Config>();
+            config.check_for_updates = false;
+            config.update_automatically = true;
+        });
+        assert!(state(cx).contains("checks: false"), "{}", state(cx));
+        assert!(state(cx).contains("automatic: true"), "{}", state(cx));
+        assert!(state(cx).contains("busy: false"), "{}", state(cx));
+    }
+
+    #[gpui_kit::test]
+    fn the_engines_changes_reach_the_app(cx: &mut TestAppContext) {
+        found(cx);
+        let told = Arc::new(AtomicUsize::new(0));
+        let count = told.clone();
+        cx.update(|cx| {
+            on_change(cx, move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+        // Not through `update`: as when the engine gets somewhere by itself.
+        cx.update(|cx| engine(cx).unwrap().clone().install());
+        cx.run_until_parked();
+        assert_eq!(told.load(Ordering::SeqCst), 1);
+        assert_eq!(offered(cx), Some(Offer::Updating));
+    }
+
+    #[gpui_kit::test]
+    fn switching_off_hides_what_nobody_asked_for(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            switch(false, cx);
+            pretend(cx);
+            pretend_found(NEW, cx);
+        });
+        assert_eq!(offered(cx), None);
+        cx.update(|cx| switch(true, cx));
+        assert_eq!(offered(cx), Some(Offer::Update));
+        // Asked for before.
+        cx.update(update);
+        cx.update(|cx| switch(false, cx));
+        assert_eq!(offered(cx), Some(Offer::Updating));
+        next(Pretend::Failed, cx);
+        assert_eq!(untold(cx).as_deref(), Some(PAGE));
+        assert_eq!(offered(cx), Some(Offer::Update));
+    }
+
+    #[gpui_kit::test]
+    fn only_a_failure_after_a_press_is_told_and_once(cx: &mut TestAppContext) {
+        found(cx);
+        next(Pretend::Failed, cx);
+        assert_eq!(untold(cx), None);
+        cx.update(update);
+        next(Pretend::Failed, cx);
+        assert_eq!(untold(cx).as_deref(), Some(PAGE));
+        // Until someone tells them, whatever a check finds.
+        cx.update(|cx| pretend_found(NEW, cx));
+        cx.run_until_parked();
+        assert_eq!(offered(cx), Some(Offer::Update));
+        assert_eq!(untold(cx).as_deref(), Some(PAGE));
+        cx.update(told);
+        cx.update(|cx| pretend_found(NEW, cx));
+        next(Pretend::Failed, cx);
+        assert_eq!(untold(cx), None);
+        // Pressed again, then found out to be gone.
+        cx.update(update);
+        next(Pretend::Failed, cx);
+        assert_eq!(untold(cx).as_deref(), Some(PAGE));
+        next(Pretend::Gone, cx);
+        assert_eq!(untold(cx), None);
+    }
+
+    /// `Failed`, then `Failed` again before the app looks.
+    #[gpui_kit::test]
+    fn failing_again_at_once_is_told_again(cx: &mut TestAppContext) {
+        found(cx);
+        cx.update(update);
+        next(Pretend::Failed, cx);
+        cx.update(told);
+        cx.update(|cx| {
+            update(cx);
+            pretend_next(Pretend::Failed, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(untold(cx).as_deref(), Some(PAGE));
+    }
+
+    /// How often GPUI restarted the app.
+    fn restarts(cx: &mut TestAppContext) -> Arc<AtomicUsize> {
+        let count = Arc::new(AtomicUsize::new(0));
+        let counted = count.clone();
+        cx.update(|cx| {
+            cx.on_app_restart(move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+            })
+            .detach()
+        });
+        count
+    }
+
+    #[gpui_kit::test]
+    fn the_app_restarts_itself_with_no_update_ready(cx: &mut TestAppContext) {
+        let restarts = restarts(cx);
+        // Without the engine, and with one that only knows of an update.
+        cx.update(|cx| force(Some(NEW), cx));
+        cx.update(restart);
+        assert_eq!(restarts.load(Ordering::SeqCst), 1);
+        found(cx);
+        cx.update(restart);
+        assert_eq!(restarts.load(Ordering::SeqCst), 2);
+        assert_eq!(offered(cx), Some(Offer::Update));
+    }
+
+    #[gpui_kit::test]
+    fn a_restart_is_left_to_an_update_that_is_ready(cx: &mut TestAppContext) {
+        for ready in [Pretend::Installing, Pretend::Ready] {
+            let restarts = restarts(cx);
+            found(cx);
+            cx.update(|cx| cx.global_mut::<Config>().update_automatically = true);
+            cx.update(|cx| pretend_found(NEW, cx));
+            next(ready, cx);
+            cx.update(restart);
+            cx.run_until_parked();
+            assert_eq!(restarts.load(Ordering::SeqCst), 0);
+            assert_eq!(offered(cx), Some(Offer::Updating));
+            // It is ready, but the app hasn't quit: the engine tries again.
+            next(Pretend::Ready, cx);
+            next(Pretend::StillOpen, cx);
+            assert_eq!(restarts.load(Ordering::SeqCst), 0);
+            assert_eq!(offered(cx), Some(Offer::Updating));
+            // It gave up. They asked for a restart, not for the update.
+            next(Pretend::Failed, cx);
+            assert_eq!(restarts.load(Ordering::SeqCst), 1);
+            assert_eq!(untold(cx), None);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_release_uses_the_engine_alone_as_the_config_says(cx: &mut TestAppContext) {
+        for (checks, automatic) in [(true, false), (false, true)] {
+            let _hyper = running(cx);
+            let (ask, count) = ask();
+            let given = Rc::new(RefCell::new(None));
+            let keep = given.clone();
+            cx.update(|cx| {
+                cx.set_global(Config {
+                    check_for_updates: checks,
+                    update_automatically: automatic,
+                    ..Config::default()
+                });
+                let engine = move |options: Options| {
+                    keep.replace(Some((options.checks, options.automatic, options.not_now)));
+                    Some(Updater::pretend(Status::None, options.on_change))
+                };
+                begin(engine, Some(ask), cx);
+                assert!(can_install(cx));
+            });
+            let (gave_checks, gave_automatic, not_now) = given.take().unwrap();
+            assert_eq!((gave_checks, gave_automatic), (checks, automatic));
+            assert!(!not_now());
+            let row = cx.update(|cx| hyper::Recording::start(cx));
+            assert!(not_now());
+            drop(row);
+            // Nobody else is asked.
+            cx.update(|cx| cx.global_mut::<Config>().check_for_updates = true);
+            pass(AFTER_LAUNCH, cx);
+            pass(POLL * 3, cx);
+            assert_eq!(count.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_build_without_the_engine_asks(cx: &mut TestAppContext) {
+        let (ask, count) = ask();
+        cx.update(|cx| {
+            switch(true, cx);
+            begin(|_| None, Some(ask), cx);
+            assert!(!can_install(cx));
+        });
+        pass(AFTER_LAUNCH, cx);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 
     #[gpui_kit::test]
@@ -554,7 +997,7 @@ mod switch_tests {
         cx.update(|cx| switch(true, cx));
         cx.run_until_parked();
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert!(told(cx));
+        assert!(known(cx));
         // Off and on again: asked today already.
         cx.update(|cx| switch(false, cx));
         cx.update(|cx| switch(true, cx));
@@ -573,9 +1016,9 @@ mod switch_tests {
         assert_eq!(count.load(Ordering::SeqCst), 0);
         pass(AFTER_LAUNCH, cx);
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert!(told(cx));
+        assert!(known(cx));
         cx.update(|cx| switch(false, cx));
-        assert!(!told(cx));
+        assert!(!known(cx));
     }
 
     #[gpui_kit::test]
@@ -591,6 +1034,6 @@ mod switch_tests {
         cx.run_until_parked();
         assert_eq!(count.load(Ordering::SeqCst), 1);
         cx.update(|cx| assert!(cx.global::<Updates>().latest.is_some()));
-        assert!(!told(cx));
+        assert!(!known(cx));
     }
 }

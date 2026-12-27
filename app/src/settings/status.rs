@@ -9,7 +9,7 @@ use platform::permissions::{self, Accessibility};
 use super::Settings;
 use crate::hyper::{self, Health, Off};
 use crate::setup;
-use crate::updates::{self, Version};
+use crate::updates::{self, Offer};
 
 /// How often permission and login-item status are re-read while open.
 const POLL: Duration = Duration::from_secs(1);
@@ -114,7 +114,7 @@ fn begin_setup(cx: &App) {
 /// launch says in this window how it went.
 pub fn quit_and_reopen(cx: &mut App) {
     begin_setup(cx);
-    cx.restart();
+    updates::restart(cx);
 }
 
 /// Set once this process asked for Input Monitoring. macOS may not tell a
@@ -136,12 +136,22 @@ pub enum Strip {
     Ready,
 }
 
-/// The newer version to offer. Not while something is wrong: that comes first.
-pub fn update_to_offer(strip: Option<&Strip>, cx: &App) -> Option<Version> {
-    match strip {
-        Some(Strip::Missing { .. } | Strip::Failed) => None,
-        Some(Strip::Ready) | None => updates::available(cx),
+/// What to say about a newer version. Nothing while something is wrong: that
+/// comes first, except over an update that is on its way. `strip` reads the
+/// permissions, so is asked only if it matters.
+pub fn update_to_offer(strip: impl FnOnce() -> Option<Strip>, cx: &App) -> Option<Offer> {
+    let offer = updates::offer(cx)?;
+    let wrong = || matches!(strip(), Some(Strip::Missing { .. } | Strip::Failed));
+    (offer == Offer::Updating || !wrong()).then_some(offer)
+}
+
+/// The same for the header and the menu bar, where updates that go in by
+/// themselves aren't mentioned.
+pub fn update_in_sight(strip: impl FnOnce() -> Option<Strip>, cx: &App) -> Option<Offer> {
+    if updates::automatic(cx) {
+        return None;
     }
+    update_to_offer(strip, cx)
 }
 
 impl Strip {

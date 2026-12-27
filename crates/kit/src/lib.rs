@@ -33,7 +33,7 @@ pub use segmented::Segmented;
 pub use shortcut::Shortcut;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
-pub use toast::{Toast, dismiss_toast, show_toast};
+pub use toast::{Toast, dismiss_toast, show_toast, show_toast_then};
 pub use toggle::Toggle;
 pub use tooltip::{Tooltip, TooltipContent, Trigger as TooltipTrigger, WithTooltip};
 

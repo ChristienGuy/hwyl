@@ -53,7 +53,9 @@ fn settings_file_shows_every_default() {
         let line = format!("{} = \"{}\"", info.name, info.default_key.name().unwrap());
         assert!(example().lines().any(|l| l == line), "{line}");
     }
-    assert!(example().lines().any(|l| l == "check-for-updates = true"));
+    for line in ["check-for-updates = true", "update-automatically = false"] {
+        assert!(example().lines().any(|l| l == line), "{line}");
+    }
     assert!(example().contains(&format!("from 0 to {MAX_GAP}")));
 }
 

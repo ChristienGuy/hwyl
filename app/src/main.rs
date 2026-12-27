@@ -8,7 +8,7 @@
 //! - `catalog`: every action's name, label, drawing and default key
 //! - `settings`: settings window (HELM-10)
 //! - `setup`: permissions being set up, across a relaunch (HELM-51)
-//! - `updates`: whether a newer release is out (HELM-52)
+//! - `updates`: whether a newer release is out (HELM-52), and installing it (HELM-59)
 
 mod actions;
 mod carry_over;
