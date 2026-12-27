@@ -8,6 +8,7 @@
 //! - `catalog`: every action's name, label, drawing and default key
 //! - `settings`: settings window (HELM-10)
 //! - `setup`: permissions being set up, across a relaunch (HELM-51)
+//! - `updates`: whether a newer release is out (HELM-52)
 
 mod actions;
 mod carry_over;
@@ -18,6 +19,7 @@ mod settings;
 mod setup;
 mod state;
 mod tray;
+mod updates;
 
 use gpui_kit::{ActivationPolicy, App};
 
@@ -47,6 +49,7 @@ fn main() {
         let on_chord = actions::chord_handler(cx);
         hyper::init(cx, on_chord);
         actions::run_cli(cx);
+        updates::init(cx);
         // Settings says what to do, then that shortcuts are on.
         let needs_setup = hyper::needs_setup(setup::in_progress(), cx);
         if needs_setup {

@@ -4,6 +4,7 @@
 //!
 //! ```toml
 //! gap = 0
+//! check-for-updates = true
 //! [bindings]          # Hyper + key: t f5 [ space left …  ("none" unbinds)
 //! snap-left = "left"
 //! ```
@@ -13,8 +14,9 @@
 //! binding is written). Key names are [`platform::keys::KEYS`].
 //!
 //! [`set_bindings`] edits actions' lines with
-//! `toml_edit` (comments and order kept, only non-defaults written); the
-//! watcher then reloads the file like any other edit.
+//! `toml_edit` (comments and order kept, only non-defaults written), and
+//! [`set_check_for_updates`] that one line; the watcher then reloads the file
+//! like any other edit.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -44,6 +46,8 @@ pub struct Binding {
 pub struct Config {
     /// Points between snapped windows and screen edges.
     pub gap: f64,
+    /// Look for a newer release now and then (see `updates`).
+    pub check_for_updates: bool,
     pub bindings: Vec<Binding>,
 }
 
@@ -53,6 +57,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             gap: 0.0,
+            check_for_updates: true,
             bindings: ACTIONS
                 .iter()
                 .map(|info| Binding {
@@ -104,6 +109,8 @@ pub fn parse_action(name: &str) -> Option<Action> {
 /// Config value that unbinds an action.
 const UNBOUND: &str = "none";
 
+const CHECK_FOR_UPDATES: &str = "check-for-updates";
+
 /// Config-file name of a bound key (`"t"`, `"f5"`, `"["`, `"left"`).
 fn key_name(key: KeyCode) -> &'static str {
     key.name().unwrap_or(UNBOUND)
@@ -113,6 +120,8 @@ fn key_name(key: KeyCode) -> &'static str {
 #[serde(deny_unknown_fields)]
 struct File {
     gap: Option<f64>,
+    #[serde(rename = "check-for-updates")]
+    check_for_updates: Option<bool>,
     /// The removed HUD's table (HELM-40): still accepted, so old files load.
     hud: Option<toml::Value>,
     #[serde(default)]
@@ -134,6 +143,9 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
             "gap must be a number from 0 to {MAX_GAP}, got {gap}"
         );
         config.gap = gap;
+    }
+    if let Some(check) = file.check_for_updates {
+        config.check_for_updates = check;
     }
     if file.hud.is_some() {
         log::warn!("config: [hud] is ignored; the HUD was removed");
@@ -200,6 +212,12 @@ pub fn load(path: &Path) -> anyhow::Result<Config> {
 /// reloads it into the `Config` global.
 pub fn set_bindings(path: &Path, bindings: &[(Action, Option<KeyCode>)]) -> anyhow::Result<Config> {
     edit_file(path, |text| edit_bindings(text, bindings))
+}
+
+/// Turns checking for updates on or off in the file at `path`. Returns the
+/// config as written.
+pub fn set_check_for_updates(path: &Path, on: bool) -> anyhow::Result<Config> {
+    edit_file(path, |text| edit_check_for_updates(text, on))
 }
 
 /// Applies `edit` to the file's text (empty if missing) and writes the result.
@@ -294,21 +312,35 @@ pub fn edit_binding(text: &str, action: Action, key: Option<KeyCode>) -> anyhow:
         if k == Some(default_key(a)) {
             table.remove(name);
         } else {
-            let value = k.map_or(UNBOUND, key_name);
-            match table.get_mut(name).and_then(|item| item.as_value_mut()) {
-                // Keep the line's comments and spacing.
-                Some(old) => {
-                    let decor = old.decor().clone();
-                    *old = value.into();
-                    *old.decor_mut() = decor;
-                }
-                None => {
-                    table.insert(name, toml_edit::value(value));
-                }
-            }
+            set_value(table, name, k.map_or(UNBOUND, key_name));
         }
     }
     Ok(doc.to_string())
+}
+
+/// `text` with checking for updates `on`. A line already there stays, even at
+/// the default: the comment above it may be the file's own.
+fn edit_check_for_updates(text: &str, on: bool) -> anyhow::Result<String> {
+    if parse(text)?.check_for_updates == on {
+        return Ok(text.to_owned());
+    }
+    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    set_value(doc.as_table_mut(), CHECK_FOR_UPDATES, on);
+    Ok(doc.to_string())
+}
+
+/// Sets `name`, keeping its line's comments and spacing if it has one.
+fn set_value(table: &mut dyn toml_edit::TableLike, name: &str, value: impl Into<toml_edit::Value>) {
+    match table.get_mut(name).and_then(|item| item.as_value_mut()) {
+        Some(old) => {
+            let decor = old.decor().clone();
+            *old = value.into();
+            *old.decor_mut() = decor;
+        }
+        None => {
+            table.insert(name, toml_edit::value(value));
+        }
+    }
 }
 
 /// Keeps the file watcher alive.
@@ -360,15 +392,24 @@ fn watch_dirs(
     }
 }
 
+/// Loads `path` at launch. A bad file is logged and gives the defaults, but
+/// without checking for updates: it may be trying to turn that off.
+fn load_at_launch(path: &Path) -> Config {
+    load(path).unwrap_or_else(|e| {
+        log::error!("config {}: {e:#}; using defaults", path.display());
+        Config {
+            check_for_updates: false,
+            ..Config::default()
+        }
+    })
+}
+
 /// Loads the config into the `Config` global and reloads it on change.
 /// A bad file logs an error and keeps the last good config.
 pub fn init(cx: &mut App) {
     let path = path();
     let path = std::path::absolute(&path).unwrap_or(path);
-    let config = load(&path).unwrap_or_else(|e| {
-        log::error!("config {}: {e:#}; using defaults", path.display());
-        Config::default()
-    });
+    let config = load_at_launch(&path);
     log::info!("config {}: {config:?}", path.display());
     cx.set_global(config);
 
@@ -500,6 +541,7 @@ mod tests {
             "gap = \"wide\"",                   // wrong type
             "gap = -1",                         // negative
             "gap = 101",                        // too large
+            "check-for-updates = \"no\"",       // not true or false
             "colour = \"red\"",                 // unknown field
             "[bindings]\nfly = \"left\"",       // unknown action
             "[bindings]\nmaximise = \"hyper\"", // unknown key
@@ -665,6 +707,62 @@ maximise = "t"
     }
 
     #[test]
+    fn checking_for_updates_is_on_unless_turned_off() {
+        assert!(parse("").unwrap().check_for_updates);
+        assert!(
+            !parse("check-for-updates = false")
+                .unwrap()
+                .check_for_updates
+        );
+    }
+
+    #[test]
+    fn a_broken_file_at_launch_never_checks_for_updates() {
+        let tmp = TempDir::new("broken");
+        let path = tmp.0.join("config.toml");
+        // No file: nobody turned it off.
+        assert_eq!(load_at_launch(&path), Config::default());
+        for broken in [
+            "check-for-updates = false\ngap = 400\n",
+            "check-for-updates = \"no\"\n",
+            "check_for_updates = false\n",
+            "gap = \n",
+        ] {
+            std::fs::write(&path, broken).unwrap();
+            let config = load_at_launch(&path);
+            assert!(!config.check_for_updates, "{broken}");
+            assert_eq!(config.bindings, Config::default().bindings);
+            // The toggle can't turn it on either: it says "Not saved".
+            assert!(set_check_for_updates(&path, true).is_err(), "{broken}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        }
+        // Mended: what the file says.
+        std::fs::write(&path, "gap = 4\n").unwrap();
+        assert!(load(&path).unwrap().check_for_updates);
+        std::fs::write(&path, "check-for-updates = false\n").unwrap();
+        assert!(!load_at_launch(&path).check_for_updates);
+    }
+
+    #[test]
+    fn write_check_for_updates_changes_only_its_line() {
+        let off = edit_check_for_updates(COMMENTED, false).unwrap();
+        assert_eq!(
+            off,
+            COMMENTED.replace("# points\n", "# points\ncheck-for-updates = false\n")
+        );
+        assert!(!parse(&off).unwrap().check_for_updates);
+        // Nothing to change.
+        assert_eq!(edit_check_for_updates(COMMENTED, true).unwrap(), COMMENTED);
+        assert_eq!(edit_check_for_updates("", true).unwrap(), "");
+        // Back on: the line stays, and with it the file's own comment.
+        assert_eq!(
+            edit_check_for_updates("# Mine\ncheck-for-updates = false # quiet\n", true).unwrap(),
+            "# Mine\ncheck-for-updates = true # quiet\n"
+        );
+        assert!(edit_check_for_updates("gap = ", false).is_err());
+    }
+
+    #[test]
     fn write_handles_inline_bindings_table() {
         let out =
             edit_binding("bindings = { centre = \"c\" }\n", Action::Centre, key("x")).unwrap();
@@ -699,6 +797,10 @@ maximise = "t"
             std::fs::read_to_string(&path).unwrap(),
             "# keep me\n[bindings]\n"
         );
+
+        let config = set_check_for_updates(&path, false).unwrap();
+        assert!(!config.check_for_updates);
+        assert_eq!(load(&path).unwrap(), config);
 
         // Through a symlink: the link stays, its target changes.
         let real = dir.join("real.toml");

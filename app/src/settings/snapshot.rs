@@ -9,7 +9,10 @@
 //! `settings-reopen-{light,dark}.png` back from being asked for Input
 //! Monitoring, `settings-failed-{light,dark}.png` with everything granted but
 //! no shortcuts, `settings-ready-{light,dark}.png` just after both were granted,
-//! `settings-granted-{light,dark}.png` with everything granted, then
+//! `settings-granted-{light,dark}.png` with everything granted,
+//! `settings-update-{light,dark}.png` with a new version out too,
+//! `settings-update-missing-light.png` with one out but a permission missing
+//! (says nothing of it), `settings-updates-off-light.png` with checking off, then
 //! `settings-config-swap.png` after replacing the `Config` global (checks the
 //! shortcuts list re-renders; Accessibility missing, launch at login
 //! unavailable), `settings-recording-{light,dark}.png` (a row recording,
@@ -115,6 +118,31 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
             shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;
         }
     }
+
+    cx.update(|cx| crate::updates::force(Some("0.10.0"), cx));
+    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+        cx.update(|cx| Theme::new(mode).apply(cx));
+        shoot(handle, &format!("{dir}/settings-update-{name}.png"), cx).await;
+    }
+    cx.update(|cx| {
+        Theme::new(Mode::Light).apply(cx);
+        view.update(cx, |v, cx| v.force_status(missing, cx));
+    });
+    shoot(
+        handle,
+        &format!("{dir}/settings-update-missing-light.png"),
+        cx,
+    )
+    .await;
+    cx.update(|cx| {
+        cx.global_mut::<Config>().check_for_updates = false;
+        view.update(cx, |v, cx| v.force_status(granted, cx));
+    });
+    shoot(handle, &format!("{dir}/settings-updates-off-light.png"), cx).await;
+    cx.update(|cx| {
+        crate::updates::force(None, cx);
+        Theme::new(Mode::Dark).apply(cx);
+    });
 
     // Live re-render: swap the Config global, as HELM-7's reload will.
     cx.update(|cx| {

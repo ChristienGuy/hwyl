@@ -219,7 +219,7 @@ fn blocked_toast(blocked: Blocked) -> Toast {
         })
 }
 
-fn not_saved() -> Toast {
+pub(super) fn not_saved() -> Toast {
     Toast::new("not-saved").child("Not saved: config.toml has an error")
 }
 
