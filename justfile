@@ -4,6 +4,8 @@
 export APP_NAME := "Hwyl"
 # Oldest macOS it runs on: Info.plist, the binary, the icon
 export MIN_MACOS := "15.0"
+# The public repo: Homebrew cask, user guide, issues, and releases with their DMGs
+export TAP_REPO := "ChristienGuy/homebrew-tap"
 export DEV_IDENTITY := "Helm Dev"
 # notarytool keychain profile for `just release`
 export NOTARY_PROFILE := env("NOTARY_PROFILE", "notary")
@@ -23,7 +25,7 @@ cert:
 bundle:
     scripts/bundle.sh "{{app}}" "{{DEV_IDENTITY}}"
 
-# Developer ID signed, notarized DMG in target/dist (setup: README)
+# Developer ID signed, notarized DMG in target/dist, with its cask (setup: README)
 release:
     scripts/release.sh
 
@@ -34,6 +36,10 @@ release-resume *id:
 # `just release` without the Apple account: signed with "Helm Dev", not notarized, nothing uploaded
 release-dry-run:
     scripts/release.sh --dry-run
+
+# Put a finished release on GitHub: its DMG, then the cask and user guide. Shows what it'll do and asks
+publish version:
+    scripts/publish.sh "{{version}}"
 
 # Third-party licence notices in target/notices, as shipped by `just release` (needs cargo-about)
 notices:
@@ -66,12 +72,13 @@ run: bundle
 storybook *args:
     cargo run -p storybook -- {{args}}
 
-# Every test. Story and snapshot tests need features the app can't be built with
+# Every test, `just publish` included (against stand-ins for GitHub). Story and snapshot tests need features the app can't be built with
 test:
     cargo test --workspace
     cargo test -p hwyl --features snapshot
     cargo test -p kit -p storybook --features storybook/snapshot
     scripts/test-quit-app.sh
+    scripts/test-publish.sh
 
 # The kit's fast rules: every component has a story, with pictures
 kit-check:
