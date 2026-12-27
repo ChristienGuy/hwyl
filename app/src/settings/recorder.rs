@@ -91,8 +91,8 @@ impl Blocked {
     /// What the toast says.
     pub fn message(self) -> &'static str {
         match self {
-            Blocked::Paused => "Can't record while Helm is paused",
-            Blocked::Permissions => "Can't record until Helm has its permissions",
+            Blocked::Paused => "Can't record while Hwyl is paused",
+            Blocked::Permissions => "Can't record until Hwyl has its permissions",
             Blocked::NotStarted => "Can't record: Hyper didn't start",
             Blocked::Disabled => "Can't record: Hyper is off (--no-hyper)",
         }
@@ -125,7 +125,7 @@ impl Recorder {
     /// Hyper + `key` from the tap.
     pub fn chord(&mut self, key: KeyCode, config: &Config) -> Option<Writes> {
         let action = self.recording?;
-        // Not in the key table (Helm can't name it): keep waiting.
+        // Not in the key table (Hwyl can't name it): keep waiting.
         key.info()?;
         self.cancel();
         self.assign(action, key, config)

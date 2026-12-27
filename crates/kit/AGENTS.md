@@ -1,6 +1,6 @@
 # Working on the kit
 
-Helm's own components, on `gpui-base`. `gpui-base` gives behaviour (focus, keys, screen readers); this crate gives the look. Read `DESIGN.md`, at the top of the repo, before changing how anything looks or moves: it says what each token is for, and what was already tried and rejected.
+Hwyl's own components, on `gpui-base`. `gpui-base` gives behaviour (focus, keys, screen readers); this crate gives the look. Read `DESIGN.md`, at the top of the repo, before changing how anything looks or moves: it says what each token is for, and what was already tried and rejected.
 
 ## Adding a component
 
@@ -32,7 +32,7 @@ Written for someone deciding whether to use it, then copying from it.
 - **`.not_for(case, instead)`:** a mistake someone would really make, and what to use instead. Name a component as its type (`Toggle`). It is a matter of taste, so show the wording to the user before you commit it.
 - **`.moves(…)`:** what moves and which token times it, or why nothing does.
 - **Stories, in order:** ordinary use, each option, `States` if it is interactive, then the content most likely to break it: the longest real label, uneven lengths, odd letters.
-- Use Helm's own words ("Open Input Monitoring Settings"), so lengths are real.
+- Use Hwyl's own words ("Open Input Monitoring Settings"), so lengths are real.
 - `example!` shows its source as written, comments included. Comment only what a copier would get wrong.
 - Interactive examples work: keep the value with `window.use_state`.
 

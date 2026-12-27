@@ -230,15 +230,15 @@ fn permitted() -> Result<(), StartError> {
     }
 }
 
-/// `helm --restore-caps`: remove Helm's Caps Lock remap and exit.
+/// `hwyl --restore-caps`: remove Hwyl's Caps Lock remap and exit.
 pub fn restore_caps_and_exit() -> ! {
     match hidutil::reset() {
         Ok(()) => {
-            println!("helm: Caps Lock restored");
+            println!("hwyl: Caps Lock restored");
             std::process::exit(0)
         }
         Err(e) => {
-            eprintln!("helm: restoring Caps Lock failed: {e}");
+            eprintln!("hwyl: restoring Caps Lock failed: {e}");
             std::process::exit(1)
         }
     }
@@ -263,12 +263,12 @@ fn install_restore_hooks() {
         let mut signals = match signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP]) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("helm: couldn't install signal handlers: {e}");
+                eprintln!("hwyl: couldn't install signal handlers: {e}");
                 return;
             }
         };
         let spawned = std::thread::Builder::new()
-            .name("helm-signals".into())
+            .name("hwyl-signals".into())
             .spawn(move || {
                 if let Some(sig) = signals.forever().next() {
                     let _ = hidutil::reset();
@@ -276,7 +276,7 @@ fn install_restore_hooks() {
                 }
             });
         if let Err(e) = spawned {
-            eprintln!("helm: couldn't start signal thread: {e}");
+            eprintln!("hwyl: couldn't start signal thread: {e}");
         }
     });
 }

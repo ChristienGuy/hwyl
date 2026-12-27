@@ -1,8 +1,8 @@
-# Helm's look
+# Hwyl's look
 
-How Helm looks and moves, and why. Values are in `crates/kit/src/theme.rs`; this file says what each one is for. See them drawn with `just storybook`.
+How Hwyl looks and moves, and why. Values are in `crates/kit/src/theme.rs`; this file says what each one is for. See them drawn with `just storybook`.
 
-The look is called Quiet Tool. Helm is glanced at, not lived in: a settings window opened now and then. So:
+The look is called Quiet Tool. Hwyl is glanced at, not lived in: a settings window opened now and then. So:
 
 - Near-neutral, warm surfaces. The accents are a sunset, from the app icon. Colour is kept for meaning.
 - Space and alignment group things. A box is for something that floats, or something wrong.

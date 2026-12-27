@@ -1,13 +1,14 @@
-# Helm build / bundle / install. `just --list` for recipes.
+# Hwyl build / bundle / install. `just --list` for recipes.
 
 # The app's name, everywhere outside the code: bundle, DMG, volume, Info.plist
-export APP_NAME := "Helm"
+export APP_NAME := "Hwyl"
 export DEV_IDENTITY := "Helm Dev"
 # notarytool keychain profile for `just release`
 export NOTARY_PROFILE := env("NOTARY_PROFILE", "notary")
 
 app := "target" / APP_NAME + ".app"
 installed := "/Applications" / APP_NAME + ".app"
+lsregister := "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 default:
     @just --list
@@ -36,18 +37,27 @@ release-dry-run:
 notices:
     scripts/notices.py target/notices
 
-# Copy the bundle to /Applications (replacing any previous copy)
+# Copy the bundle to /Applications, replacing any previous copy and the old Helm.app
 install: bundle
-    -osascript -e 'tell application id "me.chrisguy.helm" to quit' 2>/dev/null
+    scripts/quit-app.sh me.chrisguy.hwyl
+    @# Its old name: two copies would fight over Caps Lock.
+    scripts/quit-app.sh me.chrisguy.helm
     rm -rf "{{installed}}"
     ditto "{{app}}" "{{installed}}"
-    @# Old install location: a second copy confuses Launch Services.
-    -[ -e ~/Applications/Helm.app ] && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u ~/Applications/Helm.app
-    rm -rf ~/Applications/Helm.app
+    @# Copies from before the rename. Unregistered too: a stale entry confuses Launch Services.
+    for old in /Applications/Helm.app ~/Applications/Helm.app; do \
+        if [ -e "$old" ]; then \
+            {{lsregister}} -u "$old" || true; \
+            rm -rf "$old" || exit 1; \
+            echo "removed $old. If it launched at login, turn that on again in Hwyl's settings"; \
+        fi; \
+    done
     @echo "installed {{installed}}"
 
 # Bundle and launch
 run: bundle
+    @# Helm, its old name, would take the Caps Lock remap with it when it quits later.
+    scripts/quit-app.sh me.chrisguy.helm
     open "{{app}}"
 
 # Kit storybook, optionally opened at a page: `just storybook button`
@@ -57,8 +67,9 @@ storybook *args:
 # Every test. Story and snapshot tests need features the app can't be built with
 test:
     cargo test --workspace
-    cargo test -p helm --features snapshot
+    cargo test -p hwyl --features snapshot
     cargo test -p kit -p storybook --features storybook/snapshot
+    scripts/test-quit-app.sh
 
 # The kit's fast rules: every component has a story, with pictures
 kit-check:
@@ -83,7 +94,7 @@ stories-check:
 stories-accept:
     cargo run -q -p storybook --features snapshot -- --accept
 
-# Clear Caps Lock -> Hyper remapping (if Helm died while remapped)
+# Clear Caps Lock -> Hyper remapping (if Hwyl died while remapped)
 restore-caps:
     hidutil property --set '{"UserKeyMapping":[]}'
 

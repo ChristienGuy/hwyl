@@ -2,14 +2,14 @@
 //!
 //! Chords arrive on the tap thread and are forwarded over a channel to a GPUI
 //! foreground task; all AX calls run on the main thread, each capped by a
-//! short messaging timeout so a hung app can't stall Helm.
+//! short messaging timeout so a hung app can't stall Hwyl.
 //!
-//! AX calls run between `cx.update`s, never inside one: on Helm's own windows
+//! AX calls run between `cx.update`s, never inside one: on Hwyl's own windows
 //! (e.g. Settings) `set_frame` resizes the NSWindow synchronously, and GPUI's
 //! resize/move callbacks need to borrow `App` to re-layout.
 //!
 //! Debug CLI (no Hyper needed, pair with `--no-hyper`):
-//! `helm --no-hyper --action=snap-left,snap-left,restore [--exit-after-actions]`
+//! `hwyl --no-hyper --action=snap-left,snap-left,restore [--exit-after-actions]`
 //! runs the actions in sequence on the focused window, logging frames.
 
 use std::collections::HashMap;
@@ -36,7 +36,7 @@ const CLI_STEP_DELAY: Duration = Duration::from_millis(400);
 const ACTION_FLAG: &str = "--action=";
 const EXIT_FLAG: &str = "--exit-after-actions";
 
-/// What Helm remembers per window, for cycling and Restore. In memory only.
+/// What Hwyl remembers per window, for cycling and Restore. In memory only.
 #[derive(Default)]
 struct Snaps(HashMap<WindowKey, LastSnap>);
 impl Global for Snaps {}
@@ -131,7 +131,7 @@ fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
     // Outside any `cx.update`, so GPUI handles the resize if this is ours.
     window.set_frame(plan.target_frame)?;
     // Remember what the app actually accepted (it may clamp), so the next
-    // press still recognises the window as Helm-placed.
+    // press still recognises the window as Hwyl-placed.
     let mut after = window.frame().unwrap_or(plan.target_frame);
     // A clamped size (e.g. a minimum width) left at the planned origin would
     // spill a right snap past the display edge or put Centre off-centre.
@@ -220,12 +220,12 @@ mod tests {
 
     #[test]
     fn cli_absent() {
-        assert!(parse_cli(&args(&["helm", "--no-hyper"])).is_none());
+        assert!(parse_cli(&args(&["hwyl", "--no-hyper"])).is_none());
     }
 
     #[test]
     fn cli_sequence() {
-        let parsed = parse_cli(&args(&["helm", "--action=snap-left,maximise, restore"]));
+        let parsed = parse_cli(&args(&["hwyl", "--action=snap-left,maximise, restore"]));
         assert_eq!(
             parsed.unwrap().unwrap(),
             [Action::SnapLeft, Action::Maximise, Action::Restore]
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn cli_unknown_action() {
         assert!(
-            parse_cli(&args(&["helm", "--action=snap-left,fly"]))
+            parse_cli(&args(&["hwyl", "--action=snap-left,fly"]))
                 .unwrap()
                 .is_err()
         );

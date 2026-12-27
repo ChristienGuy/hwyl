@@ -55,7 +55,7 @@ pub enum Error {
     NoFocusedWindow,
     /// An AX call returned an error code (`AXError`).
     Ax {
-        /// What Helm was doing.
+        /// What Hwyl was doing.
         op: &'static str,
         /// The `AXError`; -25204 is "cannot complete" (often a hung app or
         /// the messaging timeout), -25211 "API disabled" (no trust).

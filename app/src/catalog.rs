@@ -1,4 +1,4 @@
-//! Every window action and how Helm names and shows it: config name, label,
+//! Every window action and how Hwyl names and shows it: config name, label,
 //! group, drawing and default key, in one table.
 
 use geometry::Action;

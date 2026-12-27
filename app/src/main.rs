@@ -1,14 +1,16 @@
-//! Helm: Caps Lock as Hyper + keyboard window management.
+//! Hwyl: Caps Lock as Hyper + keyboard window management.
 //!
 //! Module ownership (one issue each, keeps parallel branches apart):
 //! - `tray` + `state`: menu-bar icon + menu, shared app state (HELM-4)
 //! - `hyper`: wiring platform's Hyper tap into the app (HELM-6)
 //! - `actions` + `config`: action loop, AX moves, config file (HELM-7)
+//! - `carry_over`: settings from before the rename, when this was Helm (HELM-47)
 //! - `catalog`: every action's name, label, drawing and default key
 //! - `settings`: settings window (HELM-10)
 //! - `setup`: permissions being set up, across a relaunch (HELM-51)
 
 mod actions;
+mod carry_over;
 mod catalog;
 mod config;
 mod hyper;
@@ -25,7 +27,7 @@ fn main() {
     if std::env::args().any(|a| a == hyper::RESTORE_CAPS_FLAG) {
         hyper::restore_caps_and_exit();
     }
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("helm=info")).init();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("hwyl=info")).init();
 
     gpui_kit::application().run(|cx: &mut App| {
         kit::init(cx); // gpui-base + theme for the system appearance
@@ -33,6 +35,7 @@ fn main() {
         cx.set_activation_policy(ActivationPolicy::Accessory);
         kit::window_keys::init(cx); // no app menu, so ⌘Q / ⌘W need binding
         cx.set_global(AppState::default());
+        carry_over::run();
         config::init(cx);
         actions::init(cx);
 
@@ -52,6 +55,6 @@ fn main() {
         if needs_setup || std::env::args().any(|a| a == "--open-settings") {
             settings::open(cx);
         }
-        log::info!("helm {} running", env!("CARGO_PKG_VERSION"));
+        log::info!("hwyl {} running", env!("CARGO_PKG_VERSION"));
     });
 }

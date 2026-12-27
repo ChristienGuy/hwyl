@@ -3,7 +3,7 @@ name = "storybook"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
-description = "Dev app showing every kit component. Not shipped in Helm.app."
+description = "Dev app showing every kit component. Not shipped in Hwyl.app."
 
 [dependencies]
 kit = { workspace = true, features = ["stories"] }

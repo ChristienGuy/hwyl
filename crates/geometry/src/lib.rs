@@ -1,7 +1,7 @@
-//! Pure window-layout maths for Helm: no macOS dependencies.
+//! Pure window-layout maths for Hwyl: no macOS dependencies.
 //!
 //! Given an [`Action`], a window's frame, the connected [`Display`]s and what
-//! Helm remembers about the window ([`LastSnap`]), [`plan`] returns where the
+//! Hwyl remembers about the window ([`LastSnap`]), [`plan`] returns where the
 //! window should go.
 //!
 //! # Coordinates

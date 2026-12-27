@@ -1,4 +1,4 @@
-//! Kit components together, laid out like Helm's settings window. Sample
+//! Kit components together, laid out like Hwyl's settings window. Sample
 //! content: the real window is `app/src/settings/view.rs`.
 
 use gpui_kit::{

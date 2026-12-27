@@ -1,7 +1,7 @@
 use crate::{Display, DisplayId, Rect, display_for};
 
-/// How far (in points) each edge of a window may drift from the frame Helm
-/// set and still count as "untouched since Helm moved it". Absorbs AX
+/// How far (in points) each edge of a window may drift from the frame Hwyl
+/// set and still count as "untouched since Hwyl moved it". Absorbs AX
 /// rounding and apps that clamp their size to a step or minimum.
 pub const SAME_FRAME_TOLERANCE: f64 = 2.0;
 
@@ -56,7 +56,7 @@ pub enum Action {
     Maximise,
     /// Keep the size, centre in the visible frame.
     Centre,
-    /// Return to the frame before Helm's first action in this sequence.
+    /// Return to the frame before Hwyl's first action in this sequence.
     Restore,
     /// Move to the display on the left.
     PrevDisplay,
@@ -64,7 +64,7 @@ pub enum Action {
     NextDisplay,
 }
 
-/// The layout Helm last put a window in.
+/// The layout Hwyl last put a window in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SnapState {
     /// Snapped to a side at a fraction of the width, full height.
@@ -82,16 +82,16 @@ pub enum SnapState {
     Free,
 }
 
-/// What Helm remembers about a window between actions.
+/// What Hwyl remembers about a window between actions.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LastSnap {
-    /// The frame Helm last set. If the window's frame no longer matches it,
+    /// The frame Hwyl last set. If the window's frame no longer matches it,
     /// the user has moved the window and the memory is stale.
     pub frame: Rect,
-    /// The frame before Helm's first action in this sequence; `Restore`'s
+    /// The frame before Hwyl's first action in this sequence; `Restore`'s
     /// target. Later actions in the same sequence keep it.
     pub restore_frame: Rect,
-    /// The layout Helm last applied.
+    /// The layout Hwyl last applied.
     pub state: SnapState,
 }
 
@@ -146,7 +146,7 @@ pub fn plan(
         Action::Restore => return restore(current?, display, displays),
         Action::PrevDisplay | Action::NextDisplay => {
             let target = neighbour(display, displays, action == Action::NextDisplay)?;
-            // A window still in Helm's layout keeps that layout on the new
+            // A window still in Hwyl's layout keeps that layout on the new
             // display; anything else is carried over proportionally.
             let state = current.map_or(SnapState::Free, |l| l.state);
             (state, target)

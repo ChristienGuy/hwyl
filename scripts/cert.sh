@@ -40,7 +40,7 @@ legacy=(-legacy)
 if openssl version | grep -q LibreSSL; then
     legacy=()
 fi
-pass="helm-$RANDOM$RANDOM"
+pass="hwyl-$RANDOM$RANDOM"
 openssl pkcs12 -export ${legacy[@]+"${legacy[@]}"} -name "$NAME" \
     -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" -passout "pass:$pass"
 

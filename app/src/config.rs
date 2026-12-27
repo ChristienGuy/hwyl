@@ -1,4 +1,4 @@
-//! Config: `~/.config/helm/config.toml` (or `$HELM_CONFIG`), loaded at
+//! Config: `~/.config/hwyl/config.toml` (or `$HWYL_CONFIG`), loaded at
 //! startup and reloaded live. Read by the settings window (HELM-10) via the
 //! `Config` global, which is replaced on every good reload.
 //!
@@ -167,13 +167,21 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
     Ok(config)
 }
 
-/// `$HELM_CONFIG`, else `~/.config/helm/config.toml`.
+/// `$HWYL_CONFIG`, else `~/.config/hwyl/config.toml`.
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("HELM_CONFIG") {
-        return PathBuf::from(p);
-    }
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".config/helm/config.toml")
+    explicit_path().map_or_else(
+        || default_path(Path::new(&std::env::var_os("HOME").unwrap_or_default())),
+        PathBuf::from,
+    )
+}
+
+/// `$HWYL_CONFIG`: a config path the user chose.
+pub fn explicit_path() -> Option<OsString> {
+    std::env::var_os("HWYL_CONFIG")
+}
+
+pub fn default_path(home: &Path) -> PathBuf {
+    home.join(".config/hwyl/config.toml")
 }
 
 /// Loads `path`; a missing file is the defaults.
@@ -236,7 +244,7 @@ fn write_replacing(path: &Path, text: &str) -> anyhow::Result<()> {
     let dir = target.parent().unwrap_or(Path::new("/"));
     std::fs::create_dir_all(dir)?;
     let name = target.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = dir.join(format!(".{name}.helm-tmp"));
+    let tmp = dir.join(format!(".{name}.hwyl-tmp"));
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, &target).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
@@ -436,7 +444,7 @@ mod tests {
 
     #[test]
     fn missing_file_is_defaults() {
-        let path = Path::new("/nonexistent/helm/config.toml");
+        let path = Path::new("/nonexistent/hwyl/config.toml");
         assert_eq!(load(path).unwrap(), Config::default());
     }
 
@@ -540,7 +548,7 @@ mod tests {
         assert_eq!(Config::default().bindings.len(), ACTIONS.len());
     }
 
-    const COMMENTED: &str = r#"# My Helm config
+    const COMMENTED: &str = r#"# My Hwyl config
 gap = 4 # points
 
 [bindings]
@@ -558,7 +566,7 @@ centre = "c"   # spaced comment
         let out = edit_binding(COMMENTED, Action::Maximise, key("t")).unwrap();
         assert_eq!(
             out,
-            r#"# My Helm config
+            r#"# My Hwyl config
 gap = 4 # points
 
 [bindings]
@@ -582,7 +590,7 @@ maximise = "t"
             "{out}"
         );
         assert!(
-            out.starts_with("# My Helm config\ngap = 4 # points\n"),
+            out.starts_with("# My Hwyl config\ngap = 4 # points\n"),
             "{out}"
         );
     }
@@ -671,9 +679,9 @@ maximise = "t"
 
     #[test]
     fn set_and_reset_round_trip_through_a_file() {
-        let dir = std::env::temp_dir().join(format!("helm-config-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hwyl-config-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("helm/config.toml");
+        let path = dir.join("hwyl/config.toml");
 
         // Missing file and dir: created.
         let config = set_bindings(&path, &[(Action::Maximise, key("t"))]).unwrap();
@@ -708,11 +716,11 @@ maximise = "t"
         let later = dir.join("dotfiles");
         std::fs::create_dir_all(&later).unwrap();
         let dangling = dir.join("dangling.toml");
-        std::os::unix::fs::symlink("dotfiles/helm.toml", &dangling).unwrap();
+        std::os::unix::fs::symlink("dotfiles/hwyl.toml", &dangling).unwrap();
         set_bindings(&dangling, &[(Action::Centre, None)]).unwrap();
         assert!(std::fs::symlink_metadata(&dangling).unwrap().is_symlink());
         assert_eq!(
-            std::fs::read_to_string(later.join("helm.toml")).unwrap(),
+            std::fs::read_to_string(later.join("hwyl.toml")).unwrap(),
             "[bindings]\ncentre = \"none\"\n"
         );
 
@@ -737,7 +745,7 @@ maximise = "t"
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("helm-{tag}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("hwyl-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -761,10 +769,10 @@ maximise = "t"
 
     #[test]
     fn missing_file_still_watches_its_dir() {
-        let targets = watch_targets(Path::new("/nonexistent/helm/config.toml"));
+        let targets = watch_targets(Path::new("/nonexistent/hwyl/config.toml"));
         assert_eq!(
             targets,
-            [(PathBuf::from("/nonexistent/helm"), "config.toml".into())]
+            [(PathBuf::from("/nonexistent/hwyl"), "config.toml".into())]
         );
     }
 
@@ -783,9 +791,9 @@ maximise = "t"
         let (links, dotfiles) = (tmp.0.join("links"), tmp.0.join("dotfiles"));
         std::fs::create_dir_all(&links).unwrap();
         std::fs::create_dir_all(&dotfiles).unwrap();
-        std::fs::write(dotfiles.join("helm.toml"), "").unwrap();
+        std::fs::write(dotfiles.join("hwyl.toml"), "").unwrap();
         let link = links.join("config.toml");
-        std::os::unix::fs::symlink(dotfiles.join("helm.toml"), &link).unwrap();
+        std::os::unix::fs::symlink(dotfiles.join("hwyl.toml"), &link).unwrap();
 
         let targets = watch_targets(&link);
         let dotfiles = std::fs::canonicalize(&dotfiles).unwrap();
@@ -793,10 +801,10 @@ maximise = "t"
             targets,
             [
                 (links, "config.toml".into()),
-                (dotfiles.clone(), "helm.toml".into())
+                (dotfiles.clone(), "hwyl.toml".into())
             ]
         );
-        assert!(is_config_event(&dotfiles.join("helm.toml"), &targets));
+        assert!(is_config_event(&dotfiles.join("hwyl.toml"), &targets));
         assert!(is_config_event(&link, &targets));
         assert!(!is_config_event(&dotfiles.join("other.toml"), &targets));
     }

@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// The app's folder in Application Support: its bundle id.
-const DIR: &str = "me.chrisguy.helm";
+const DIR: &str = "me.chrisguy.hwyl";
 const MARKER: &str = "setup-in-progress";
 
 fn path() -> Option<PathBuf> {

@@ -3,7 +3,7 @@ name = "kit"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
-description = "Helm's own copy-in GPUI components on gpui-base."
+description = "Hwyl's own copy-in GPUI components on gpui-base."
 
 [dependencies]
 log.workspace = true
@@ -20,7 +20,7 @@ gpui-kit = { workspace = true, features = ["test-support"] }
 syn = { version = "2", features = ["full", "visit"] }
 
 [features]
-# Story pages and the forced-state hook, for `crates/storybook`. Never on in Helm.app.
+# Story pages and the forced-state hook, for `crates/storybook`. Never on in Hwyl.app.
 stories = []
 # In-process screenshots via `Window::render_to_image` and the windowless renderer (test-support).
 snapshot = ["gpui-kit/test-support", "dep:image", "dep:anyhow"]

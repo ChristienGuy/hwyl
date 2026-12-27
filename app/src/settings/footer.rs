@@ -209,7 +209,7 @@ impl Settings {
                             .on_click(|_, _, cx| cx.open_url(login_item::LOGIN_ITEMS_PANE_URL)),
                     ),
             ),
-            _ if unavailable => Some(muted("only from Helm.app", &t)),
+            _ if unavailable => Some(muted("only from Hwyl.app", &t)),
             _ => None,
         };
 
@@ -237,7 +237,7 @@ impl Settings {
     }
 }
 
-/// Needs GPUI's test window: `cargo test -p helm --features snapshot`.
+/// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
 #[cfg(all(test, feature = "snapshot"))]
 mod tests {
     use gpui_kit::{

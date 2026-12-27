@@ -76,7 +76,7 @@ $(sed 's/^/      /' <<<"$output")
 check_lock() {
     local output
     if output="$(cargo metadata --locked --format-version 1 2>&1 >/dev/null)"; then
-        version="$(cargo pkgid --locked -p helm | sed 's/.*[@#]//')"
+        version="$(cargo pkgid --locked -p hwyl | sed 's/.*[@#]//')"
     elif grep -qF -- --locked <<<"$output"; then
         problems+=("Cargo.lock is out of date, as after a version bump.
     Update it: cargo update --workspace
@@ -376,7 +376,7 @@ verify() {
         spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
         spctl --assess --type execute --verbose=2 "$app"
     fi
-    arch="$(lipo -archs "$app/Contents/MacOS/helm")"
+    arch="$(lipo -archs "$app/Contents/MacOS/hwyl")"
     unmount
 }
 

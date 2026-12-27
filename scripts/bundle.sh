@@ -10,12 +10,12 @@ APP="$1"
 IDENTITY="$2"
 shift 2
 
-cargo ${BUNDLE_CARGO_CONFIG:+--config "$BUNDLE_CARGO_CONFIG"} build --release -p helm
-version="$(cargo pkgid -p helm | sed 's/.*[@#]//')"
+cargo ${BUNDLE_CARGO_CONFIG:+--config "$BUNDLE_CARGO_CONFIG"} build --release -p hwyl
+version="$(cargo pkgid -p hwyl | sed 's/.*[@#]//')"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "${CARGO_TARGET_DIR:-target}/release/helm" "$APP/Contents/MacOS/helm"
+cp "${CARGO_TARGET_DIR:-target}/release/hwyl" "$APP/Contents/MacOS/hwyl"
 cp resources/AppIcon.icns resources/Assets.car "$APP/Contents/Resources/"
 sed -e "s/__VERSION__/$version/g" -e "s/__APP_NAME__/$APP_NAME/g" \
     resources/Info.plist > "$APP/Contents/Info.plist"

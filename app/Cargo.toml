@@ -1,5 +1,5 @@
 [package]
-name = "helm"
+name = "hwyl"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true

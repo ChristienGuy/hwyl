@@ -66,7 +66,7 @@ pub(crate) fn page() -> Page {
             // One line, unless a child has a width and wraps.
             Tooltip::new().child(
                 div().w(px(220.)).whitespace_normal()
-                    .child("Helm needs Input Monitoring to see Caps Lock. Turn it on in System Settings."),
+                    .child("Hwyl needs Input Monitoring to see Caps Lock. Turn it on in System Settings."),
             ),
         },
     ))
