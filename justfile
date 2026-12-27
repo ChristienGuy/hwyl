@@ -8,8 +8,8 @@ export MIN_MACOS := "15.0"
 export TAP_REPO := "ChristienGuy/homebrew-tap"
 # Where the app looks for updates. HEAD: the tap's main branch, whatever it's called
 export FEED_URL := "https://raw.githubusercontent.com/" + TAP_REPO + "/HEAD/appcast.xml"
-# Public half of the key updates are signed with. Empty until it's made: `just release` says how
-export UPDATE_PUBLIC_KEY := ""
+# Public half of the key updates are signed with. Changing it cuts off installed copies: see README, "Lost keys"
+export UPDATE_PUBLIC_KEY := "9lAHVe0UyWAU/ZenlUl71nt583FAvq6NCj+IjX7Zla0="
 # The private half: this account's "Private key for signing Sparkle updates" in the login keychain
 export UPDATE_KEY_ACCOUNT := "hwyl"
 export DEV_IDENTITY := "Helm Dev"
