@@ -30,7 +30,7 @@ Open Hwyl from Applications. Its Settings window asks for two permissions, and s
 | Accessibility | To move your windows |
 | Input Monitoring | To see when you hold Caps Lock and press a key |
 
-Click each **Allow** button, then turn on Hwyl in the list that opens in System Settings. If macOS offers to quit and reopen Hwyl, let it. If a permission is on and Hwyl still says it's off, click **Quit & Reopen**, or quit Hwyl from its menu bar icon and open it again.
+Click each **Allow** button, then turn on Hwyl in the list that opens in System Settings. If macOS asks which apps Hwyl may control, choose all of them. If macOS offers to quit and reopen Hwyl, let it. If a permission is on and Hwyl still says it's off, click **Quit & Reopen**, or quit Hwyl from its menu bar icon and open it again.
 
 Hwyl doesn't save or send what you type.
 

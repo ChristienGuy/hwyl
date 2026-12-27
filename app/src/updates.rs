@@ -371,12 +371,15 @@ fn connect(start: impl FnOnce(Box<dyn Fn()>) -> Option<Updater>, cx: &mut App) -
     cx.observe_global::<Config>(move |cx| {
         let (checks, automatic) = switches(cx);
         let was = std::mem::replace(&mut set, (checks, automatic));
+        // Off first and on last: either setting going on can begin a check.
+        if !checks && was.0 {
+            engine.set_checks(false);
+        }
         if automatic != was.1 {
             engine.set_automatic(automatic);
         }
-        // Last: turning checks on begins one.
-        if checks != was.0 {
-            engine.set_checks(checks);
+        if checks && !was.0 {
+            engine.set_checks(true);
         }
     })
     .detach();
@@ -793,6 +796,20 @@ mod switch_tests {
         assert!(state(cx).contains("checks: true"), "{}", state(cx));
         assert!(state(cx).contains("automatic: false"), "{}", state(cx));
         assert_eq!(offered(cx), Some(Offer::Update));
+    }
+
+    /// One save of the file can change both.
+    #[gpui_kit::test]
+    fn checks_off_with_automatic_on_asks_nobody(cx: &mut TestAppContext) {
+        found(cx);
+        cx.update(|cx| {
+            let config = cx.global_mut::<Config>();
+            config.check_for_updates = false;
+            config.update_automatically = true;
+        });
+        assert!(state(cx).contains("checks: false"), "{}", state(cx));
+        assert!(state(cx).contains("automatic: true"), "{}", state(cx));
+        assert!(state(cx).contains("busy: false"), "{}", state(cx));
     }
 
     #[gpui_kit::test]

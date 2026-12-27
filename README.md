@@ -8,7 +8,9 @@ Tracked in Miniban project `helm`.
 
 ## Config
 
-`~/.config/hwyl/config.toml`, or the file named by `$HWYL_CONFIG`. If there's no such file at launch and Helm (this app's old name) left one in `~/.config/helm/config.toml`, its settings are carried over. Permissions and Launch at login aren't: macOS ties them to the app, so set them again.
+`~/.config/hwyl/config.toml`, or the file named by `$HWYL_CONFIG`. If there's no such file at launch and Helm (this app's old name) left one in `~/.config/helm/config.toml`, its settings are carried over. Permissions and Launch at login aren't: macOS ties them to the app, so set them again. `$HELM_CONFIG` is no longer read: rename it to `$HWYL_CONFIG`.
+
+On a Mac that still has Helm, `just install` quits and removes it. Before installing Hwyl from the DMG or Homebrew, turn off Launch at login in Helm, quit it and delete it: two copies would fight over Caps Lock.
 
 Two settings are about updates, both behind the settings window's sliders button and at the top of the file. Both are off after a launch where the file has an error, until that is fixed.
 

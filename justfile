@@ -54,6 +54,8 @@ notices:
 
 # Copy the bundle to /Applications, replacing any previous copy and the old Helm.app
 install: bundle
+    @# As in the cask: an update waiting for the app to quit would replace it during the copy.
+    pkill -f "/Autoupdate me.chrisguy.hwyl " || true
     scripts/quit-app.sh me.chrisguy.hwyl
     @# Its old name: two copies would fight over Caps Lock.
     scripts/quit-app.sh me.chrisguy.helm

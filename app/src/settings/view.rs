@@ -177,6 +177,13 @@ impl Settings {
             let build: Rc<dyn Fn() -> Toast> = match &toast {
                 Showing::Notice(build) => build.clone(),
                 Showing::FailedUpdate => {
+                    // One asked for in the same update came first: after it.
+                    let taken = view.read_with(cx, |this, _| {
+                        matches!(this.showing, Some(Showing::Notice(_)))
+                    });
+                    if taken.unwrap_or(false) {
+                        return;
+                    }
                     let Some(page) = updates::failed_untold(cx).map(str::to_owned) else {
                         return;
                     };
@@ -521,7 +528,7 @@ pub(super) mod tests {
         next(Pretend::Failed, cx);
         assert!(tells(cx));
         assert!(toast(cx));
-        press_download(cx);
+        press_action(cx);
         assert_eq!(cx.opened_url().as_deref(), Some(PAGE));
         // Nothing new to tell.
         assert!(!cx.update(|_, cx| updates::failed_untold(cx).is_some()));
@@ -631,13 +638,39 @@ pub(super) mod tests {
         assert!(offers("Undo", cx) && !toast(cx));
         wait(cx);
         assert!(toast(cx));
-        press_download(cx);
+        press_action(cx);
         assert_eq!(cx.opened_url().as_deref(), Some(PAGE));
         wait(cx);
         assert!(!toast(cx) && !offers("Undo", cx));
         moved(&view, cx);
         wait(cx);
         assert!(!toast(cx), "told twice");
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_update_waits_for_what_undo_has_to_say(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        found(cx);
+        cx.update(|_, cx| updates::update(cx));
+        moved(&view, cx);
+        next(Pretend::Failed, cx);
+        let config = view.read_with(cx, |view, _| view.config_path.clone());
+        std::fs::write(&config, "not toml").unwrap();
+        press_action(cx);
+        // "Not saved".
+        assert!(view.read_with(cx, |view, _| matches!(
+            view.showing,
+            Some(Showing::Notice(_))
+        )));
+        assert!(cx.debug_bounds("toast").is_some());
+        assert!(!toast(cx) && !offers("Undo", cx));
+        // Off the toast, which waits under the pointer.
+        cx.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+        wait(cx);
+        assert!(toast(cx));
+        wait(cx);
+        assert!(!toast(cx), "told twice");
+        std::fs::remove_file(config).unwrap();
     }
 
     fn moved(view: &Entity<Settings>, cx: &mut VisualTestContext) {
@@ -655,7 +688,7 @@ pub(super) mod tests {
     }
 
     /// The toast is over everything, so its button is drawn last.
-    fn press_download(cx: &mut VisualTestContext) {
+    fn press_action(cx: &mut VisualTestContext) {
         let button = cx.debug_bounds("button-fill").unwrap();
         cx.simulate_click(button.center(), Modifiers::default());
         cx.run_until_parked();
