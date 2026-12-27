@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::{App, Global};
+use platform::hidutil;
 use platform::hyper::{Chord, ChordKeys, HyperTap};
-use platform::{hidutil, permissions};
+use platform::permissions::{self, Accessibility};
 
 use crate::config::Config;
 use crate::settings;
@@ -221,12 +222,18 @@ impl Drop for Recording {
 /// Both permissions, checked without prompting (safe to poll): settings says
 /// why first, then asks on a click.
 fn permitted() -> Result<(), StartError> {
-    if !permissions::accessibility_trusted(false) {
-        Err(StartError::Accessibility)
-    } else if !permissions::input_monitoring_granted() {
-        Err(StartError::InputMonitoring)
-    } else {
-        Ok(())
+    permitted_by(
+        permissions::accessibility(),
+        permissions::input_monitoring_granted(),
+    )
+}
+
+fn permitted_by(accessibility: Accessibility, input_monitoring: bool) -> Result<(), StartError> {
+    match accessibility {
+        Accessibility::Off => Err(StartError::Accessibility),
+        Accessibility::Partial => Err(StartError::AccessibilityPartial),
+        Accessibility::AllApps if !input_monitoring => Err(StartError::InputMonitoring),
+        Accessibility::AllApps => Ok(()),
     }
 }
 
@@ -284,6 +291,24 @@ fn install_restore_hooks() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_complete_access_permits() {
+        use Accessibility::*;
+        assert!(permitted_by(AllApps, true).is_ok());
+        for (accessibility, input_monitoring) in [
+            (Off, false),
+            (Off, true),
+            (Partial, false),
+            (Partial, true),
+            (AllApps, false),
+        ] {
+            let err = permitted_by(accessibility, input_monitoring).unwrap_err();
+            assert!(err.is_permission(), "{err}");
+        }
+        let err = permitted_by(Partial, true).unwrap_err();
+        assert!(matches!(err, StartError::AccessibilityPartial));
+    }
 
     #[test]
     fn launch_opens_settings_until_setup_is_finished() {

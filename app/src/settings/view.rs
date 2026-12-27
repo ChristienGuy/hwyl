@@ -281,11 +281,12 @@ impl Render for Settings {
 mod tests {
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
     use platform::login_item;
+    use platform::permissions::Accessibility;
 
     use super::*;
 
     const GRANTED: Snapshot = Snapshot {
-        accessibility: true,
+        accessibility: Accessibility::AllApps,
         input_monitoring: true,
         login: login_item::Status::Enabled,
         login_available: true,

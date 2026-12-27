@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use gpui_kit::{App, Context, Global, Task};
-use platform::{login_item, permissions};
+use platform::login_item;
+use platform::permissions::{self, Accessibility};
 
 use super::Settings;
 use crate::hyper::{self, Health, Off};
@@ -15,7 +16,7 @@ const POLL: Duration = Duration::from_secs(1);
 /// Live system state the view reflects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Snapshot {
-    pub accessibility: bool,
+    pub accessibility: Accessibility,
     pub input_monitoring: bool,
     pub login: login_item::Status,
     /// Running from an app bundle, so launch at login can be set.
@@ -25,7 +26,7 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn read() -> Self {
         Self {
-            accessibility: permissions::accessibility_trusted(false),
+            accessibility: permissions::accessibility(),
             input_monitoring: permissions::input_monitoring_granted(),
             login: login_item::status(),
             login_available: login_item::available(),
@@ -34,13 +35,13 @@ impl Snapshot {
 
     /// The permissions still to grant, in the order to ask for them.
     pub fn missing(self) -> Vec<Permission> {
-        [
-            (self.accessibility, Permission::Accessibility),
-            (self.input_monitoring, Permission::InputMonitoring),
-        ]
-        .into_iter()
-        .filter_map(|(granted, permission)| (!granted).then_some(permission))
-        .collect()
+        let accessibility = match self.accessibility {
+            Accessibility::Off => Some(Permission::Accessibility),
+            Accessibility::Partial => Some(Permission::AccessibilityForAll),
+            Accessibility::AllApps => None,
+        };
+        let input_monitoring = (!self.input_monitoring).then_some(Permission::InputMonitoring);
+        accessibility.into_iter().chain(input_monitoring).collect()
     }
 }
 
@@ -48,13 +49,17 @@ impl Snapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission {
     Accessibility,
+    /// Not allowed for all apps. Perhaps for some: macOS doesn't say.
+    AccessibilityForAll,
     InputMonitoring,
 }
 
 impl Permission {
+    /// What is wrong.
     pub fn off(self) -> &'static str {
         match self {
             Permission::Accessibility => "Accessibility is off",
+            Permission::AccessibilityForAll => "Accessibility isn't on for all apps",
             Permission::InputMonitoring => "Input Monitoring is off",
         }
     }
@@ -62,6 +67,7 @@ impl Permission {
     pub fn why(self) -> &'static str {
         match self {
             Permission::Accessibility => "needed to move your windows",
+            Permission::AccessibilityForAll => "needed to move windows",
             Permission::InputMonitoring => "needed to see Caps Lock",
         }
     }
@@ -71,6 +77,7 @@ impl Permission {
     pub fn allow(self) -> &'static str {
         match self {
             Permission::Accessibility => "Allow Accessibility…",
+            Permission::AccessibilityForAll => "Allow Accessibility for All…",
             Permission::InputMonitoring => "Allow Input Monitoring…",
         }
     }
@@ -80,8 +87,8 @@ impl Permission {
     pub fn request(self, cx: &mut App) {
         begin_setup(cx);
         let pane = match self {
-            Permission::Accessibility => {
-                permissions::accessibility_trusted(true);
+            Permission::Accessibility | Permission::AccessibilityForAll => {
+                permissions::request_accessibility();
                 permissions::ACCESSIBILITY_PANE_URL
             }
             Permission::InputMonitoring => {
@@ -224,7 +231,11 @@ mod tests {
 
     fn status(accessibility: bool, input_monitoring: bool) -> Snapshot {
         Snapshot {
-            accessibility,
+            accessibility: if accessibility {
+                Accessibility::AllApps
+            } else {
+                Accessibility::Off
+            },
             input_monitoring,
             login: login_item::Status::Enabled,
             login_available: true,
@@ -233,7 +244,7 @@ mod tests {
 
     #[test]
     fn missing_lists_accessibility_first() {
-        use Permission::*;
+        use Permission::{Accessibility, InputMonitoring};
         assert_eq!(
             status(false, false).missing(),
             [Accessibility, InputMonitoring]
@@ -241,6 +252,25 @@ mod tests {
         assert_eq!(status(false, true).missing(), [Accessibility]);
         assert_eq!(status(true, false).missing(), [InputMonitoring]);
         assert_eq!(status(true, true).missing(), []);
+    }
+
+    #[test]
+    fn access_to_partial_is_missing_and_not_called_off() {
+        let some = |input_monitoring| Snapshot {
+            accessibility: Accessibility::Partial,
+            ..status(true, input_monitoring)
+        };
+        let for_all = Permission::AccessibilityForAll;
+        assert_eq!(some(true).missing(), [for_all]);
+        assert_eq!(
+            some(false).missing(),
+            [for_all, Permission::InputMonitoring]
+        );
+        assert!(matches!(
+            Strip::of(some(true), false, Health::Off, true),
+            Some(Strip::Missing { reopen: false, .. })
+        ));
+        assert_ne!(for_all.off(), Permission::Accessibility.off());
     }
 
     #[test]
