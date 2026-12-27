@@ -16,6 +16,7 @@ kit = { path = "crates/kit" }
 # gpui-component, gpui-kit-assets, x11 and web threads aren't used.
 gpui-kit = { version = "1.1.0", default-features = false, features = ["gpui-pre"] }
 objc2 = "0.6"
+block2 = "0.6"
 objc2-foundation = "0.3"
 objc2-app-kit = "0.3"
 # default-features off so members opt into only the frameworks they touch.

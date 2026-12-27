@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Licence notices for everything linked into the shipped binary.
+"""Licence notices for everything in the shipped app.
 
-usage: notices.py <out dir>
+usage: notices.py <out dir> <Sparkle's LICENSE>
        notices.py --check    only check that the tools it needs are installed
 
-Writes third-party-notices.txt (crates, from cargo-about) and
-rust-standard-library-notices.html (from the Rust toolchain).
+Writes third-party-notices.txt (crates, from cargo-about),
+rust-standard-library-notices.html (from the Rust toolchain) and sparkle-license.txt
+(which includes the licences of what Sparkle includes).
 Exits 1 when a crate's licence isn't accepted in about.toml, its text can't be found, or it has a
 licence file nobody has looked at. What was settled by reading is in resources/licenses/reviewed.json,
 for exact crate versions, so an update has to be read again. Each entry there has:
@@ -224,7 +225,8 @@ def tidy(text):
 
 
 def main():
-    if len(sys.argv) != 2:
+    check = sys.argv[1:] == ["--check"]
+    if len(sys.argv) != 3 and not check:
         sys.exit(__doc__)
     if subprocess.run(["cargo", "about", "--version"], capture_output=True).returncode != 0:
         fail("cargo-about is missing. Install it:\n    cargo install --locked cargo-about --features cli")
@@ -233,9 +235,9 @@ def main():
     std = Path(run("rustc", "--print", "sysroot").strip()) / "share/doc/rust/COPYRIGHT-library.html"
     if not std.is_file():
         fail(f"the Rust toolchain has no standard library notices at {std}")
-    if sys.argv[1] == "--check":
+    if check:
         return
-    out = Path(sys.argv[1])
+    out, sparkle = Path(sys.argv[1]), Path(sys.argv[2])
 
     # --offline below: the result depends on Cargo.lock only. The build needs the same crates anyway.
     fetch = subprocess.run(["cargo", "fetch", "--locked", "--target", target], cwd=ROOT)
@@ -331,7 +333,7 @@ def main():
         "THIRD-PARTY NOTICES\n\n"
         "This app includes the open-source Rust crates listed here, under the licences that\n"
         "follow. It also includes the Rust standard library: see\n"
-        "rust-standard-library-notices.html.\n\n"
+        "rust-standard-library-notices.html. And Sparkle: see sparkle-license.txt.\n\n"
         "Every crate is used unmodified. Its source code, including that of crates under the\n"
         "Mozilla Public License 2.0, is available at the address next to its name.\n"
     ]
@@ -349,6 +351,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "third-party-notices.txt").write_text("\n".join(parts), encoding="utf-8")
     shutil.copyfile(std, out / "rust-standard-library-notices.html")
+    shutil.copyfile(sparkle, out / "sparkle-license.txt")
     print(f"notices for {len(crates)} crates, {len(used_by)} licence texts")
     copyleft = [f"{c['name']} {c['version']} ({c['license']})" for c in rows
                 if re.search(r"MPL|GPL|EPL|CDDL", c["license"] or "")]

@@ -1,4 +1,6 @@
 /target
 **/target
 .DS_Store
+# An exported private key for updates.
+update-key*.txt
 node_modules/

@@ -108,11 +108,13 @@ brew uninstall --zap --cask hwyl
 
 If your settings file is a link to one kept elsewhere, only the link goes.
 
-Without Homebrew: turn off **Launch at login** behind the sliders button in Settings, quit Hwyl from its menu bar icon, and drag it from Applications to the Trash. To remove its settings too, choose Go > Go to Folder in Finder for each of these, and drag it to the Trash:
+Without Homebrew: turn off **Launch at login** behind the sliders button in Settings, quit Hwyl from its menu bar icon, and drag it from Applications to the Trash. To remove its settings too, choose Go > Go to Folder in Finder for each of these, and drag it to the Trash. Some may not be there:
 
 - `~/.config/hwyl`
 - `~/Library/Application Support/me.chrisguy.hwyl`
+- `~/Library/Caches/me.chrisguy.hwyl`
 - `~/Library/Preferences/me.chrisguy.hwyl.plist`
+- the ones in `~/Library/HTTPStorages` that start with `me.chrisguy.hwyl`
 
 macOS keeps the permissions either way. To remove them, open System Settings > Privacy & Security, and in both Accessibility and Input Monitoring select Hwyl and click −.
 

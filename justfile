@@ -6,6 +6,12 @@ export APP_NAME := "Hwyl"
 export MIN_MACOS := "15.0"
 # The public repo: Homebrew cask, user guide, issues, and releases with their DMGs
 export TAP_REPO := "ChristienGuy/homebrew-tap"
+# Where the app looks for updates. HEAD: the tap's main branch, whatever it's called
+export FEED_URL := "https://raw.githubusercontent.com/" + TAP_REPO + "/HEAD/appcast.xml"
+# Public half of the key updates are signed with. Changing it cuts off installed copies: see README, "Lost keys"
+export UPDATE_PUBLIC_KEY := "9lAHVe0UyWAU/ZenlUl71nt583FAvq6NCj+IjX7Zla0="
+# The private half: this account's "Private key for signing Sparkle updates" in the login keychain
+export UPDATE_KEY_ACCOUNT := "hwyl"
 export DEV_IDENTITY := "Helm Dev"
 # notarytool keychain profile for `just release`
 export NOTARY_PROFILE := env("NOTARY_PROFILE", "notary")
@@ -37,13 +43,14 @@ release-resume *id:
 release-dry-run:
     scripts/release.sh --dry-run
 
-# Put a finished release on GitHub: its DMG, then the cask and user guide. Shows what it'll do and asks
+# Put a finished release on GitHub: its DMG, then the cask, user guide and update feed. Shows what it'll do and asks
 publish version:
     scripts/publish.sh "{{version}}"
 
 # Third-party licence notices in target/notices, as shipped by `just release` (needs cargo-about)
 notices:
-    scripts/notices.py target/notices
+    scripts/sparkle.sh target/sparkle
+    scripts/notices.py target/notices target/sparkle/LICENSE
 
 # Copy the bundle to /Applications, replacing any previous copy and the old Helm.app
 install: bundle

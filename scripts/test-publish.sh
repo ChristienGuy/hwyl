@@ -103,6 +103,30 @@ stub spctl <<'END'
 if [ -e "$GITHUB/not-notarized" ]; then echo "rejected"; exit 3; fi
 END
 for tool in codesign xcrun sleep; do stub $tool <<<'#!/bin/sh'; done
+# Not a stand-in: the real check, compiled once because this runs it often.
+swiftc -o "$sandbox/update-key" scripts/update-key.swift
+stub swift <<'END'
+#!/bin/sh
+shift
+exec "$GITHUB/../update-key" "$@"
+END
+# Signs as Sparkle's sign_update does. Prints the public key of the first key.
+# usage: sign <key for the feed: any 32 letters> <key for the DMG> <DMG> <feed with __SIGNATURE__>
+cat > "$sandbox/sign.swift" <<'END'
+import CryptoKit
+import Foundation
+let args = CommandLine.arguments
+let keys = try args[1...2].map { try Curve25519.Signing.PrivateKey(rawRepresentation: Data($0.utf8)) }
+let dmg = try keys[1].signature(for: Data(contentsOf: URL(fileURLWithPath: args[3]))).base64EncodedString()
+let feed = try String(contentsOfFile: args[4], encoding: .utf8).replacingOccurrences(of: "__SIGNATURE__", with: dmg)
+let signature = try keys[0].signature(for: Data(feed.utf8)).base64EncodedString()
+try (feed + "<!-- sparkle-signatures:\nedSignature: \(signature)\nlength: \(feed.utf8.count)\n-->\n")
+    .write(toFile: args[4], atomically: true, encoding: .utf8)
+print(keys[0].publicKey.rawRepresentation.base64EncodedString())
+END
+swiftc -o "$sandbox/sign" "$sandbox/sign.swift"
+OUR_KEY=ours-ours-ours-ours-ours-ours-32
+OTHER_KEY=other-other-other-other-other-32
 export PATH="$stubs:$PATH"
 [ "$(command -v gh)" = "$stubs/gh" ]
 
@@ -112,6 +136,13 @@ name=
 failures=0
 fail() { echo "FAIL $name: $*"; sed 's/^/    /' "$sandbox/out"; failures=$((failures + 1)); }
 status() { if [ "$1" -eq 0 ]; then echo ok; else echo stopped; fi; }
+
+# feed <key> [version] [size] [another key for the DMG] [sed script]: the update feed in $files, signed
+feed() {
+    (cd "$root" && scripts/appcast.sh "${2:-$version}" __SIGNATURE__ \
+        "${3:-$(stat -f %z "$sandbox/repo/$dist/$DMG_NAME")}" 15.0) | sed "${5:-}" > "$files/tap/appcast.xml"
+    "$sandbox/sign" "$1" "${4:-$1}" "$dist/$DMG_NAME" "$files/tap/appcast.xml"
+}
 
 # A finished release of $1, as release.sh leaves it, and a tap holding a README.
 setup() {
@@ -131,6 +162,9 @@ setup() {
     echo "$sha" > "$files/sha256"
     echo "the guide" > "$files/tap/README.md"
     (cd "$root" && scripts/cask.sh "$version" "$sha" 15.0) > "$files/tap/Casks/hwyl.rb"
+    feed "$OUR_KEY" > "$files/public-key"
+    echo me.chrisguy.hwyl > "$files/bundle-id"
+    echo 15.0 > "$files/min-macos"
     printf '%s\n' PUBLIC false ADMIN "$REMOTE" > "$GITHUB/tap"
     git init --quiet --bare "$REMOTE"
     git init --quiet "$sandbox/seed"
@@ -157,6 +191,7 @@ published() {
     [ "$(cat "$GITHUB/release/state" 2>/dev/null)" = public ] || fail "release isn't public"
     [ "$(cat "$GITHUB/latest" 2>/dev/null)" = "v$version" ] || fail "release isn't the latest"
     [ "$(in_tap Casks/hwyl.rb)" = "$(cat "$files/tap/Casks/hwyl.rb")" ] || fail "cask isn't in the tap"
+    [ "$(in_tap appcast.xml)" = "$(cat "$files/tap/appcast.xml")" ] || fail "update feed isn't in the tap"
     [ "$(in_tap README.md)" = "the guide" ] || fail "guide isn't in the tap"
     [ "$(in_tap LICENSE)" = theirs ] || fail "the tap's own file is gone"
     [ "$(git --git-dir="$REMOTE" log -1 --format='%ae %ce' main)" = "$EMAIL $EMAIL" ] || fail "wrong author"
@@ -170,7 +205,7 @@ untouched() {
     old_cask
 }
 still_draft() { [ "$(cat "$GITHUB/release/state")" = draft ] || fail "release went public too early"; }
-old_cask() { [ -z "$(in_tap Casks/hwyl.rb)" ] || fail "changed the tap"; }
+old_cask() { [ -z "$(in_tap Casks/hwyl.rb)$(in_tap appcast.xml)" ] || fail "changed the tap"; }
 
 # --- Publishing ---
 
@@ -228,7 +263,7 @@ published
 
 setup "download isn't there yet, then goes on"
 touch "$GITHUB/fail-download"
-publish "$version" stopped "The tap still has the old cask"
+publish "$version" stopped "The tap still has the old cask and feed"
 old_cask
 rm "$GITHUB/fail-download"
 publish "$version" ok "is out already"
@@ -283,6 +318,49 @@ setup "cask for another version"
 sed -i '' 's/^  version .*/  version "0.1.0"/' "$files/tap/Casks/hwyl.rb"
 publish "$version" stopped "isn't for version"
 untouched
+
+setup "no update feed"
+rm "$files/tap/appcast.xml"
+publish "$version" stopped "appcast.xml is missing"
+untouched
+
+setup "feed and DMG signed with another key"
+feed "$OTHER_KEY" > /dev/null
+publish "$version" stopped "appcast.xml isn't signed with the private key"
+untouched
+
+setup "DMG signed with another key"
+feed "$OUR_KEY" "" "" "$OTHER_KEY" > /dev/null
+publish "$version" stopped "$DMG_NAME isn't signed with the private key"
+untouched
+
+setup "feed changed after signing"
+sed -i '' 's/<title>Hwyl /<title>Howl /' "$files/tap/appcast.xml"
+publish "$version" stopped "appcast.xml isn't signed with the private key"
+untouched
+
+setup "feed without a signature"
+sed -i '' '/sparkle-signatures/,$d' "$files/tap/appcast.xml"
+publish "$version" stopped "appcast.xml isn't signed."
+untouched
+
+setup "feed for another version"
+feed "$OUR_KEY" 0.3.0 > /dev/null
+publish "$version" stopped "offers something else"
+untouched
+
+setup "feed with another size"
+feed "$OUR_KEY" "$version" 1 > /dev/null
+publish "$version" stopped "has 1 bytes"
+untouched
+
+for change in "/bundleIdentifier/d" "s/me.chrisguy.hwyl/com.example.other/" "/minimumSystemVersion/d" \
+    "s/15.0.0/14.0.0/" "/hardwareRequirements/d" "s/arm64/x86_64/"; do
+    setup "feed with other requirements: $change"
+    feed "$OUR_KEY" "" "" "" "$change" > /dev/null
+    publish "$version" stopped "appcast.xml has "
+    untouched
+done
 
 setup "someone else's release"
 mkdir "$GITHUB/release"

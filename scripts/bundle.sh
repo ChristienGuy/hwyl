@@ -2,6 +2,9 @@
 # Release build -> signed app bundle. Shared by `just bundle` and scripts/release.sh.
 # usage: bundle.sh <out.app> <signing identity> [extra codesign flags...]
 # BUNDLE_CARGO_CONFIG: extra cargo config, as `key=value`
+# UPDATE_KEY, SPARKLE: public key for updates, and the folder from sparkle.sh. Without them, as for
+#   `just bundle`, the app can't install updates: signed with "Helm Dev", the hardened runtime
+#   wouldn't let it load Sparkle, and a release would replace the build being worked on
 # EXTRA_RESOURCES: folder whose files also go in the app's Resources (the release's notices)
 set -euo pipefail
 
@@ -22,6 +25,9 @@ sed -e "s/__VERSION__/$version/g" -e "s/__APP_NAME__/$APP_NAME/g" \
     -e "s/__MIN_MACOS__/$MIN_MACOS/g" resources/Info.plist > "$APP/Contents/Info.plist"
 if [ -n "${EXTRA_RESOURCES:-}" ]; then
     cp "$EXTRA_RESOURCES"/* "$APP/Contents/Resources/"
+fi
+if [ -n "${UPDATE_KEY:-}" ]; then
+    scripts/embed-sparkle.sh "$APP" "$SPARKLE" "$UPDATE_KEY" "${FEED_URL:?}" "$IDENTITY" "$@"
 fi
 plutil -lint "$APP/Contents/Info.plist"
 

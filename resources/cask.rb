@@ -12,19 +12,29 @@ cask "hwyl" do
     strategy :github_latest
   end
 
+  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :__MACOS_NAME__
 
   app "__APP_NAME__.app"
 
-  # Quitting gives Caps Lock back.
-  uninstall quit:       "__BUNDLE_ID__",
-            login_item: "__APP_NAME__"
+  # First stops the installer of an update that waits for the app to quit, as it would replace the
+  # app while Homebrew does. Quitting gives Caps Lock back.
+  uninstall early_script: {
+              executable:   "/usr/bin/pkill",
+              args:         ["-f", "/Autoupdate __BUNDLE_ID__ "],
+              must_succeed: false,
+            },
+            quit:         "__BUNDLE_ID__",
+            login_item:   "__APP_NAME__"
 
   # Moved to the Trash as they are: a linked config loses its link, not the file it points at.
   zap trash: [
     "~/.config/hwyl",
     "~/Library/Application Support/__BUNDLE_ID__",
+    "~/Library/Caches/__BUNDLE_ID__",
+    "~/Library/HTTPStorages/__BUNDLE_ID__",
+    "~/Library/HTTPStorages/__BUNDLE_ID__.binarycookies",
     "~/Library/Preferences/__BUNDLE_ID__.plist",
   ]
 
