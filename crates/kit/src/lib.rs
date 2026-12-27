@@ -11,6 +11,7 @@ mod keycap;
 mod mini_screen;
 #[cfg(test)]
 mod motion_tests;
+mod popover;
 mod segmented;
 mod shortcut;
 #[cfg(feature = "snapshot")]
@@ -24,9 +25,10 @@ mod toggle;
 mod tooltip;
 pub mod window_keys;
 
-pub use button::{Button, ButtonSize};
+pub use button::{Button, ButtonSize, Icon};
 pub use keycap::{Key, Keycap};
 pub use mini_screen::{Direction, DisplayMove, MiniScreen, Region};
+pub use popover::Popover;
 pub use segmented::Segmented;
 pub use shortcut::Shortcut;
 pub use status_dot::{Status, StatusDot};

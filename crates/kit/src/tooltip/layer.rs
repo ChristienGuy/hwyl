@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::base::{Placement, Positioner, Root, RootPlugin};
 use gpui_kit::{
-    Animation, AnimationExt as _, App, Bounds, Context, Entity, FocusHandle, IntoElement,
-    KeystrokeEvent, MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
-    Styled as _, Subscription, Task, Window, canvas, deferred, div, px,
+    Animation, AnimationExt as _, App, Bounds, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, KeystrokeEvent, MouseDownEvent, ParentElement as _,
+    Pixels, Point, Render, ScrollEvent, Styled as _, Subscription, Task, Window, canvas, deferred,
+    div, px,
 };
 
 use super::TooltipContent;
@@ -346,6 +347,7 @@ impl Render for Layer {
             let tooltip = if open.animated {
                 let side = side.clone();
                 div()
+                    .debug_selector(|| "tooltip".into())
                     .relative()
                     .child(tooltip)
                     .with_animation(

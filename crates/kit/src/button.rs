@@ -1,17 +1,21 @@
-use std::{rc::Rc, time::Duration};
+use std::{f32::consts::FRAC_1_SQRT_2, rc::Rc, time::Duration};
 
-use gpui_kit::base::{Transition, transition};
+use gpui_kit::base::{Selectable, Transition, transition};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement, Pixels, RenderOnce, SharedString, Styled, StyledText, TextAlign, Window, canvas,
-    div, point, prelude::FluentBuilder as _, px, relative,
+    AccessibleAction, AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _,
+    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    Styled, StyledText, TextAlign, Window, canvas, div, point, prelude::FluentBuilder as _, px,
+    relative,
 };
 use smallvec::SmallVec;
 
 use crate::{
     ActiveTheme,
     interaction::{Focus, InteractionStyles as _, Press},
+    tooltip::WithTooltip as _,
 };
+
+mod icon;
 
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
@@ -21,14 +25,28 @@ const PRESS: f32 = 0.02;
 /// The fill takes its hover from the whole button, as pressing moves its edges
 /// in from under the pointer.
 const GROUP: &str = "kit-button";
+/// Between the warning dot and the rim of the button's rounded corner.
+const DOT_RIM: f32 = 0.75;
+
+pub use icon::Icon;
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+#[cfg(test)]
+thread_local! {
+    /// What a screen reader's press does on the last button drawn that opens
+    /// something. GPUI's test window can't send one.
+    pub(crate) static READER_PRESS: std::cell::RefCell<Option<Handler>> =
+        const { std::cell::RefCell::new(None) };
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Variant {
     Primary,
     Outline,
     Ghost,
+    Icon,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,6 +69,13 @@ pub struct Button {
     disabled: bool,
     /// Accent text, for an action inside a raised surface (`Toast`).
     accent: bool,
+    /// An icon button's name, as it draws none.
+    name: Option<SharedString>,
+    warning: Option<SharedString>,
+    /// What it opens (`Popover`) is open.
+    open: bool,
+    /// It opens something, which a screen reader does with this.
+    opens: Option<Handler>,
     children: SmallVec<[AnyElement; 2]>,
     on_click: Option<ClickHandler>,
 }
@@ -63,6 +88,10 @@ impl Button {
             size: ButtonSize::default(),
             disabled: false,
             accent: false,
+            name: None,
+            warning: None,
+            open: false,
+            opens: None,
             children: SmallVec::new(),
             on_click: None,
         }
@@ -83,6 +112,15 @@ impl Button {
         Self::new(id, Variant::Ghost)
     }
 
+    /// Round, with an [`Icon`] as its child. `name` is its tooltip and what a
+    /// screen reader says.
+    pub fn icon(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..Self::new(id, Variant::Icon)
+        }
+    }
+
     pub fn size(mut self, size: ButtonSize) -> Self {
         self.size = size;
         self
@@ -91,6 +129,30 @@ impl Button {
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
+    }
+
+    /// Something behind it needs a look: a gold dot, and `why` after its name
+    /// for screen readers.
+    pub fn warning(mut self, why: impl Into<SharedString>) -> Self {
+        self.warning = Some(why.into());
+        self
+    }
+
+    /// It opens something: tells screen readers so, and lets them do it.
+    pub(crate) fn opens(mut self, toggle: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.opens = Some(Rc::new(toggle));
+        self
+    }
+
+    /// Its name for screen readers, without a warning: `None` if there is no
+    /// text in it.
+    pub(crate) fn name(&mut self) -> Option<SharedString> {
+        if self.name.is_some() {
+            return self.name.clone();
+        }
+        // GPUI keeps plain text out of the accessibility tree.
+        let texts: Vec<_> = self.children.iter_mut().filter_map(plain_text).collect();
+        (!texts.is_empty()).then(|| texts.join(" ").into())
     }
 
     /// Ghost only: accent text and an accent hover, as the hover fill would
@@ -115,11 +177,25 @@ impl ParentElement for Button {
     }
 }
 
+/// How `Popover` marks its button open.
+impl Selectable for Button {
+    fn selected(mut self, selected: bool) -> Self {
+        self.open = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.open
+    }
+}
+
 impl RenderOnce for Button {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // GPUI keeps plain text out of the accessibility tree.
         let texts: Vec<Option<SharedString>> = self.children.iter_mut().map(plain_text).collect();
-        let name: Vec<SharedString> = texts.iter().flatten().cloned().collect();
+        let name = match (self.name(), &self.warning) {
+            (Some(name), Some(why)) => Some(format!("{name}, {why}").into()),
+            (name, why) => name.or(why.clone()),
+        };
         let focus = Focus::of(&self.id, window, cx);
         let press = Press::of(&self.id, window, cx);
         let pressed = press.is_held && !self.disabled;
@@ -166,7 +242,7 @@ impl RenderOnce for Button {
                 c.accent_soft,
                 c.accent,
             ),
-            Variant::Ghost => (
+            Variant::Ghost | Variant::Icon => (
                 gpui_kit::transparent_black(),
                 c.text_muted,
                 gpui_kit::transparent_black(),
@@ -174,6 +250,24 @@ impl RenderOnce for Button {
                 c.text,
             ),
         };
+
+        // Looks hovered for as long as what it opened is there.
+        let (bg, fg) = if self.open {
+            (hover_bg, hover_fg)
+        } else {
+            (bg, fg)
+        };
+        // As big as leaves the icon clear.
+        let dot = match self.size {
+            ButtonSize::Small => 4.,
+            ButtonSize::Medium => 6.,
+        };
+        let is_icon = self.variant == Variant::Icon;
+        let tooltip = self
+            .name
+            .filter(|_| is_icon)
+            .map(|name| (ElementId::from((self.id.clone(), "tooltip")), name));
+        let open = self.open;
 
         // At least a pixel top and bottom, or rounding to whole pixels would
         // leave the height as it was.
@@ -195,14 +289,26 @@ impl RenderOnce for Button {
                 f.group_hover_style(GROUP, |s| s.bg(hover_bg))
             });
 
-        press
+        let button = press
             .track(gpui_kit::base::Button::new(self.id))
             .group(GROUP)
             .track_focus(&focus.handle)
             .disabled(self.disabled)
-            .when(!name.is_empty(), |b| b.accessibility_label(name.join(" ")))
+            .when_some(name, |b, name| b.accessibility_label(name))
             .when_some(self.on_click, |b, f| {
                 b.on_click(move |e, w, cx| f(e, w, cx))
+            })
+            .when_some(self.opens, |b, toggle| {
+                let handle = focus.handle.clone();
+                let press: Handler = Rc::new(move |w, cx| {
+                    // As a click does, so focus comes back here.
+                    handle.focus(w, cx);
+                    toggle(w, cx);
+                });
+                #[cfg(test)]
+                READER_PRESS.replace(Some(press.clone()));
+                b.aria_expanded(open)
+                    .on_a11y_action(AccessibleAction::Click, move |_, w, cx| press(w, cx))
             })
             .flex()
             .flex_none()
@@ -211,8 +317,14 @@ impl RenderOnce for Button {
             .relative()
             .max_w_full()
             .h(height)
-            // The border is on the fill.
-            .px(pad + px(1.))
+            .map(|b| {
+                if is_icon {
+                    b.w(height)
+                } else {
+                    // The border is on the fill.
+                    b.px(pad + px(1.))
+                }
+            })
             .text_color(fg)
             .font_family(t.fonts.ui.clone())
             .text_size(text)
@@ -237,8 +349,32 @@ impl RenderOnce for Button {
                         _ => div().min_w_0().truncate().child(child),
                     }),
             )
-            .children(focus.ring(radius, px(0.), cx))
+            .when(self.warning.is_some(), |b| {
+                let inset = dot_inset(radius, dot);
+                b.child(
+                    div()
+                        .debug_selector(|| "button-warning".into())
+                        .absolute()
+                        .top(inset)
+                        .right(inset)
+                        .size(px(dot))
+                        .rounded_full()
+                        .bg(c.gold),
+                )
+            })
+            .children(focus.ring(radius, px(0.), cx));
+        match tooltip {
+            Some((id, name)) => button.with_tooltip(id, name).into_any_element(),
+            None => button.into_any_element(),
+        }
     }
+}
+
+/// How far a dot is from the top and the side, to sit [`DOT_RIM`] inside a
+/// round corner on its diagonal.
+fn dot_inset(radius: Pixels, dot: f32) -> Pixels {
+    let from_centre = radius - px(DOT_RIM + dot / 2.);
+    radius - from_centre * FRAC_1_SQRT_2 - px(dot / 2.)
 }
 
 /// `label` drawn smaller, in the middle of the space it has at full size. The

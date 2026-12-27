@@ -21,11 +21,18 @@ use crate::{Mode, control_tests::CONTROLS};
 
 /// Public elements with no page of their own: the page that covers each, and
 /// why it is only a part.
-const PARTS: &[(&str, &str, &str)] = &[(
-    "Trigger",
-    "Tooltip",
-    "`with_tooltip` returns it, and it draws only the element it is given",
-)];
+const PARTS: &[(&str, &str, &str)] = &[
+    (
+        "Trigger",
+        "Tooltip",
+        "`with_tooltip` returns it, and it draws only the element it is given",
+    ),
+    (
+        "Icon",
+        "Button",
+        "it is what `Button::icon` draws, and has no name of its own",
+    ),
+];
 
 const PAGES: &str = "`pages()` in crates/kit/src/stories.rs";
 const THIS_FILE: &str = "crates/kit/src/stories/checks.rs";

@@ -129,8 +129,8 @@ fn is_text(element: &mut AnyElement) -> bool {
         || element.downcast_mut::<String>().is_some()
 }
 
-/// Deeper than a tooltip's: it floats further from what it covers.
-fn shadow(dark: bool) -> Vec<BoxShadow> {
+/// Deeper than a tooltip's, for a toast or pop-over: it floats further from what it covers.
+pub(crate) fn shadow(dark: bool) -> Vec<BoxShadow> {
     vec![
         BoxShadow::new(
             px(0.),

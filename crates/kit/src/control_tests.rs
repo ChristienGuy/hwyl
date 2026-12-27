@@ -6,7 +6,7 @@ use gpui_kit::{
     Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
-use crate::{Button, Key, Keycap, Segmented, Shortcut, Toast, Toggle};
+use crate::{Button, ButtonSize, Icon, Key, Keycap, Popover, Segmented, Shortcut, Toast, Toggle};
 
 type Build = fn() -> AnyElement;
 
@@ -36,6 +36,19 @@ fn stage(cx: &mut TestAppContext, control: Build) -> &mut VisualTestContext {
 pub(crate) const CONTROLS: &[(&str, &[&str], Build)] = &[
     ("Button", &["Allow…"], || {
         Button::outline("x").child("Allow…").into_any_element()
+    }),
+    ("Button", &["App settings, needs approval"], || {
+        Button::icon("x", "App settings")
+            .warning("needs approval")
+            .child(Icon::sliders())
+            .into_any_element()
+    }),
+    ("Popover", &["App settings"], || {
+        Popover::new(
+            "x",
+            Button::icon("button", "App settings").child(Icon::sliders()),
+        )
+        .into_any_element()
     }),
     ("Toggle", &["Launch at login"], || {
         Toggle::new("x").label("Launch at login").into_any_element()
@@ -132,5 +145,39 @@ fn controls_have_accessible_names(cx: &mut TestAppContext) {
             let label = format!(r#""label": "{name}""#);
             assert!(tree.contains(&label), "{control}: no {name} in {tree}");
         }
+    }
+}
+
+/// The dot is drawn, and inside the button's circle, at both sizes.
+#[gpui_kit::test]
+fn warning_dot_is_inside_its_button(cx: &mut TestAppContext) {
+    fn icon(size: ButtonSize) -> Button {
+        Button::icon("x", "App settings")
+            .size(size)
+            .child(Icon::sliders())
+    }
+    let cx = stage(cx, || icon(ButtonSize::Medium).into_any_element());
+    assert_eq!(cx.debug_bounds("button-warning"), None);
+    let sizes: [Build; 2] = [
+        || {
+            icon(ButtonSize::Medium)
+                .warning("needs approval")
+                .into_any_element()
+        },
+        || {
+            icon(ButtonSize::Small)
+                .warning("needs approval")
+                .into_any_element()
+        },
+    ];
+    for build in sizes {
+        let cx = stage(cx, build);
+        let dot = cx.debug_bounds("button-warning").expect("drawn");
+        let button = cx.debug_bounds("button-fill").unwrap();
+        let from_centre = dot.center() - button.center();
+        let reach =
+            f32::from(from_centre.x).hypot(from_centre.y.into()) + f32::from(dot.size.width / 2.);
+        let radius = f32::from(button.size.width / 2.);
+        assert!(reach <= radius - 0.25, "{reach} of {radius}");
     }
 }

@@ -9,6 +9,7 @@ use platform::permissions::{self, Accessibility};
 use super::Settings;
 use crate::hyper::{self, Health, Off};
 use crate::setup;
+use crate::updates::{self, Version};
 
 /// How often permission and login-item status are re-read while open.
 const POLL: Duration = Duration::from_secs(1);
@@ -135,7 +136,20 @@ pub enum Strip {
     Ready,
 }
 
+/// The newer version to offer. Not while something is wrong: that comes first.
+pub fn update_to_offer(strip: Option<&Strip>, cx: &App) -> Option<Version> {
+    match strip {
+        Some(Strip::Missing { .. } | Strip::Failed) => None,
+        Some(Strip::Ready) | None => updates::available(cx),
+    }
+}
+
 impl Strip {
+    /// As a window opened now would show, for the menu bar.
+    pub fn now(cx: &App) -> Option<Self> {
+        Self::of(Snapshot::read(), false, hyper::health(cx), false)
+    }
+
     /// `setup`: a permission was missing at some point while this window was
     /// open, or before a relaunch. `back`: someone came back to it after
     /// being asked for Input Monitoring.

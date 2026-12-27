@@ -11,12 +11,12 @@
 //! Monitoring, `settings-failed-{light,dark}.png` with everything granted but
 //! no shortcuts, `settings-ready-{light,dark}.png` just after both were granted,
 //! `settings-granted-{light,dark}.png` with everything granted,
-//! `settings-update-{light,dark}.png` with a new version out too,
-//! `settings-update-missing-light.png` with one out but a permission missing
-//! (says nothing of it), `settings-updates-off-light.png` with checking off, then
+//! `settings-app-{light,dark}.png` the same with the app settings open,
+//! `settings-approval-{light,dark}.png` open with launch at login waiting for
+//! approval, `settings-app-unbundled-light.png` open and not run from Hwyl.app,
+//! `settings-update-{light,dark}.png` with a new version out, then
 //! `settings-config-swap.png` after replacing the `Config` global (checks the
-//! shortcuts list re-renders; Accessibility missing, launch at login
-//! unavailable), `settings-recording-{light,dark}.png` (a row recording,
+//! shortcuts list re-renders; Accessibility missing), `settings-recording-{light,dark}.png` (a row recording,
 //! after a plain key) and `settings-moved-{light,dark}.png` (Maximise took
 //! Left: toast with Undo, saved tint, Reset, Left half unbound), calls
 //! `open` again (logs the window count: stays 1), then quits.
@@ -126,30 +126,51 @@ async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp)
         }
     }
 
-    cx.update(|cx| crate::updates::force(Some("0.10.0"), cx));
+    let approval = Snapshot {
+        login: login_item::Status::RequiresApproval,
+        ..granted
+    };
+    for (status, prefix) in [(granted, "settings-app"), (approval, "settings-approval")] {
+        cx.update(|cx| {
+            view.update(cx, |v, cx| {
+                v.force_status(status, cx);
+                v.set_app_open(true, cx);
+            })
+        });
+        for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+            cx.update(|cx| Theme::new(mode).apply(cx));
+            shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;
+        }
+    }
+
+    let unbundled = Snapshot {
+        login: login_item::Status::NotFound,
+        login_available: false,
+        ..granted
+    };
+    cx.update(|cx| {
+        Theme::new(Mode::Light).apply(cx);
+        view.update(cx, |v, cx| v.force_status(unbundled, cx));
+    });
+    shoot(
+        handle,
+        &format!("{dir}/settings-app-unbundled-light.png"),
+        cx,
+    )
+    .await;
+
+    cx.update(|cx| {
+        crate::updates::force(Some("0.10.0"), cx);
+        view.update(cx, |v, cx| {
+            v.force_status(granted, cx);
+            v.set_app_open(false, cx);
+        });
+    });
     for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
         cx.update(|cx| Theme::new(mode).apply(cx));
         shoot(handle, &format!("{dir}/settings-update-{name}.png"), cx).await;
     }
-    cx.update(|cx| {
-        Theme::new(Mode::Light).apply(cx);
-        view.update(cx, |v, cx| v.force_status(missing, cx));
-    });
-    shoot(
-        handle,
-        &format!("{dir}/settings-update-missing-light.png"),
-        cx,
-    )
-    .await;
-    cx.update(|cx| {
-        cx.global_mut::<Config>().check_for_updates = false;
-        view.update(cx, |v, cx| v.force_status(granted, cx));
-    });
-    shoot(handle, &format!("{dir}/settings-updates-off-light.png"), cx).await;
-    cx.update(|cx| {
-        crate::updates::force(None, cx);
-        Theme::new(Mode::Dark).apply(cx);
-    });
+    cx.update(|cx| crate::updates::force(None, cx));
 
     // Live re-render: swap the Config global, as HELM-7's reload will.
     cx.update(|cx| {

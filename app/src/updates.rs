@@ -1,5 +1,5 @@
 //! Whether a newer release is out (HELM-52): asks GitHub shortly after launch,
-//! then about daily, and tells the settings window. Installs nothing.
+//! then about daily, and tells the settings window and the menu bar. Installs nothing.
 //!
 //! The request says nothing about this Mac or its Hwyl, and only a version
 //! number is taken from the answer. A check that fails is logged, no more.
@@ -215,7 +215,20 @@ pub fn available(cx: &App) -> Option<Version> {
     cx.try_global::<Updates>()?.newer_than(Version::current())
 }
 
+/// What every "Update" does, wherever it is: for now, opens the newer version's
+/// page.
+pub fn update(cx: &mut App) {
+    if let Some(version) = available(cx) {
+        cx.open_url(&version.release_url());
+    }
+}
+
 /// Call `f` when a check has answered.
+pub fn on_answer(cx: &mut App, f: impl FnMut(&mut App) + 'static) {
+    cx.observe_global::<Updates>(f).detach();
+}
+
+/// The same, for as long as a view lives.
 pub fn observe<V: 'static>(
     cx: &mut gpui_kit::Context<V>,
     f: impl FnMut(&mut V, &mut gpui_kit::Context<V>) + 'static,

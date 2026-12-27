@@ -34,7 +34,7 @@ Click each **Allow** button, then turn on Hwyl in the list that opens in System 
 
 Hwyl doesn't save or send what you type.
 
-To have Hwyl start with your Mac, turn on **Launch at login** in Settings.
+To have Hwyl start with your Mac, open Settings, click the sliders button at the top right, and turn on **Launch at login**.
 
 ## Shortcuts
 
@@ -88,7 +88,7 @@ Leave out anything you don't want to change. If the file has a mistake in it, Hw
 
 ## Update
 
-Hwyl checks for a new version about once a day, and says so at the top of Settings when there is one. To update with Homebrew, again with the full name, so that it looks for the newest version:
+Hwyl checks for a new version about once a day, and offers **Update** when there is one: at the top of Settings, and in the menu bar icon's menu. It opens the new version's page. To update with Homebrew, again with the full name, so that it looks for the newest version:
 
 ```sh
 brew upgrade --cask ChristienGuy/tap/hwyl
@@ -108,7 +108,7 @@ brew uninstall --zap --cask hwyl
 
 If your settings file is a link to one kept elsewhere, only the link goes.
 
-Without Homebrew: turn off **Launch at login** in Settings, quit Hwyl from its menu bar icon, and drag it from Applications to the Trash. To remove its settings too, choose Go > Go to Folder in Finder for each of these, and drag it to the Trash:
+Without Homebrew: turn off **Launch at login** behind the sliders button in Settings, quit Hwyl from its menu bar icon, and drag it from Applications to the Trash. To remove its settings too, choose Go > Go to Folder in Finder for each of these, and drag it to the Trash:
 
 - `~/.config/hwyl`
 - `~/Library/Application Support/me.chrisguy.hwyl`
@@ -128,8 +128,8 @@ If you've already deleted Hwyl, restart your Mac.
 
 ## Privacy
 
-About once a day, Hwyl asks GitHub what the latest version is. The request holds nothing that identifies you or your Mac, though GitHub sees your internet address, as any website does. To stop that, turn off **Check for updates** in Settings. Hwyl sends nothing else.
+About once a day, Hwyl asks GitHub what the latest version is. The request holds nothing that identifies you or your Mac, though GitHub sees your internet address, as any website does. To stop that, click the sliders button in Settings and turn off **Check for updates**. Hwyl sends nothing else.
 
 ## Report a problem
 
-[Open an issue](https://github.com/ChristienGuy/homebrew-tap/issues/new) and say what you pressed, what happened and what you expected. Add your macOS version and Hwyl's, shown at the top right of Settings.
+[Open an issue](https://github.com/ChristienGuy/homebrew-tap/issues/new) and say what you pressed, what happened and what you expected. Add your macOS version and Hwyl's, which is behind the sliders button in Settings.

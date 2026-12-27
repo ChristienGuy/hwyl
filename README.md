@@ -10,7 +10,7 @@ Tracked in Miniban project `helm`.
 
 `~/.config/hwyl/config.toml`, or the file named by `$HWYL_CONFIG`. If there's no such file at launch and Helm (this app's old name) left one in `~/.config/helm/config.toml`, its settings are carried over. Permissions and Launch at login aren't: macOS ties them to the app, so set them again.
 
-Shortly after launch, then about once a day, Hwyl asks GitHub whether a newer version is out, and says so in the settings window. It installs nothing: `brew upgrade` does. The request carries no version or ID. Turn it off in the settings window, or with `check-for-updates = false` at the top of the file. It's also off after a launch where the file has an error, until that is fixed. Development builds ask only the URL in `$HWYL_UPDATE_URL`, if set.
+Shortly after launch, then about once a day, Hwyl asks GitHub whether a newer version is out, and if so shows an Update button in the settings window and "Update Hwyl" in the menu bar menu. Both open the release page (`updates::update`). It installs nothing: `brew upgrade` does. The request carries no version or ID. Turn it off behind the settings window's sliders button, or with `check-for-updates = false` at the top of the file. It's also off after a launch where the file has an error, until that is fixed. Development builds ask only the URL in `$HWYL_UPDATE_URL`, if set.
 
 ## Build
 
