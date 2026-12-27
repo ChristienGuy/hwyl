@@ -1,4 +1,4 @@
-//! Launch at login via `SMAppService.mainAppService` (macOS 13+).
+//! Launch at login via `SMAppService.mainAppService`.
 //!
 //! Registers the running app bundle itself, so it only works from an `.app`
 //! (see [`available`]). A signed bundle that has never registered also
