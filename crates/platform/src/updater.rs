@@ -757,7 +757,7 @@ fn needs_password() -> Option<fn() -> bool> {
 define_class!(
     /// Sparkle's `SPUUserDriver` and `SPUUpdaterDelegate`. The user driver's methods are only used
     /// for what the silent path can't do: an app that takes an administrator to replace, and a
-    /// feed whose signature has been wrong for weeks. See "Lost keys" in CONTRIBUTING.md.
+    /// feed whose signature has been wrong for weeks. See "Lost keys" in docs/releasing.md.
     // SAFETY: NSObject has no subclassing rules, and Driver doesn't implement Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
