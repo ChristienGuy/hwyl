@@ -112,9 +112,9 @@ stories-check:
 stories-accept:
     cargo run -q -p storybook --features snapshot -- --accept
 
-# Clear Caps Lock -> Hyper remapping (if Hwyl died while remapped)
+# Clear Hwyl's Caps Lock remap (if Hwyl died while remapped). Other key remaps stay
 restore-caps:
-    hidutil property --set '{"UserKeyMapping":[]}'
+    cargo run -q -p hwyl -- --restore-caps
 
 # Regenerate the menu-bar icon PNGs from scripts/make-icon.swift
 icon-menu-bar:
