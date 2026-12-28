@@ -20,20 +20,19 @@
 //! let (changed, mut changes) = futures::channel::mpsc::unbounded();
 //! let recording = chord_keys.clone();
 //! let updater = Updater::start(Options {
-//!     checks: config.check_for_updates,
-//!     automatic: config.update_automatically,
+//!     switches: Switches {
+//!         checks: config.check_for_updates,
+//!         automatic: config.update_automatically,
+//!     },
 //!     not_now: Box::new(move || recording.get().recording),
 //!     on_change: Box::new(move || drop(changed.unbounded_send(()))),
 //! });
 //! // `None`: keep today's check, and open the release page.
-//! // Some: on each change, show `updater.status()`; the button calls `updater.install()`.
+//! // Some: on each change, show `updater.status()`, and say so if `updater.take_failure()` gives
+//! // one. The button calls `updater.install()`, and a changed config `updater.set(switches)`.
 //! ```
-//!
-//! Failing twice in a row can look like no change: `Failed`, `Working` and `Failed` again, before
-//! the app looks. `on_change` is still called, and [`Updater::failures`] has gone up.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::fmt;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -78,14 +77,20 @@ pub enum Status {
     Failed(String),
 }
 
-pub struct Options {
+/// What people choose in settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Switches {
     /// Look for updates daily, and show them.
     pub checks: bool,
     /// Install them too, while nobody is using the Mac. Needs `checks`.
     pub automatic: bool,
+}
+
+pub struct Options {
+    pub switches: Switches,
     /// Whether an automatic restart has to wait. Asked right before one.
     pub not_now: Box<dyn Fn() -> bool>,
-    /// `status`, `failures` or `needs_click` has changed.
+    /// `status` or `needs_click` has changed, or there is a failure to take.
     pub on_change: Box<dyn Fn()>,
 }
 
@@ -127,19 +132,16 @@ enum End {
 
 #[derive(Debug, Default)]
 struct State {
-    checks: bool,
-    automatic: bool,
+    switches: Switches,
     status: Status,
-    /// How often an update they asked for has failed.
-    failures: usize,
+    /// The version they asked for that failed, until the app takes it.
+    failure: Option<String>,
     /// The newest version Sparkle found, shown or not.
     found: Option<String>,
     /// That one never goes in by itself.
     needs_click: bool,
     /// Between asking Sparkle to check and it being done.
     busy: bool,
-    /// They asked for this check, so they get to see what it finds.
-    asked: bool,
     /// They asked for the update.
     wanted: bool,
     /// This check found one, and was told to stop there.
@@ -172,7 +174,7 @@ impl State {
     /// Shows the update there is, if they want to see it.
     fn tell(&mut self) {
         if self.status == Status::None
-            && (self.checks || self.asked)
+            && self.switches.checks
             && let Some(version) = &self.found
         {
             self.status = Status::Available(version.clone());
@@ -188,16 +190,6 @@ impl State {
         // Until it has succeeded.
         self.last = Some((now, RETRY));
         Some(Do::Check)
-    }
-
-    /// They asked for a check.
-    fn ask(&mut self, now: SystemTime) -> Option<Do> {
-        self.asked = true;
-        self.tell();
-        let action = self.check(now);
-        // One that is ready is the answer.
-        self.asked = self.busy;
-        action
     }
 
     /// Checks again first, so that it is the newest they get.
@@ -242,7 +234,7 @@ impl State {
             self.status = Status::None;
             self.tell();
         }
-        let go_on = self.wanted || (self.automatic && self.checks && alone);
+        let go_on = self.wanted || (self.switches.automatic && self.switches.checks && alone);
         self.let_go = !go_on;
         go_on
     }
@@ -259,7 +251,6 @@ impl State {
     /// Whatever Sparkle had ready is gone too: it only ends then if its installer did.
     fn finished(&mut self, end: End, now: SystemTime) -> Option<Do> {
         self.busy = false;
-        self.asked = false;
         self.installing = false;
         self.ready = false;
         let restarting = self.restarting.take().is_some();
@@ -292,8 +283,8 @@ impl State {
     fn failed(&mut self) {
         self.wanted = false;
         if let Some(version) = self.version() {
-            self.status = Status::Failed(version);
-            self.failures += 1;
+            self.status = Status::Failed(version.clone());
+            self.failure = Some(version);
         }
     }
 
@@ -305,14 +296,14 @@ impl State {
         {
             self.failed();
         }
-        if !self.checks {
+        if !self.switches.checks {
             return None;
         }
         if self.ready {
             let waited = self
                 .restarting
                 .is_none_or(|since| passed(since, RETRY, now));
-            if self.automatic && !self.wanted && waited && free {
+            if self.switches.automatic && !self.wanted && waited && free {
                 self.restarting = Some(now);
                 return Some(Do::Restart);
             }
@@ -324,22 +315,22 @@ impl State {
         due.then(|| self.check(now)).flatten()
     }
 
-    fn set_checks(&mut self, on: bool, now: SystemTime) -> Option<Do> {
-        self.checks = on;
-        if on {
-            self.tell();
-        } else if !self.wanted {
-            self.status = Status::None;
+    fn set(&mut self, switches: Switches, now: SystemTime) -> Option<Do> {
+        let was = std::mem::replace(&mut self.switches, switches);
+        if switches == was {
+            return None;
         }
-        self.tick(now, false)
-    }
-
-    fn set_automatic(&mut self, on: bool, now: SystemTime) -> Option<Do> {
-        if on && !self.automatic && self.found.is_some() {
+        if switches.automatic && !was.automatic && self.found.is_some() {
             // Get that one now, not tomorrow.
             self.last = None;
         }
-        self.automatic = on;
+        if switches.checks {
+            self.tell();
+        } else if was.checks && !self.wanted {
+            // Only when switched: what came of an install since then stays.
+            self.status = Status::None;
+        }
+        // Both are set by now, so this begins no check that either rules out.
         self.tick(now, false)
     }
 }
@@ -417,6 +408,8 @@ struct Inner {
     on_change: Box<dyn Fn()>,
     /// Unset in a pretend one.
     sparkle: OnceCell<Sparkle>,
+    /// How often a pretend one would have asked it to check.
+    pretend_checks: Cell<usize>,
     /// Quits, installs and reopens. Can be called again if the app didn't quit.
     install: RefCell<Option<Install>>,
     /// Tests can't wait for this Mac to be unused.
@@ -432,14 +425,21 @@ struct Sparkle {
 impl Inner {
     fn act(&self, f: impl FnOnce(&mut State) -> Option<Do>) {
         let mut state = self.state.borrow_mut();
-        let before = (state.status.clone(), state.failures, state.needs_click);
+        let seen = |state: &State| {
+            (
+                state.status.clone(),
+                state.failure.clone(),
+                state.needs_click,
+            )
+        };
+        let before = seen(&state);
         let mut action = f(&mut state);
         if action == Some(Do::Check) && !self.start_check() {
             log::warn!("updates: Sparkle is busy");
             state.finished(End::Failed, SystemTime::now());
             action = None;
         }
-        let changed = (state.status.clone(), state.failures, state.needs_click) != before;
+        let changed = seen(&state) != before;
         drop(state);
         if action == Some(Do::Restart) {
             log::info!("updates: restarting to install");
@@ -457,6 +457,7 @@ impl Inner {
     /// Asks Sparkle to check. It answers later, never within this call.
     fn start_check(&self) -> bool {
         let Some(sparkle) = self.sparkle.get() else {
+            self.pretend_checks.set(self.pretend_checks.get() + 1);
             return true;
         };
         // SAFETY: SPUUpdater.h. Main thread: `Inner` can't leave it.
@@ -504,8 +505,7 @@ impl Updater {
     /// that it is working.
     pub fn pretend(status: Status, on_change: Box<dyn Fn()>) -> Self {
         let options = Options {
-            checks: false,
-            automatic: false,
+            switches: Switches::default(),
             not_now: Box::new(|| true),
             on_change,
         };
@@ -542,16 +542,21 @@ impl Updater {
         });
     }
 
+    /// How often a pretend one would have sent a request.
+    pub fn pretend_checks(&self) -> usize {
+        self.0.pretend_checks.get()
+    }
+
     fn new(options: Options) -> Self {
         Self(Rc::new(Inner {
             state: RefCell::new(State {
-                checks: options.checks,
-                automatic: options.automatic,
+                switches: options.switches,
                 ..State::default()
             }),
             not_now: options.not_now,
             on_change: options.on_change,
             sparkle: OnceCell::new(),
+            pretend_checks: Cell::new(0),
             install: RefCell::new(None),
             look: Cell::new(Use::now),
         }))
@@ -637,20 +642,15 @@ impl Updater {
         self.0.state.borrow().status.clone()
     }
 
-    /// How often an update they asked for has failed since the app started.
-    pub fn failures(&self) -> usize {
-        self.0.state.borrow().failures
+    /// The version of an update they asked for, if it has failed since this was last called.
+    pub fn take_failure(&self) -> Option<String> {
+        self.0.state.borrow_mut().failure.take()
     }
 
     /// Whether the update there is only goes in with `install`, even if `automatic`: replacing the
     /// app takes an administrator's password, or the feed isn't signed as it should be.
     pub fn needs_click(&self) -> bool {
         self.0.state.borrow().needs_click
-    }
-
-    /// Looks for an update now, and shows it, whatever the settings.
-    pub fn check(&self) {
-        self.0.act(|state| state.ask(SystemTime::now()));
     }
 
     /// Installs the update there is, and restarts the app.
@@ -666,8 +666,8 @@ impl Updater {
     /// replaces it: the old version may open meanwhile, only to be told to quit and stay closed.
     ///
     /// Doesn't ask `not_now` or wait for the Mac to be unused, as `install` doesn't. It fails like
-    /// `install`: `Failed` and one more in `failures`, at once if the installer has died, or after
-    /// two minutes if the app hasn't quit. They still want their restart then: call this again.
+    /// `install`, at once if the installer has died, or after two minutes if the app hasn't quit.
+    /// They still want their restart then: call this again.
     ///
     /// An ordinary quit has the same race, but only with someone who opens the app again before the
     /// installer is done. That takes a moment once an update is ready, and seconds just before.
@@ -682,25 +682,16 @@ impl Updater {
         restarts
     }
 
-    /// On: also gets an update that is already known. Off: one that is already downloaded still
-    /// goes in when the app quits.
-    pub fn set_automatic(&self, on: bool) {
-        self.0
-            .act(|state| state.set_automatic(on, SystemTime::now()));
-    }
-
-    /// Off hides a known update, and what a check under way finds. What they asked for goes on:
-    /// `install` ends in `Working`, `Failed` or, without the password, `Available`; `check` still
-    /// answers. A download already running finishes, and goes in when the app quits. On shows a
-    /// known update again, and checks if the last one was over a day ago.
-    pub fn set_checks(&self, on: bool) {
-        self.0.act(|state| state.set_checks(on, SystemTime::now()));
-    }
-}
-
-impl fmt::Debug for Updater {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.state.borrow().fmt(f)
+    /// Call it with what is chosen now, whatever changed, if anything.
+    ///
+    /// `checks` off sends no request, and hides a known update and what a check under way finds.
+    /// What they asked for goes on: `install` ends in `Working`, `Failed` or, without the password,
+    /// `Available`. On shows a known update again, and checks if the last one was over a day ago.
+    ///
+    /// `automatic` on also gets an update that is already known. With either off, one that is
+    /// already downloading or downloaded still goes in when the app quits.
+    pub fn set(&self, switches: Switches) {
+        self.0.act(|state| state.set(switches, SystemTime::now()));
     }
 }
 
@@ -1037,8 +1028,7 @@ mod tests {
         fn new(checks: bool, automatic: bool) -> Self {
             Self {
                 state: State {
-                    checks,
-                    automatic,
+                    switches: Switches { checks, automatic },
                     ..State::default()
                 },
                 now: SystemTime::now(),
@@ -1080,19 +1070,23 @@ mod tests {
             self.state.found(version.to_owned(), true)
         }
 
-        fn ask(&mut self) {
-            let action = self.state.ask(self.now);
+        fn set(&mut self, switches: Switches) {
+            let action = self.state.set(switches, self.now);
             self.did(action);
         }
 
-        fn set_checks(&mut self, on: bool) {
-            let action = self.state.set_checks(on, self.now);
-            self.did(action);
+        fn set_checks(&mut self, checks: bool) {
+            self.set(Switches {
+                checks,
+                ..self.state.switches
+            });
         }
 
-        fn set_automatic(&mut self, on: bool) {
-            let action = self.state.set_automatic(on, self.now);
-            self.did(action);
+        fn set_automatic(&mut self, automatic: bool) {
+            self.set(Switches {
+                automatic,
+                ..self.state.switches
+            });
         }
 
         /// One that isn't gone on with.
@@ -1120,8 +1114,10 @@ mod tests {
         let changes = Rc::new(Cell::new(0));
         let count = changes.clone();
         let updater = Updater::pretend(Status::None, Box::new(move || count.set(count.get() + 1)));
-        updater.set_checks(true);
-        updater.set_automatic(true);
+        updater.set(Switches {
+            checks: true,
+            automatic: true,
+        });
         let find = |alone| {
             updater.pretend_next(Pretend::Found {
                 version: "2.0.0".to_owned(),
@@ -1261,7 +1257,7 @@ mod tests {
         fake.did(action);
         assert!(restarts);
         fake.finished(End::Canceled);
-        assert_eq!(fake.state.failures, 1);
+        assert_eq!(fake.state.failure.as_deref(), Some("2.0.0"));
         assert_eq!(fake.state.status, failed("2.0.0"));
         assert_eq!(fake.state.restart(fake.now), (false, None));
     }
@@ -1365,23 +1361,44 @@ mod tests {
         assert_eq!(fake.state.status, available("2.0.0"));
     }
 
+    /// From any two switches to any others, with an update known, soon after a check and a day on.
     #[test]
-    fn a_check_they_asked_for_answers_whatever_the_settings() {
-        let mut fake = Fake::new(false, true);
-        fake.ask();
-        assert_eq!(fake.checks, 1);
-        fake.set_checks(false);
-        assert!(!fake.found("2.0.0"));
-        assert_eq!(fake.state.status, available("2.0.0"));
-        fake.finished(End::Fine);
-        assert_eq!(fake.state.status, available("2.0.0"));
-        // Joins one that has already found it.
-        let mut fake = Fake::new(true, false);
-        fake.tick(MINUTE, false);
-        fake.set_checks(false);
-        fake.found("2.0.0");
-        fake.ask();
-        assert_eq!((fake.checks, &fake.state.status), (1, &available("2.0.0")));
+    fn every_change_of_the_switches() {
+        let all = [(false, false), (false, true), (true, false), (true, true)]
+            .map(|(checks, automatic)| Switches { checks, automatic });
+        for (was, to) in all.iter().flat_map(|was| all.map(|to| (*was, to))) {
+            for due in [false, true] {
+                let mut fake = Fake::finds("2.0.0");
+                fake.state.switches = was;
+                fake.state.status = Status::None;
+                fake.state.tell();
+                if due {
+                    fake.now += DAILY;
+                }
+                fake.set(to);
+                let gets_it = to.automatic && !was.automatic;
+                let checks = to != was && to.checks && (due || gets_it);
+                let shown = if to.checks {
+                    available("2.0.0")
+                } else {
+                    Status::None
+                };
+                assert_eq!(
+                    (fake.checks - 1, &fake.state.status),
+                    (usize::from(checks), &shown),
+                    "{was:?} to {to:?}, due: {due}"
+                );
+                // The same again, as when something else in the config changes.
+                fake.finished(End::Failed);
+                fake.now += DAILY;
+                let before = fake.checks;
+                fake.set(to);
+                assert_eq!(fake.checks, before);
+                // Off stays off.
+                fake.tick(DAILY, true);
+                assert_eq!(fake.checks > before, to.checks);
+            }
+        }
     }
 
     #[test]
@@ -1397,6 +1414,9 @@ mod tests {
             assert!(fake.found("2.0.0"));
             fake.finished(end);
             assert_eq!(fake.state.status, status);
+            // Checks were off already.
+            fake.set_automatic(true);
+            assert_eq!((fake.checks, &fake.state.status), (2, &status));
         }
     }
 
@@ -1549,15 +1569,15 @@ mod tests {
             assert_eq!(fake.state.restart(fake.now), restart);
             fake.tick(QUITTING, false);
             assert_eq!(
-                (&fake.state.status, fake.state.failures),
-                (&failed("2.0.0"), 1)
+                (&fake.state.status, fake.state.failure.take()),
+                (&failed("2.0.0"), Some("2.0.0".to_owned()))
             );
             assert_eq!(fake.state.restart(fake.now), restart);
             // The installer dies: the app can restart itself.
             fake.finished(End::Failed);
             assert_eq!(
-                (&fake.state.status, fake.state.failures),
-                (&failed("2.0.0"), 2)
+                (&fake.state.status, fake.state.failure.take()),
+                (&failed("2.0.0"), Some("2.0.0".to_owned()))
             );
             assert_eq!(fake.state.restart(fake.now), (false, None));
             assert_eq!(fake.checks, 1);
@@ -1635,8 +1655,10 @@ mod tests {
         let ((restarts, restart), (changes, change)) = (count(), count());
         let not_now = not_now.clone();
         let updater = Updater::new(Options {
-            checks: true,
-            automatic: true,
+            switches: Switches {
+                checks: true,
+                automatic: true,
+            },
             not_now: Box::new(move || not_now.get()),
             on_change: Box::new(change),
         });
@@ -1684,10 +1706,12 @@ mod tests {
         };
         fail();
         let before = (updater.status(), changes.get());
-        assert_eq!((&before.0, updater.failures()), (&failed("2.0.0"), 1));
+        assert_eq!(before.0, failed("2.0.0"));
+        assert_eq!(updater.take_failure().as_deref(), Some("2.0.0"));
+        assert_eq!(updater.take_failure(), None);
         fail();
-        assert_eq!(updater.status(), before.0);
-        assert_eq!((changes.get(), updater.failures()), (before.1 + 1, 2));
+        assert_eq!((updater.status(), changes.get()), (before.0, before.1 + 1));
+        assert_eq!(updater.take_failure().as_deref(), Some("2.0.0"));
     }
 
     #[derive(Debug)]
@@ -1878,19 +1902,24 @@ mod tests {
             available("2.0.0"),
             Box::new(move || count.set(count.get() + 1)),
         );
-        updater.set_automatic(true);
-        assert_eq!(changes.get(), 0);
+        updater.set(Switches {
+            checks: false,
+            automatic: true,
+        });
+        assert_eq!((changes.get(), updater.pretend_checks()), (0, 0));
         updater.install();
         assert_eq!(updater.status(), working("2.0.0"));
-        assert_eq!(changes.get(), 1);
+        assert_eq!((changes.get(), updater.pretend_checks()), (1, 1));
     }
 
     #[test]
     fn there_is_none_outside_a_release() {
         assert!(
             Updater::start(Options {
-                checks: true,
-                automatic: true,
+                switches: Switches {
+                    checks: true,
+                    automatic: true,
+                },
                 not_now: Box::new(|| false),
                 on_change: Box::new(|| {}),
             })
