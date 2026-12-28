@@ -11,7 +11,8 @@ root="$PWD"
 sandbox="$(mktemp -d)"
 trap 'rm -rf "$sandbox"' EXIT
 
-export APP_NAME=Hwyl TAP_REPO=ChristienGuy/homebrew-tap
+export APP_NAME=Hwyl REPO=ChristienGuy/hwyl TAP_REPO=ChristienGuy/homebrew-tap
+export FEED_URL=https://example.com/latest/appcast.xml
 export GITHUB="$sandbox/github" REMOTE="$sandbox/tap.git"
 PERSONAL=someone@personal.example
 EMAIL=42+ChristienGuy@users.noreply.github.com
@@ -32,8 +33,8 @@ stubs="$sandbox/stubs"
 mkdir "$stubs"
 stub() { cat > "$stubs/$1"; chmod +x "$stubs/$1"; }
 
-# $GITHUB/release holds the release: draft or public in `state`, and the DMG. $GITHUB/latest is the
-# tag of the latest one.
+# $GITHUB/release holds the release: draft or public in `state`, the commit in `target`, the DMG and
+# the feed. $GITHUB/latest is the tag of the latest one, $GITHUB/tag that of a tag in the main repo.
 stub gh <<'END'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -45,43 +46,48 @@ digest() {
 }
 flag() { grep -qF -- " $1 " <<<" $args "; }
 args="$*"
-publish() { echo public > "$release/state"; git --git-dir="$REMOTE" tag "$1"; }
+publish() { echo public > "$release/state"; echo "$1" > "$GITHUB/tag"; }
 attach() {
-    cp "$1" "$release/"
+    cp "$@" "$release/"
     if [ -e "$GITHUB/corrupt-upload" ]; then rm "$GITHUB/corrupt-upload"; echo more >> "$release/$DMG_NAME"; fi
 }
 case "$1 $2" in
     "repo view")
-        if [ -e "$GITHUB/no-tap" ]; then
+        if [ "$3" = "$TAP_REPO" ] && [ -e "$GITHUB/no-tap" ]; then
             echo "GraphQL: Could not resolve to a Repository with the name '$3'. (repository)" >&2; exit 1
         fi
-        cat "$GITHUB/tap" ;;
+        if [ "$3" = "$TAP_REPO" ]; then cat "$GITHUB/tap"; else cat "$GITHUB/repo"; fi ;;
     "api user") echo "ChristienGuy 42" ;;
+    "api repos/$REPO/compare/HEAD...1234567890abcdef")
+        if ! [ -e "$GITHUB/compare" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+        cat "$GITHUB/compare" ;;
+    "api repos/$REPO/git/ref/tags/"*)
+        if [ -e "$GITHUB/fail-tags" ]; then echo "gh: Server Error (HTTP 500)" >&2; exit 1; fi
+        if [ "$(cat "$GITHUB/tag" 2>/dev/null)" != "${2##*/}" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+        echo "{}" ;;
     "release view")
         if [ "$3" = -R ]; then
             if [ -e "$GITHUB/latest" ]; then cat "$GITHUB/latest"; exit; fi
             echo "release not found" >&2; exit 1
         fi
         if ! [ -d "$release" ]; then echo "release not found" >&2; exit 1; fi
-        case "$*" in
-            *isDraft*)
-                if [ "$(cat "$release/state")" = draft ]; then draft=true; else draft=false; fi
-                echo "$draft $(digest "$DMG_NAME")" ;;
-            *) digest "$DMG_NAME" ;;
-        esac ;;
+        if [ "$(cat "$release/state")" = draft ]; then draft=true; else draft=false; fi
+        echo "$draft $(digest "$DMG_NAME") $(digest appcast.xml)" ;;
     "release create")
         fail_once create
         mkdir "$release"
         if flag --draft; then echo draft > "$release/state"; else publish "$3"; fi
+        while [ "$1" != --target ]; do shift; done
+        echo "$2" > "$release/target"
         fail_once upload
-        attach "${*: -1}" ;;
+        attach "${@: -2}" ;;
     "release upload")
         if [ -e "$release/$DMG_NAME" ] && ! flag --clobber; then
             echo "asset under the same name already exists: [$DMG_NAME]" >&2; exit 1
         fi
-        attach "${*: -1}" ;;
+        attach "${@: -2}" ;;
     "release edit")
-        fail_once edit
+        if flag --latest; then fail_once latest; else fail_once edit; fi
         if flag --draft=false; then publish "$3"; fi
         if flag --latest; then echo "$3" > "$GITHUB/latest"; fi ;;
     *) echo "stub gh: unexpected: $*" >&2; exit 1 ;;
@@ -92,10 +98,16 @@ stub curl <<'END'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "curl ${*: -1}" >> "$GITHUB/calls"
-if [ -e "$GITHUB/fail-download" ] || [ "$(cat "$GITHUB/release/state")" != public ]; then exit 22; fi
+url="${*: -1}"
+if [ -e "$GITHUB/fail-${url##*/}" ] || [ "$(cat "$GITHUB/release/state")" != public ]; then exit 22; fi
+if [ "$url" = "$FEED_URL" ]; then
+    if [ -e "$GITHUB/fail-feed" ] || ! [ -e "$GITHUB/latest" ]; then exit 22; fi
+elif [ "$url" != "https://github.com/$REPO/releases/download/$(cat "$GITHUB/tag")/${url##*/}" ]; then
+    exit 22
+fi
 while [ "$1" != --output ]; do shift; done
-cp "$GITHUB/release/$DMG_NAME" "$2"
-if [ -e "$GITHUB/bad-download" ]; then echo more >> "$2"; fi
+cp "$GITHUB/release/${url##*/}" "$2"
+if [ -e "$GITHUB/bad-${url##*/}" ]; then echo more >> "$2"; fi
 END
 
 stub spctl <<'END'
@@ -140,8 +152,8 @@ status() { if [ "$1" -eq 0 ]; then echo ok; else echo stopped; fi; }
 # feed <key> [version] [size] [another key for the DMG] [sed script]: the update feed in $files, signed
 feed() {
     (cd "$root" && scripts/appcast.sh "${2:-$version}" __SIGNATURE__ \
-        "${3:-$(stat -f %z "$sandbox/repo/$dist/$DMG_NAME")}" 15.0) | sed "${5:-}" > "$files/tap/appcast.xml"
-    "$sandbox/sign" "$1" "${4:-$1}" "$dist/$DMG_NAME" "$files/tap/appcast.xml"
+        "${3:-$(stat -f %z "$sandbox/repo/$dist/$DMG_NAME")}" 15.0) | sed "${5:-}" > "$files/appcast.xml"
+    "$sandbox/sign" "$1" "${4:-$1}" "$dist/$DMG_NAME" "$files/appcast.xml"
 }
 
 # A finished release of $1, as release.sh leaves it, and a tap holding a README.
@@ -160,12 +172,14 @@ setup() {
     echo "$version" > "$files/version"
     echo 1234567890abcdef > "$files/commit"
     echo "$sha" > "$files/sha256"
-    echo "the guide" > "$files/tap/README.md"
+    echo "the page" > "$files/tap/README.md"
     (cd "$root" && scripts/cask.sh "$version" "$sha" 15.0) > "$files/tap/Casks/hwyl.rb"
     feed "$OUR_KEY" > "$files/public-key"
     echo me.chrisguy.hwyl > "$files/bundle-id"
     echo 15.0 > "$files/min-macos"
     printf '%s\n' PUBLIC false ADMIN "$REMOTE" > "$GITHUB/tap"
+    printf '%s\n' PUBLIC false ADMIN "not to be cloned" > "$GITHUB/repo"
+    echo behind > "$GITHUB/compare"
     git init --quiet --bare "$REMOTE"
     git init --quiet "$sandbox/seed"
     echo hello > "$sandbox/seed/README.md"
@@ -191,8 +205,9 @@ published() {
     [ "$(cat "$GITHUB/release/state" 2>/dev/null)" = public ] || fail "release isn't public"
     [ "$(cat "$GITHUB/latest" 2>/dev/null)" = "v$version" ] || fail "release isn't the latest"
     [ "$(in_tap Casks/hwyl.rb)" = "$(cat "$files/tap/Casks/hwyl.rb")" ] || fail "cask isn't in the tap"
-    [ "$(in_tap appcast.xml)" = "$(cat "$files/tap/appcast.xml")" ] || fail "update feed isn't in the tap"
-    [ "$(in_tap README.md)" = "the guide" ] || fail "guide isn't in the tap"
+    cmp -s "$GITHUB/release/appcast.xml" "$files/appcast.xml" || fail "update feed isn't in the release"
+    [ "$(cat "$GITHUB/release/target")" = 1234567890abcdef ] || fail "the tag isn't on the commit it was built from"
+    [ "$(in_tap README.md)" = "the page" ] || fail "the tap's page isn't in it"
     [ "$(in_tap LICENSE)" = theirs ] || fail "the tap's own file is gone"
     [ "$(git --git-dir="$REMOTE" log -1 --format='%ae %ce' main)" = "$EMAIL $EMAIL" ] || fail "wrong author"
     if grep -qF "$PERSONAL" <<<"$(git --git-dir="$REMOTE" log --format='%an %ae %cn %ce %B' main)"; then
@@ -205,17 +220,22 @@ untouched() {
     old_cask
 }
 still_draft() { [ "$(cat "$GITHUB/release/state")" = draft ] || fail "release went public too early"; }
-old_cask() { [ -z "$(in_tap Casks/hwyl.rb)$(in_tap appcast.xml)" ] || fail "changed the tap"; }
+old_cask() { [ -z "$(in_tap Casks/hwyl.rb)" ] || fail "changed the tap"; }
+not_offered() { [ ! -e "$GITHUB/latest" ] || fail "apps are offered it too early"; }
 
 # --- Publishing ---
 
 setup "publishes the release, then the cask"
-publish "$version" ok "git tag v0.2.0 1234567890abcdef"
+publish "$version" ok
 published
-[ "$(grep -nE 'release edit|^curl' "$GITHUB/calls" | cut -d: -f2 | cut -d' ' -f1 | tr '\n' ' ')" = "gh curl " ] ||
-    fail "didn't check the download after publishing"
+downloads="https://github.com/ChristienGuy/hwyl/releases/download/v0.2.0"
+[ "$(grep -E 'release edit|^curl' "$GITHUB/calls")" = "gh release edit v0.2.0 -R ChristienGuy/hwyl --draft=false --latest=false
+curl $downloads/$DMG_NAME
+curl $downloads/appcast.xml
+gh release edit v0.2.0 -R ChristienGuy/hwyl --latest
+curl $FEED_URL" ] || fail "didn't check the downloads before offering them to apps"
 for shown in "file     $PWD/$dist/$DMG_NAME" "sha256   $sha" "+  version \"0.2.0\"" "$EMAIL" \
-    "brew install --cask ChristienGuy/tap/hwyl" "brew upgrade --cask ChristienGuy/tap/hwyl" "+the guide"; do
+    "brew install --cask ChristienGuy/tap/hwyl" "brew upgrade --cask ChristienGuy/tap/hwyl" "+the page"; do
     grep -qF -- "$shown" "$sandbox/out" || fail "didn't show: $shown"
 done
 
@@ -243,11 +263,12 @@ done
 
 # --- Going on after a failure ---
 
-for step in create upload edit; do
+for step in create upload edit latest; do
     setup "$step fails, then goes on"
     touch "$GITHUB/fail-$step"
     publish "$version" stopped
-    if [ "$step" != create ]; then still_draft; fi
+    case $step in upload | edit) still_draft ;; esac
+    not_offered
     old_cask
     publish "$version" ok
     published
@@ -255,19 +276,28 @@ done
 
 setup "upload arrives damaged, then goes on"
 touch "$GITHUB/corrupt-upload"
-publish "$version" stopped "GitHub has another file"
+publish "$version" stopped "GitHub has other files"
 still_draft
 old_cask
 publish "$version" ok
 published
 
 setup "download isn't there yet, then goes on"
-touch "$GITHUB/fail-download"
-publish "$version" stopped "The tap still has the old cask and feed"
+touch "$GITHUB/fail-$DMG_NAME"
+publish "$version" stopped "still have the version before"
 old_cask
-rm "$GITHUB/fail-download"
+not_offered
+rm "$GITHUB/fail-$DMG_NAME"
 publish "$version" ok "is out already"
 published
+
+setup "apps can't get the feed yet, then they can"
+touch "$GITHUB/fail-feed"
+publish "$version" stopped "The release and the cask are out."
+published
+publish "" stopped "The release and the cask are out."
+rm "$GITHUB/fail-feed"
+publish "" ok "already published"
 
 setup "push fails, then goes on"
 printf '#!/bin/sh\nexit 1\n' > "$REMOTE/hooks/pre-receive"
@@ -275,15 +305,18 @@ chmod +x "$REMOTE/hooks/pre-receive"
 publish "$version" stopped
 old_cask
 rm "$REMOTE/hooks/pre-receive"
-publish "$version" ok
+publish "$version" ok "apps are offered this version already"
 published
 
 # --- Refusals ---
 
-setup "download differs"
-touch "$GITHUB/bad-download"
-publish "$version" stopped "isn't the DMG this published"
-old_cask
+for file in Hwyl-0.2.0.dmg appcast.xml; do
+    setup "download differs: $file"
+    touch "$GITHUB/bad-$file"
+    publish "$version" stopped "isn't what this published"
+    old_cask
+    not_offered
+done
 
 setup "only a dry run"
 mv "$dist/$DMG_NAME" "$dist/Hwyl-$version-dry-run.dmg"
@@ -320,7 +353,7 @@ publish "$version" stopped "isn't for version"
 untouched
 
 setup "no update feed"
-rm "$files/tap/appcast.xml"
+rm "$files/appcast.xml"
 publish "$version" stopped "appcast.xml is missing"
 untouched
 
@@ -335,12 +368,12 @@ publish "$version" stopped "$DMG_NAME isn't signed with the private key"
 untouched
 
 setup "feed changed after signing"
-sed -i '' 's/<title>Hwyl /<title>Howl /' "$files/tap/appcast.xml"
+sed -i '' 's/<title>Hwyl /<title>Howl /' "$files/appcast.xml"
 publish "$version" stopped "appcast.xml isn't signed with the private key"
 untouched
 
 setup "feed without a signature"
-sed -i '' '/sparkle-signatures/,$d' "$files/tap/appcast.xml"
+sed -i '' '/sparkle-signatures/,$d' "$files/appcast.xml"
 publish "$version" stopped "appcast.xml isn't signed."
 untouched
 
@@ -369,6 +402,14 @@ echo other > "$GITHUB/release/$DMG_NAME"
 publish "$version" stopped "already has a release v0.2.0"
 untouched
 
+setup "release with another feed"
+mkdir "$GITHUB/release"
+echo public > "$GITHUB/release/state"
+cp "$dist/$DMG_NAME" "$GITHUB/release/"
+echo other > "$GITHUB/release/appcast.xml"
+publish "$version" stopped "already has a release v0.2.0"
+untouched
+
 setup "someone else's draft"
 mkdir "$GITHUB/release"
 echo draft > "$GITHUB/release/state"
@@ -376,9 +417,26 @@ publish "$version" stopped "didn't make"
 untouched
 
 setup "tag without a release"
-git --git-dir="$REMOTE" tag v0.2.0 main
+echo v0.2.0 > "$GITHUB/tag"
 publish "$version" stopped "already has a tag v0.2.0"
 untouched
+
+setup "tags can't be read"
+touch "$GITHUB/fail-tags"
+publish "$version" stopped "can't look for the tag"
+untouched
+
+setup "built from a commit that isn't on GitHub"
+rm "$GITHUB/compare"
+publish "$version" stopped "can't find the commit"
+untouched
+
+for status in ahead diverged; do
+    setup "built from a commit that isn't on main: $status"
+    echo $status > "$GITHUB/compare"
+    publish "$version" stopped "main branch"
+    untouched
+done
 
 setup "tap has a newer version"
 mkdir "$sandbox/seed/Casks"
@@ -406,7 +464,15 @@ for tap in "PRIVATE false ADMIN" "PUBLIC true ADMIN" "PUBLIC false READ"; do
     setup "tap that won't do: $tap"
     # shellcheck disable=SC2086 # three lines
     printf '%s\n' $tap "$REMOTE" > "$GITHUB/tap"
-    publish "$version" stopped
+    publish "$version" stopped ChristienGuy/homebrew-tap
+    untouched
+done
+
+for repo in "PRIVATE false ADMIN" "PUBLIC false READ"; do
+    setup "main repo that won't do: $repo"
+    # shellcheck disable=SC2086 # three lines
+    printf '%s\n' $repo "$REMOTE" > "$GITHUB/repo"
+    publish "$version" stopped ChristienGuy/hwyl
     untouched
 done
 

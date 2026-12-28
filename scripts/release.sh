@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Developer ID signed, notarized, stapled DMG in target/dist, and next to it what
-# `just publish` needs: <name>-publish, with the cask, user guide and signed update feed for the
-# public tap in tap/.
+# `just publish` needs: <name>-publish, with the signed update feed, and the public tap's files in tap/.
 # Setup is in README.md.
 #
 # usage: release.sh                 build, sign, notarize, verify
@@ -334,7 +333,9 @@ build() {
     echo "$version" > "$work/version"
     echo "$commit" > "$work/commit"
     echo "$dmg_name" > "$work/dmg-name"
-    copy_guide "$work/publish/tap"
+    # With the build, as a resumed release may find it changed.
+    mkdir -p "$work/publish/tap"
+    cp resources/tap.md "$work/publish/tap/README.md"
     if [ $mode = dry-run ]; then
         # Thrown away with $work, so no app will ever take an update signed with it.
         UPDATE_KEY_FILE="$work/update-key"
@@ -364,21 +365,10 @@ build() {
     rm -rf "${stage:?}"
 }
 
-# What public/ holds in git. Taken along with the build, as a resumed release may find it changed.
-# Its images are links to app/screenshots; the copies aren't.
-copy_guide() {
-    local file
-    git ls-files -z public | while IFS= read -r -d '' file; do
-        mkdir -p "$1/$(dirname "${file#public/}")"
-        cp "$file" "$1/${file#public/}"
-    done
-    [ -s "$1/README.md" ]
-}
-
 # The rest of what `just publish` needs. After stapling, which changes the DMG.
 write_publish_files() {
     local files="$work/publish" cask="$work/publish/tap/Casks/hwyl.rb" cask_version="$version"
-    local feed="$work/publish/tap/appcast.xml" signature
+    local feed="$work/publish/appcast.xml" signature
     step "Cask and update feed"
     sha256="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
     mkdir -p "$files/tap/Casks"
@@ -599,6 +589,7 @@ if [ $mode = dry-run ]; then
     echo "Dry run: not Developer ID signed, not notarized. Don't share this DMG or its cask."
 fi
 echo "dmg      $PWD/$DIST/$name.dmg"
+echo "feed     $PWD/$DIST/$name-publish/appcast.xml"
 echo "tap      $PWD/$DIST/$name-publish/tap"
 echo "version  $version"
 echo "commit   $commit"

@@ -4,10 +4,12 @@
 export APP_NAME := "Hwyl"
 # Oldest macOS it runs on: Info.plist, the binary, the icon
 export MIN_MACOS := "15.0"
-# The public repo: Homebrew cask, user guide, issues, and releases with their DMGs
+# This repo: source, user guide, issues, and releases with their DMGs
+export REPO := "ChristienGuy/hwyl"
+# Holds the Homebrew cask only
 export TAP_REPO := "ChristienGuy/homebrew-tap"
-# Where the app looks for updates. HEAD: the tap's main branch, whatever it's called
-export FEED_URL := "https://raw.githubusercontent.com/" + TAP_REPO + "/HEAD/appcast.xml"
+# Where the app looks for updates: a file of whichever release is marked latest
+export FEED_URL := "https://github.com/" + REPO + "/releases/latest/download/appcast.xml"
 # Public half of the key updates are signed with. Changing it cuts off installed copies: see README, "Lost keys"
 export UPDATE_PUBLIC_KEY := "9lAHVe0UyWAU/ZenlUl71nt583FAvq6NCj+IjX7Zla0="
 # The private half: this account's "Private key for signing Sparkle updates" in the login keychain
@@ -43,7 +45,7 @@ release-resume *id:
 release-dry-run:
     scripts/release.sh --dry-run
 
-# Put a finished release on GitHub: its DMG, then the cask, user guide and update feed. Shows what it'll do and asks
+# Put a finished release on GitHub: its DMG and update feed, then the cask. Shows what it'll do and asks
 publish version:
     scripts/publish.sh "{{version}}"
 

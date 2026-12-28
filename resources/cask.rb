@@ -2,10 +2,10 @@ cask "hwyl" do
   version "__VERSION__"
   sha256 "__SHA256__"
 
-  url "https://github.com/__TAP_REPO__/releases/download/v#{version}/__APP_NAME__-#{version}.dmg"
+  url "https://github.com/__REPO__/releases/download/v#{version}/__APP_NAME__-#{version}.dmg"
   name "__APP_NAME__"
   desc "Move windows with the keyboard, using Caps Lock as a Hyper key"
-  homepage "https://github.com/__TAP_REPO__"
+  homepage "https://github.com/__REPO__"
 
   livecheck do
     url :url

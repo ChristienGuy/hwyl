@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Publishes what `just release` made: a GitHub release holding the DMG, then the cask, the user guide
-# and the feed that apps update from, all in the public tap repo. Shows what it will do and asks first.
+# Publishes what `just release` made: a GitHub release holding the DMG and the feed that apps update
+# from, then the cask in the tap repo. Shows what it will do and asks first.
 #
 # usage: publish.sh <version>
 #
@@ -11,7 +11,7 @@ set -euo pipefail
 # Run from a git hook or `git rebase --exec`, git's own variables name that repo, and override -C.
 unset $(git rev-parse --local-env-vars)
 
-: "${APP_NAME:?run this through just}" "${TAP_REPO:?}"
+: "${APP_NAME:?run this through just}" "${REPO:?}" "${TAP_REPO:?}" "${FEED_URL:?}"
 version="${1:?usage: publish.sh <version>}"
 if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "\"$version\" isn't a version that can be published. It looks like 1.2.3; a dry run never can." >&2
@@ -21,11 +21,12 @@ tag="v$version"
 DIST=target/dist
 name="$APP_NAME-$version.dmg"
 dmg="$DIST/$name"
-# From release.sh: version, commit, sha256, public-key, bundle-id and min-macos in files, and tap/,
-# which goes in the tap repo.
+# From release.sh: version, commit, sha256, public-key, bundle-id and min-macos in files, the update
+# feed, and tap/, which goes in the tap repo.
 # This script adds `started` just before it creates the release.
 files="$DIST/$APP_NAME-$version-publish"
-download="https://github.com/$TAP_REPO/releases/download/$tag/$name"
+feed="$files/appcast.xml"
+downloads="https://github.com/$REPO/releases/download/$tag"
 
 step() { printf '\n==> %s\n' "$*"; }
 stop() { printf '%s\n' "$@" >&2; exit 1; }
@@ -38,15 +39,15 @@ trap 'rm -rf "$work"' EXIT
 # --- What `just release` made ---
 
 check_files() {
-    local cask="$files/tap/Casks/hwyl.rb" name offered
+    local cask="$files/tap/Casks/hwyl.rb" part offered
     if ! [ -f "$dmg" ] || ! [ -d "$files" ]; then
         if [ -e "$DIST/$APP_NAME-$version-dry-run.dmg" ]; then
             stop "Only a dry run of $version is in $DIST, and those can't be published. Make a real one: just release"
         fi
         stop "No finished release of $version in $DIST (it needs $dmg and $files). Make it: just release"
     fi
-    for name in version commit sha256 public-key bundle-id min-macos tap/README.md tap/appcast.xml tap/Casks/hwyl.rb; do
-        [ -s "$files/$name" ] || stop "$files/$name is missing, so this isn't a finished release."
+    for part in version commit sha256 public-key bundle-id min-macos appcast.xml tap/README.md tap/Casks/hwyl.rb; do
+        [ -s "$files/$part" ] || stop "$files/$part is missing, so this isn't a finished release."
     done
     commit="$(cat "$files/commit")"
     sha="$(cat "$files/sha256")"
@@ -61,12 +62,13 @@ check_files() {
     fi
     # Apps would refuse it, or worse, be sent somewhere else.
     if ! offered="$(swift "$(dirname "$0")/update-key.swift" check-update "$(cat "$files/public-key")" "$dmg" \
-        "$files/tap/appcast.xml" "$(cat "$files/bundle-id")" "$(cat "$files/min-macos")" 2>&1)"; then
+        "$feed" "$(cat "$files/bundle-id")" "$(cat "$files/min-macos")" 2>&1)"; then
         stop "Apps couldn't update to this. Not published. The check said:" "$(indent <<<"$offered")"
     fi
-    if [ "$offered" != "$version $download" ]; then
-        stop "The update feed in $files offers something else than $version $download: $offered. Not published."
+    if [ "$offered" != "$version $downloads/$name" ]; then
+        stop "The update feed in $files offers something else than $version $downloads/$name: $offered. Not published."
     fi
+    feed_sha="$(sha256 "$feed")"
 }
 
 sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -83,30 +85,42 @@ check_notarized() {
 
 # --- What is on GitHub ---
 
-check_tap() {
-    local output fields
-    if ! output="$(gh repo view "$TAP_REPO" --json visibility,isEmpty,viewerPermission,sshUrl \
+# Sets $clone_url.
+check_repo() {
+    local repo="$1" output fields
+    if ! output="$(gh repo view "$repo" --json visibility,isEmpty,viewerPermission,sshUrl \
         --jq '.visibility, .isEmpty, .viewerPermission, .sshUrl' 2>&1)"; then
-        if grep -q "Could not resolve to a Repository" <<<"$output"; then
+        if [ "$repo" = "$TAP_REPO" ] && grep -q "Could not resolve to a Repository" <<<"$output"; then
             stop "There's no $TAP_REPO on GitHub, or this gh account can't see it. First turn on" \
                 "\"Keep my email addresses private\" at https://github.com/settings/emails, or its first commit shows" \
                 "yours. Then create it, and try again:" \
-                "    gh repo create $TAP_REPO --public --add-readme --description \"$APP_NAME for macOS\""
+                "    gh repo create $TAP_REPO --public --add-readme --description \"Homebrew tap for $APP_NAME\""
         fi
-        stop "gh can't look at $TAP_REPO. It said:" "$(indent <<<"$output")"
+        stop "gh can't look at $repo. It said:" "$(indent <<<"$output")"
     fi
     fields=()
     while IFS= read -r output; do fields+=("$output"); done <<<"$output"
-    [ "${#fields[@]}" -eq 4 ] || stop "Unexpected answer from gh about $TAP_REPO: ${fields[*]}"
-    [ "${fields[0]}" = PUBLIC ] || stop "$TAP_REPO is ${fields[0]}, not public: nobody could download from it."
+    [ "${#fields[@]}" -eq 4 ] || stop "Unexpected answer from gh about $repo: ${fields[*]}"
+    [ "${fields[0]}" = PUBLIC ] || stop "$repo is ${fields[0]}, not public: nobody could download from it."
     if [ "${fields[1]}" = true ]; then
-        stop "$TAP_REPO has no commits yet, and a release needs one. Add a README on its GitHub page, then try again."
+        stop "$repo has no commits yet, and a release needs one. Add a README on its GitHub page, then try again."
     fi
     case "${fields[2]}" in
         ADMIN | MAINTAIN | WRITE) ;;
-        *) stop "This gh account can't write to $TAP_REPO. Switch with: gh auth switch" ;;
+        *) stop "This gh account can't write to $repo. Switch with: gh auth switch" ;;
     esac
-    tap_url="${fields[3]}"
+    clone_url="${fields[3]}"
+}
+
+# The release's tag goes on it, and people should find the source of what they run.
+check_commit() {
+    local output
+    output="$(gh api "repos/$REPO/compare/HEAD...$commit" --jq .status 2>&1)" ||
+        stop "gh can't find the commit this was built from, $commit, in $REPO. It said:" "$(indent <<<"$output")"
+    case "$output" in
+        identical | behind) ;;
+        *) stop "The commit this was built from, $commit, isn't on $REPO's main branch. Not published." ;;
+    esac
 }
 
 # The account's no-reply address. The one in git config is personal, and commits here are public.
@@ -118,39 +132,50 @@ find_author() {
     email="${BASH_REMATCH[2]}+$author@users.noreply.github.com"
 }
 
+# Whether the release is a draft, then the digests of its DMG and its feed.
+view_release() {
+    gh release view "$tag" -R "$REPO" --json isDraft,assets --jq "[(.isDraft | tostring),
+        ((\"$name\", \"appcast.xml\") as \$name | [.assets[] | select(.name == \$name) | .digest] | first // \"none\")
+        ] | join(\" \")"
+}
+
 # Sets $release: new, unfinished (a draft this script began) or out.
 # Anything else with this tag isn't ours to touch.
 check_release() {
-    local output draft digest
-    if output="$(gh release view "$tag" -R "$TAP_REPO" --json isDraft,assets \
-        --jq "\"\\(.isDraft) \" + ([.assets[] | select(.name == \"$name\") | .digest] | first // \"none\")" 2>&1)"; then
-        read -r draft digest <<<"$output"
+    local output draft digests
+    if output="$(view_release 2>&1)"; then
+        read -r draft digests <<<"$output"
         if [ "$draft" = true ] && [ "$(cat "$files/started" 2>/dev/null)" = "$sha" ]; then
             release=unfinished
-        elif [ "$draft" = false ] && [ "$digest" = "sha256:$sha" ]; then
+        elif [ "$draft" = false ] && [ "$digests" = "sha256:$sha sha256:$feed_sha" ]; then
             release=out
         elif [ "$draft" = true ]; then
-            stop "$TAP_REPO has a draft release $tag that this command didn't make. Delete it on GitHub, then try again."
+            stop "$REPO has a draft release $tag that this command didn't make. Delete it on GitHub, then try again."
         else
-            stop "$TAP_REPO already has a release $tag, with another DMG than $dmg. Never replace a published one:" \
-                "bump \`version\` in Cargo.toml and run \`just release\`."
+            stop "$REPO already has a release $tag, with other files than $dmg and $feed. Never replace a" \
+                "published one: bump \`version\` in Cargo.toml and run \`just release\`."
         fi
     elif ! grep -qi "release not found" <<<"$output"; then
         stop "gh can't look for release $tag. It said:" "$(indent <<<"$output")"
-    elif git -C "$work/tap" rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
-        stop "$TAP_REPO already has a tag $tag without a release. Delete the tag, or bump the version."
+    elif output="$(gh api "repos/$REPO/git/ref/tags/$tag" 2>&1)"; then
+        stop "$REPO already has a tag $tag without a release. Delete the tag, or bump the version."
+    elif ! grep -q "HTTP 404" <<<"$output"; then
+        stop "gh can't look for the tag $tag. It said:" "$(indent <<<"$output")"
     else
         release=new
     fi
 }
 
 # Publishing would make this version the latest again. The tap can be behind, if its push failed.
+# Sets $latest: whether apps are offered this version already.
 check_latest() {
     local output
-    if output="$(gh release view -R "$TAP_REPO" --json tagName --jq .tagName 2>&1)"; then
+    latest=false
+    if output="$(gh release view -R "$REPO" --json tagName --jq .tagName 2>&1)"; then
         if newer "${output#v}" "$version"; then
-            stop "$TAP_REPO already has the release $output, which is newer than $version. Not published."
+            stop "$REPO already has the release $output, which is newer than $version. Not published."
         fi
+        if [ "$output" = "$tag" ]; then latest=true; fi
     elif ! grep -qi "release not found" <<<"$output"; then
         stop "gh can't look for the latest release. It said:" "$(indent <<<"$output")"
     fi
@@ -171,39 +196,39 @@ prepare_tap() {
 # --- Steps ---
 
 create_release() {
-    local digest
+    local digests
     if [ $release = new ]; then
         step "Create the release, as a draft"
         # From here on a draft with this tag is ours.
         echo "$sha" > "$files/started"
-        gh release create "$tag" -R "$TAP_REPO" --draft --title "$APP_NAME $version" --notes-file "$work/notes" "$dmg"
+        gh release create "$tag" -R "$REPO" --draft --target "$commit" --title "$APP_NAME $version" \
+            --notes-file "$work/notes" "$dmg" "$feed"
     else
-        step "Upload the DMG to the draft again"
-        gh release upload "$tag" -R "$TAP_REPO" --clobber "$dmg"
+        step "Upload the files to the draft again"
+        gh release upload "$tag" -R "$REPO" --clobber "$dmg" "$feed"
     fi
-    digest="$(gh release view "$tag" -R "$TAP_REPO" --json assets \
-        --jq "[.assets[] | select(.name == \"$name\") | .digest] | first // \"none\"")"
-    if [ "$digest" != "sha256:$sha" ]; then
-        stop "GitHub has another file than $dmg: $digest. The release is still a draft. Run this again."
+    digests="$(view_release)"
+    if [ "$digests" != "true sha256:$sha sha256:$feed_sha" ]; then
+        stop "GitHub has other files than $dmg and $feed: $digests. The release is still a draft. Run this again."
     fi
+    # Not the latest yet: that offers it to every app, and nobody has downloaded it so far.
     step "Publish the release"
-    gh release edit "$tag" -R "$TAP_REPO" --draft=false --latest
+    gh release edit "$tag" -R "$REPO" --draft=false --latest=false
 }
 
-# As Homebrew will, without an account: the cask mustn't point at a file people can't get.
+# As apps and Homebrew will, without an account.
+# usage: check_download <address> <SHA-256> <what's still true if it fails>
 check_download() {
     local attempt
-    step "Check the download"
     for attempt in 1 2 3 4 5; do
         if [ "$attempt" -gt 1 ]; then sleep 10; fi
-        if curl --fail --silent --show-error --location --output "$work/download" "$download"; then
-            [ "$(sha256 "$work/download")" = "$sha" ] ||
-                stop "$download isn't the DMG this published. The tap still has the old cask and feed."
-            echo "$download"
+        if curl --fail --silent --show-error --location --output "$work/download" "$1" &&
+            [ "$(sha256 "$work/download")" = "$2" ]; then
+            echo "$1"
             return
         fi
     done
-    stop "Can't download $download yet. The tap still has the old cask and feed. Run this again in a few minutes."
+    stop "$1 can't be downloaded yet, or isn't what this published. $3 Run this again in a few minutes."
 }
 
 update_tap() {
@@ -222,17 +247,22 @@ update_tap() {
 
 check_files
 check_notarized
-check_tap
+check_repo "$REPO"
+check_commit
+check_repo "$TAP_REPO"
 find_author
-git clone --quiet "$tap_url" "$work/tap"
+git clone --quiet "$clone_url" "$work/tap"
 check_release
 check_latest
 prepare_tap
 
-if [ $release = out ] && [ $tap = current ]; then
+if [ $release = out ] && [ $latest = true ] && [ $tap = current ]; then
+    check_download "$FEED_URL" "$feed_sha" "The release and the cask are out."
     echo "$APP_NAME $version is already published."
-else
-    cat > "$work/notes" <<END
+    exit
+fi
+
+cat > "$work/notes" <<END
 Install: \`brew install --cask ${TAP_REPO/\/homebrew-//}/hwyl\`
 Update: \`brew upgrade --cask ${TAP_REPO/\/homebrew-//}/hwyl\`
 
@@ -240,41 +270,50 @@ Or download \`$name\` below, open it, and drag $APP_NAME onto Applications.
 
 SHA-256: \`$sha\`
 END
-    echo "This will publish $APP_NAME $version, for anyone to see, as $author <$email>."
-    echo
-    case $release in
-        new) echo "1. Create the release $tag in $TAP_REPO, with this DMG:" ;;
-        unfinished) echo "1. Finish the draft release $tag in $TAP_REPO, uploading this DMG again:" ;;
-        out) echo "1. Nothing: the release $tag is out already, with this DMG:" ;;
-    esac
-    echo "      file     $PWD/$dmg"
-    echo "      sha256   $sha"
-    echo "      commit   $commit"
-    if [ $release != out ]; then
-        echo "   Its notes:"
-        indent < "$work/notes"
-    fi
-    echo "2. Download it as Homebrew would, and compare."
-    if [ $tap = new ]; then
-        echo "3. Commit and push to $TAP_REPO:"
-        git -C "$work/tap" diff --cached --stat | indent
-        echo
-        git -C "$work/tap" diff --cached | indent
-    else
-        echo "3. Nothing: the tap has these files already."
-    fi
-    printf '\nA published version can'"'"'t be taken back. Type %s to go on: ' "$version"
-    read -r answer || answer=
-    [ "$answer" = "$version" ] || stop "" "Stopped. Nothing was published."
-
-    if [ $release != out ]; then create_release; fi
-    check_download
-    if [ $tap = new ]; then update_tap; fi
-    step "Published"
-    echo "Apps find it at their next daily check. GitHub can keep giving out the old feed for 5 minutes."
-    echo "https://github.com/$TAP_REPO/releases/tag/$tag"
+echo "This will publish $APP_NAME $version, for anyone to see, as $author <$email>."
+echo
+case $release in
+    new) echo "1. Create the release $tag in $REPO, with this DMG and its update feed:" ;;
+    unfinished) echo "1. Finish the draft release $tag in $REPO, uploading this DMG and its update feed again:" ;;
+    out) echo "1. Nothing: the release $tag is out already, with this DMG and its update feed:" ;;
+esac
+echo "      file     $PWD/$dmg"
+echo "      sha256   $sha"
+echo "      commit   $commit, which gets the tag $tag"
+if [ $release != out ]; then
+    echo "   Its notes:"
+    indent < "$work/notes"
 fi
+echo "2. Download both as people will, and compare."
+if [ $latest = true ]; then
+    echo "3. Nothing: apps are offered this version already."
+else
+    echo "3. Mark it as the latest release, which offers it to every app."
+fi
+if [ $tap = new ]; then
+    echo "4. Commit and push to $TAP_REPO:"
+    git -C "$work/tap" diff --cached --stat | indent
+    echo
+    git -C "$work/tap" diff --cached | indent
+else
+    echo "4. Nothing: the tap has these files already."
+fi
+printf '\nA published version can'"'"'t be taken back. Type %s to go on: ' "$version"
+read -r answer || answer=
+[ "$answer" = "$version" ] || stop "" "Stopped. Nothing was published."
 
-# The private repo's record that this version is out: `just release` refuses it from then on.
-printf '\nIf you haven'"'"'t yet, tag the commit it was built from:\n'
-echo "    git tag $tag $commit && git push origin $tag"
+if [ $release != out ]; then create_release; fi
+step "Check the downloads"
+if [ $latest = true ]; then still="Apps are offered it already."; else still="Apps and Homebrew still have the version before."; fi
+check_download "$downloads/$name" "$sha" "$still"
+check_download "$downloads/appcast.xml" "$feed_sha" "$still"
+if [ $latest = false ]; then
+    step "Offer it to apps"
+    gh release edit "$tag" -R "$REPO" --latest
+fi
+if [ $tap = new ]; then update_tap; fi
+step "Check what apps are offered"
+check_download "$FEED_URL" "$feed_sha" "The release and the cask are out."
+step "Published"
+echo "Apps find it at their next daily check."
+echo "https://github.com/$REPO/releases/tag/$tag"
