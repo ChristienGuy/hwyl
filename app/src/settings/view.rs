@@ -75,6 +75,18 @@ pub struct Settings {
 
 impl Settings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let status = Snapshot::read();
+        Self::starting_from(status, setup::in_progress(), config::path(), window, cx)
+    }
+
+    /// The same, told what would be read from the system.
+    pub(super) fn starting_from(
+        status: Snapshot,
+        setup_in_progress: bool,
+        config_path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let view = cx.entity().downgrade();
         let this_window = window.window_handle();
         let subscriptions = vec![
@@ -115,8 +127,7 @@ impl Settings {
                 }
             }),
         ];
-        let status = Snapshot::read();
-        let setup = !status.missing().is_empty() || setup::in_progress();
+        let setup = !status.missing().is_empty() || setup_in_progress;
         let this = Self {
             status,
             setup,
@@ -130,7 +141,7 @@ impl Settings {
             stopped_by_press: None,
             app_open: false,
             showing: None,
-            config_path: config::path(),
+            config_path,
             untint: None,
             window: this_window,
             _subscriptions: subscriptions,
@@ -723,6 +734,23 @@ pub(super) mod tests {
         let (_, cx) = window(cx);
         assert!(toast(cx));
         assert!(tells(cx));
+    }
+
+    /// As after config.toml is saved: the list is drawn again, unasked.
+    #[gpui_kit::test]
+    fn the_shortcuts_follow_a_replaced_config(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        // Not `read`, which would draw it whether or not the window asked to be.
+        let drawn = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, _| window.debug_a11y_tree_json())
+                .unwrap()
+        };
+        read(cx);
+        assert!(!drawn(cx).contains("Reset"));
+        let unbound = config::parse("[bindings]\nmaximise = \"none\"\n").unwrap();
+        cx.update(|_, cx| cx.set_global(unbound));
+        assert!(drawn(cx).contains("Reset"));
     }
 
     #[gpui_kit::test]

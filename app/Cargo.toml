@@ -25,5 +25,5 @@ toml_edit = "0.25"
 notify = "9"
 
 [features]
-# In-process settings snapshots (`--settings-snapshot`) via gpui test-support.
+# Pictures of the settings window (`just settings-check`) and GPUI's test window.
 snapshot = ["gpui-kit/test-support", "kit/snapshot"]

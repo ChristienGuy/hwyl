@@ -1,37 +1,24 @@
-//! In-process snapshots of the settings window (`--features snapshot`).
+//! Pictures of the settings window (`--features snapshot`): a list of states,
+//! each drawn with no window on screen and compared with its PNGs in
+//! `app/screenshots/`.
 //!
 //! ```sh
-//! cargo run -p hwyl --features snapshot -- --no-hyper --open-settings --settings-snapshot
+//! just settings-check    # every state against its pictures
+//! just settings-accept   # keep the new renders
 //! ```
 //!
-//! Writes `app/screenshots/settings-{light,dark}.png` with Input Monitoring
-//! missing, `settings-first-run-{light,dark}.png` with both missing,
-//! `settings-partial-{light,dark}.png` the same with Accessibility on for
-//! but not for all apps, `settings-reopen-{light,dark}.png` back from being asked for Input
-//! Monitoring, `settings-failed-{light,dark}.png` with everything granted but
-//! no shortcuts, `settings-ready-{light,dark}.png` just after both were granted,
-//! `settings-granted-{light,dark}.png` with everything granted,
-//! `settings-app-{light,dark}.png` the same with the app settings open,
-//! `settings-approval-{light,dark}.png` open with launch at login waiting for
-//! approval, `settings-app-unbundled-light.png` open and not run from Hwyl.app,
-//! `settings-app-automatic-{light,dark}.png` open with automatic updates on and
-//! one available, `settings-app-no-updates-{light,dark}.png` open with neither
-//! checks nor automatic updates, `settings-update-{light,dark}.png` with a new
-//! version out, `settings-updating-{light,dark}.png` with it being installed,
-//! `settings-update-failed-{light,dark}.png` after that failed, then
-//! `settings-config-swap.png` after replacing the `Config` global (checks the
-//! shortcuts list re-renders; Accessibility missing), `settings-recording-{light,dark}.png` (a row recording,
-//! after a plain key) and `settings-moved-{light,dark}.png` (Maximise took
-//! Left: toast with Undo, saved tint, Reset, Left half unbound), calls
-//! `open` again (logs the window count: stays 1), then quits.
+//! A state says everything its picture shows, and is drawn in an app of its
+//! own, so nothing is left over from another. Nothing is read from this Mac but
+//! its fonts and keyboard layout.
 //!
-//! Recording shots don't write the config: the recorder is set directly.
+//! Also `--login-item-probe`.
 
-use std::time::Duration;
+use std::path::PathBuf;
 
-use geometry::Action;
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, Entity};
-use kit::{Mode, Theme};
+use anyhow::{Context as _, Result, anyhow};
+use gpui_kit::{App, AppContext as _, Pixels, Size, px, size};
+use kit::Mode;
+use kit::snapshot::{Baselines, RgbaImage, Shot, Windowless};
 use platform::keys::KeyCode;
 use platform::login_item;
 use platform::permissions::Accessibility;
@@ -40,12 +27,303 @@ use platform::updater::Pretend;
 use super::Settings;
 use super::recorder::{Hint, Moved, Recorder};
 use super::status::Snapshot;
-use crate::config::{Binding, Config};
+use crate::config;
 use crate::hyper::Health;
 use crate::updates;
 
-pub fn requested() -> bool {
-    std::env::args().any(|a| a == "--settings-snapshot")
+const BASELINES: Baselines = Baselines {
+    name: "settings",
+    folder: concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots"),
+    ours: |name| name.ends_with(".png"),
+};
+
+/// The window's size, as macOS makes the 720x740 asked for in `open`.
+const SIZE: Size<Pixels> = size(px(720.), px(741.));
+
+/// Nothing can be written here, so no state can reach the real config.
+const NO_CONFIG: &str = "/dev/null/config.toml";
+
+/// The version a state's check finds.
+const NEWER: &str = "0.10.0";
+
+/// A state's pictures: the end of each file's name, and its theme.
+type Modes = &'static [(&'static str, Mode)];
+const BOTH: Modes = &[("-light", Mode::Light), ("-dark", Mode::Dark)];
+
+/// Everything one picture shows.
+struct State {
+    /// The file's name, up to the mode.
+    name: &'static str,
+    modes: Modes,
+    /// Permissions and launch at login.
+    status: Snapshot,
+    health: Health,
+    /// A permission was missing earlier.
+    setup: bool,
+    /// Someone came back after being asked for Input Monitoring.
+    back: bool,
+    /// As `config.toml`.
+    config: &'static str,
+    updates: Updates,
+    /// The app settings' pop-over.
+    app_open: bool,
+    /// A toast has no field: one comes with a moved shortcut here, or with
+    /// [`Updates::Failed`].
+    recorder: Option<Recorder>,
+}
+
+/// What is known of updates.
+#[derive(Clone, Copy, PartialEq)]
+enum Updates {
+    /// A release, which can install them, with nothing newer.
+    UpToDate,
+    /// A build that can't install them, with nothing newer.
+    CantInstall,
+    /// A release that found a newer version.
+    Found,
+    /// Then was asked to install it.
+    Updating,
+    /// Then failed to.
+    Failed,
+}
+
+impl Updates {
+    /// Sets them up, after the config.
+    fn pretend(self, cx: &mut App) {
+        if self == Updates::CantInstall {
+            updates::force(None, cx);
+            return;
+        }
+        updates::pretend(cx);
+        if self == Updates::UpToDate {
+            return;
+        }
+        updates::pretend_found(NEWER, cx);
+        if self == Updates::Found {
+            return;
+        }
+        updates::update(cx);
+        if self == Updates::Failed {
+            updates::pretend_next(Pretend::Failed, cx);
+        }
+    }
+}
+
+const GRANTED: Snapshot = Snapshot {
+    accessibility: Accessibility::AllApps,
+    input_monitoring: true,
+    login: login_item::Status::Enabled,
+    login_available: true,
+};
+const NEEDS_APPROVAL: Snapshot = Snapshot {
+    login: login_item::Status::RequiresApproval,
+    ..GRANTED
+};
+const NO_INPUT_MONITORING: Snapshot = Snapshot {
+    input_monitoring: false,
+    ..NEEDS_APPROVAL
+};
+const FIRST_RUN: Snapshot = Snapshot {
+    accessibility: Accessibility::Off,
+    input_monitoring: false,
+    login: login_item::Status::NotRegistered,
+    login_available: true,
+};
+
+/// Every picture. [`State::new`] is the window with nothing to say; each entry
+/// says how it differs.
+fn states() -> Vec<State> {
+    let new = State::new;
+    // A permission missing, so Hyper is off.
+    let missing = |name, status| State {
+        status,
+        health: Health::Off,
+        setup: true,
+        ..new(name)
+    };
+    let app = |name| State {
+        app_open: true,
+        ..new(name)
+    };
+    let update = |name, updates| State {
+        updates,
+        ..new(name)
+    };
+    vec![
+        missing("settings", NO_INPUT_MONITORING),
+        missing("settings-first-run", FIRST_RUN),
+        missing(
+            "settings-partial",
+            Snapshot {
+                accessibility: Accessibility::Partial,
+                ..FIRST_RUN
+            },
+        ),
+        State {
+            back: true,
+            ..missing("settings-reopen", NO_INPUT_MONITORING)
+        },
+        State {
+            health: Health::Stuck,
+            setup: true,
+            ..new("settings-failed")
+        },
+        State {
+            setup: true,
+            ..new("settings-ready")
+        },
+        new("settings-granted"),
+        app("settings-app"),
+        State {
+            status: NEEDS_APPROVAL,
+            ..app("settings-approval")
+        },
+        State {
+            modes: &[("-light", Mode::Light)],
+            status: Snapshot {
+                login: login_item::Status::NotFound,
+                login_available: false,
+                ..GRANTED
+            },
+            updates: Updates::CantInstall,
+            ..app("settings-app-unbundled")
+        },
+        State {
+            config: "update-automatically = true",
+            updates: Updates::Found,
+            ..app("settings-app-automatic")
+        },
+        State {
+            config: "check-for-updates = false",
+            updates: Updates::Found,
+            ..app("settings-app-no-updates")
+        },
+        update("settings-update", Updates::Found),
+        update("settings-updating", Updates::Updating),
+        update("settings-update-failed", Updates::Failed),
+        // Shortcuts that aren't the defaults, most of them unbound.
+        State {
+            modes: &[("", Mode::Dark)],
+            status: Snapshot {
+                accessibility: Accessibility::Off,
+                input_monitoring: true,
+                login: login_item::Status::NotFound,
+                login_available: false,
+            },
+            config: r#"
+                [bindings]
+                snap-left = "none"
+                snap-right = "none"
+                maximise = "up"
+                centre = "none"
+                restore = "none"
+                prev-display = "none"
+                next-display = "right"
+            "#,
+            ..new("settings-config-swap")
+        },
+        // A row recording, after a plain key.
+        State {
+            recorder: Some(Recorder {
+                recording: Some(geometry::Action::Centre),
+                hint: Some((geometry::Action::Centre, Hint::HoldHyper)),
+                ..Recorder::default()
+            }),
+            ..new("settings-recording")
+        },
+        // Maximise took Left from Left half, just now.
+        State {
+            config: r#"
+                [bindings]
+                maximise = "left"
+                snap-left = "none"
+            "#,
+            recorder: Some(Recorder {
+                moved: Some(Moved {
+                    to: geometry::Action::Maximise,
+                    from: geometry::Action::SnapLeft,
+                    key: KeyCode::LEFT,
+                    previous: Some(KeyCode::SPACE),
+                }),
+                saved: Some(geometry::Action::Maximise),
+                ..Recorder::default()
+            }),
+            ..new("settings-moved")
+        },
+    ]
+}
+
+impl State {
+    /// Everything granted, shortcuts on, the default config and nothing newer.
+    fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            modes: BOTH,
+            status: GRANTED,
+            health: Health::On,
+            setup: false,
+            back: false,
+            config: "",
+            updates: Updates::UpToDate,
+            app_open: false,
+            recorder: None,
+        }
+    }
+
+    /// The window in this state, in an app of its own.
+    fn render(&self, mode: Mode) -> Result<RgbaImage> {
+        let config = config::parse(self.config)?;
+        Windowless::new().render_in(mode, SIZE, |window, cx| {
+            // Without motion a picture is the settled state.
+            cx.set_reduce_motion(true);
+            cx.set_global(config);
+            self.updates.pretend(cx);
+            let view = cx.new(|cx| {
+                Settings::starting_from(self.status, false, PathBuf::from(NO_CONFIG), window, cx)
+            });
+            view.update(cx, |view, cx| {
+                // Both also stop the window reading this Mac from here on.
+                view.force_status(self.status, cx);
+                view.force_setup(self.setup, self.health, self.back, cx);
+                // Someone is looking, which a toast may wait for.
+                view.active = true;
+                view.set_app_open(self.app_open, cx);
+                if let Some(recorder) = self.recorder {
+                    view.force_recorder(recorder, cx);
+                }
+            });
+            cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
+        })
+    }
+}
+
+/// Every state's pictures, by file name.
+fn shots() -> Result<Vec<Shot>> {
+    let mut shots = Vec::new();
+    for state in states() {
+        for &(suffix, mode) in state.modes {
+            let name = format!("{}{suffix}.png", state.name);
+            let image = state.render(mode).with_context(|| name.clone())?;
+            shots.push((name, image));
+        }
+    }
+    Ok(shots)
+}
+
+/// Runs `--settings-check` or `--settings-accept`, if asked to. The app itself
+/// must not start then.
+pub fn command() -> Option<Result<()>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let run = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--settings-check"] => Baselines::check,
+        ["--settings-accept"] => Baselines::accept,
+        ref args if args.contains(&"--settings-check") || args.contains(&"--settings-accept") => {
+            let why = "--settings-check and --settings-accept take no other arguments";
+            return Some(Err(anyhow!(why)));
+        }
+        _ => return None,
+    };
+    Some(shots().and_then(|shots| run(&BASELINES, &shots)))
 }
 
 /// `--login-item-probe`: register then unregister the login item, logging
@@ -54,17 +332,7 @@ pub fn probe_requested() -> bool {
     std::env::args().any(|a| a == "--login-item-probe")
 }
 
-pub fn start(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut App) {
-    if probe_requested() {
-        probe();
-        cx.quit();
-        return;
-    }
-    cx.spawn(async move |cx| run(handle, view, cx).await)
-        .detach();
-}
-
-fn probe() {
+pub fn probe() {
     let before = login_item::status();
     log::info!("[probe] status before: {before:?}");
     if before.is_on() {
@@ -79,240 +347,4 @@ fn probe() {
         "[probe] status after unregister: {:?}",
         login_item::status()
     );
-}
-
-async fn run(handle: AnyWindowHandle, view: Entity<Settings>, cx: &mut AsyncApp) {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots");
-    let _ = std::fs::create_dir_all(dir);
-
-    // Frames may not run between shots, so a transition can start in the shot
-    // itself. Without motion every shot is the settled state.
-    cx.update(|cx| {
-        cx.set_reduce_motion(true);
-        // As in a release.
-        updates::pretend(cx);
-    });
-
-    let missing = Snapshot {
-        accessibility: Accessibility::AllApps,
-        input_monitoring: false,
-        login: login_item::Status::RequiresApproval,
-        login_available: true,
-    };
-    let granted = Snapshot {
-        accessibility: Accessibility::AllApps,
-        input_monitoring: true,
-        login: login_item::Status::Enabled,
-        login_available: true,
-    };
-    let first_run = Snapshot {
-        accessibility: Accessibility::Off,
-        input_monitoring: false,
-        login: login_item::Status::NotRegistered,
-        login_available: true,
-    };
-    let partial = Snapshot {
-        accessibility: Accessibility::Partial,
-        ..first_run
-    };
-    for (status, setup, health, back, prefix) in [
-        (missing, true, Health::Off, false, "settings"),
-        (first_run, true, Health::Off, false, "settings-first-run"),
-        (partial, true, Health::Off, false, "settings-partial"),
-        (missing, true, Health::Off, true, "settings-reopen"),
-        (granted, true, Health::Stuck, false, "settings-failed"),
-        (granted, true, Health::On, false, "settings-ready"),
-        (granted, false, Health::On, false, "settings-granted"),
-    ] {
-        cx.update(|cx| {
-            view.update(cx, |v, cx| {
-                v.force_status(status, cx);
-                v.force_setup(setup, health, back, cx);
-            })
-        });
-        for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-            cx.update(|cx| Theme::new(mode).apply(cx));
-            shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;
-        }
-    }
-
-    let approval = Snapshot {
-        login: login_item::Status::RequiresApproval,
-        ..granted
-    };
-    for (status, prefix) in [(granted, "settings-app"), (approval, "settings-approval")] {
-        cx.update(|cx| {
-            view.update(cx, |v, cx| {
-                v.force_status(status, cx);
-                v.set_app_open(true, cx);
-            })
-        });
-        for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-            cx.update(|cx| Theme::new(mode).apply(cx));
-            shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;
-        }
-    }
-
-    let unbundled = Snapshot {
-        login: login_item::Status::NotFound,
-        login_available: false,
-        ..granted
-    };
-    cx.update(|cx| {
-        Theme::new(Mode::Light).apply(cx);
-        updates::force(None, cx);
-        view.update(cx, |v, cx| v.force_status(unbundled, cx));
-    });
-    shoot(
-        handle,
-        &format!("{dir}/settings-app-unbundled-light.png"),
-        cx,
-    )
-    .await;
-
-    cx.update(updates::pretend);
-    for (open, checks, automatic, prefix) in [
-        (true, true, true, "settings-app-automatic"),
-        (true, false, false, "settings-app-no-updates"),
-        (false, true, false, "settings-update"),
-    ] {
-        cx.update(|cx| {
-            cx.set_global(Config {
-                check_for_updates: checks,
-                update_automatically: automatic,
-                ..Config::default()
-            });
-            updates::pretend_found("0.10.0", cx);
-            view.update(cx, |v, cx| {
-                v.force_status(granted, cx);
-                v.set_app_open(open, cx);
-            });
-        });
-        for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-            cx.update(|cx| Theme::new(mode).apply(cx));
-            shoot(handle, &format!("{dir}/{prefix}-{name}.png"), cx).await;
-        }
-    }
-    cx.update(updates::update);
-    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-        cx.update(|cx| Theme::new(mode).apply(cx));
-        shoot(handle, &format!("{dir}/settings-updating-{name}.png"), cx).await;
-    }
-    cx.update(|cx| {
-        updates::pretend_next(Pretend::Failed, cx);
-    });
-    cx.update(|cx| {
-        view.update(cx, |v, cx| {
-            // The window may be behind others.
-            v.active = true;
-            v.tell_failed_update(cx);
-        });
-    });
-    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-        cx.update(|cx| Theme::new(mode).apply(cx));
-        let path = format!("{dir}/settings-update-failed-{name}.png");
-        shoot(handle, &path, cx).await;
-    }
-    cx.update(|cx| {
-        updates::force(None, cx);
-        view.update(cx, |v, cx| v.toast(None, cx));
-    });
-
-    // Live re-render: swap the Config global, as HELM-7's reload will.
-    cx.update(|cx| {
-        let config = Config {
-            bindings: vec![
-                Binding {
-                    action: Action::Maximise,
-                    key: KeyCode::UP,
-                },
-                Binding {
-                    action: Action::NextDisplay,
-                    key: KeyCode::RIGHT,
-                },
-            ],
-            ..Config::default()
-        };
-        cx.set_global(config);
-        view.update(cx, |v, cx| {
-            v.force_status(
-                Snapshot {
-                    accessibility: Accessibility::Off,
-                    input_monitoring: true,
-                    login: login_item::Status::NotFound,
-                    login_available: false,
-                },
-                cx,
-            )
-        });
-    });
-    shoot(handle, &format!("{dir}/settings-config-swap.png"), cx).await;
-
-    // Recording, after a plain key.
-    cx.update(|cx| {
-        cx.set_global(Config::default());
-        view.update(cx, |v, cx| {
-            v.force_status(granted, cx);
-            v.force_recorder(
-                Recorder {
-                    recording: Some(Action::Centre),
-                    hint: Some((Action::Centre, Hint::HoldHyper)),
-                    ..Recorder::default()
-                },
-                cx,
-            );
-        });
-    });
-    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-        cx.update(|cx| Theme::new(mode).apply(cx));
-        shoot(handle, &format!("{dir}/settings-recording-{name}.png"), cx).await;
-    }
-
-    // Maximise took Left from Left half, just now.
-    cx.update(|cx| {
-        let config =
-            crate::config::parse("[bindings]\nmaximise = \"left\"\nsnap-left = \"none\"\n")
-                .expect("valid config");
-        cx.set_global(config);
-        view.update(cx, |v, cx| {
-            v.force_recorder(
-                Recorder {
-                    moved: Some(Moved {
-                        to: Action::Maximise,
-                        from: Action::SnapLeft,
-                        key: KeyCode::LEFT,
-                        previous: Some(KeyCode::SPACE),
-                    }),
-                    saved: Some(Action::Maximise),
-                    ..Recorder::default()
-                },
-                cx,
-            )
-        });
-    });
-    for (mode, name) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-        cx.update(|cx| Theme::new(mode).apply(cx));
-        shoot(handle, &format!("{dir}/settings-moved-{name}.png"), cx).await;
-    }
-
-    // Single instance: a second `open` focuses rather than opening another.
-    cx.update(super::open);
-    cx.background_executor()
-        .timer(Duration::from_millis(500))
-        .await;
-    cx.update(|cx| {
-        log::info!(
-            "[snapshot] windows after second open: {}",
-            cx.windows().len()
-        )
-    });
-
-    cx.update(|cx| cx.quit());
-}
-
-async fn shoot(handle: AnyWindowHandle, path: &str, cx: &mut AsyncApp) {
-    cx.background_executor()
-        .timer(Duration::from_millis(700))
-        .await;
-    kit::snapshot::capture(handle, path, cx);
 }

@@ -14,6 +14,9 @@ mod view;
 #[cfg(feature = "snapshot")]
 mod snapshot;
 
+#[cfg(feature = "snapshot")]
+pub use snapshot::command as snapshot_command;
+
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Global, TitlebarOptions, WeakEntity,
     WindowBounds, WindowOptions, px, size,
@@ -86,8 +89,9 @@ pub fn open(cx: &mut App) {
                     state.handle = Some(handle);
                     state.view = Some(view.downgrade());
                     #[cfg(feature = "snapshot")]
-                    if snapshot::requested() || snapshot::probe_requested() {
-                        snapshot::start(handle, view, cx);
+                    if snapshot::probe_requested() {
+                        snapshot::probe();
+                        cx.quit();
                     }
                 }
                 Err(err) => log::error!("settings window failed to open: {err:#}"),
@@ -104,5 +108,33 @@ pub fn record(key: KeyCode, cx: &mut App) {
         .and_then(|state| state.view.clone());
     if let Some(view) = view {
         let _ = view.update(cx, |view, cx| view.chord(key, cx));
+    }
+}
+
+/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
+#[cfg(all(test, feature = "snapshot"))]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::config::Config;
+    use crate::state::AppState;
+
+    #[gpui_kit::test]
+    fn opening_twice_keeps_one_window(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            kit::init(cx);
+            cx.set_global(Config::default());
+            cx.set_global(AppState::default());
+        });
+        // Also before the first is there.
+        cx.update(|cx| {
+            open(cx);
+            open(cx);
+        });
+        cx.run_until_parked();
+        cx.update(open);
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 1);
     }
 }

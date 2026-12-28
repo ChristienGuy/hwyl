@@ -32,6 +32,7 @@ just release       # Developer ID signed, notarized DMG in target/dist, with its
 just publish 1.2.3 # put that release on GitHub, after asking
 just storybook     # kit components, one page each; `just storybook button` opens at one
 just stories-check # compare every story with its picture; `just stories-accept` keeps the new ones
+just settings-check # the same for each state of the settings window; `just settings-accept` keeps them
 just test          # every test
 just lint          # formatting and clippy
 just hooks         # once per clone: check that every component has a story before each push
