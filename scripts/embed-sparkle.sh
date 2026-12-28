@@ -36,7 +36,7 @@ set_key SUEnableAutomaticChecks bool false
 set_key SUAllowsAutomaticUpdates bool true
 set_key SUAutomaticallyUpdate bool true
 # Nothing is opened, or believed, before its signature is checked. Without the private key there
-# is still a way to update: "Lost keys" in README.md.
+# is still a way to update: "Lost keys" in CONTRIBUTING.md.
 set_key SUVerifyUpdateBeforeExtraction bool true
 set_key SURequireSignedFeed bool true
 set_key SURequireFeedBundleIdentifier bool true

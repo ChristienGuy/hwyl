@@ -10,7 +10,7 @@ export REPO := "ChristienGuy/hwyl"
 export TAP_REPO := "ChristienGuy/homebrew-tap"
 # Where the app looks for updates: a file of whichever release is marked latest
 export FEED_URL := "https://github.com/" + REPO + "/releases/latest/download/appcast.xml"
-# Public half of the key updates are signed with. Changing it cuts off installed copies: see README, "Lost keys"
+# Public half of the key updates are signed with. Changing it cuts off installed copies: see CONTRIBUTING.md, "Lost keys"
 export UPDATE_PUBLIC_KEY := "9lAHVe0UyWAU/ZenlUl71nt583FAvq6NCj+IjX7Zla0="
 # The private half: this account's "Private key for signing Sparkle updates" in the login keychain
 export UPDATE_KEY_ACCOUNT := "hwyl"
@@ -33,7 +33,7 @@ cert:
 bundle:
     scripts/bundle.sh "{{app}}" "{{DEV_IDENTITY}}"
 
-# Developer ID signed, notarized DMG in target/dist, with its cask (setup: README)
+# Developer ID signed, notarized DMG in target/dist, with its cask (setup: CONTRIBUTING.md)
 release:
     scripts/release.sh
 

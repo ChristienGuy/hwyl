@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Developer ID signed, notarized, stapled DMG in target/dist, and next to it what
 # `just publish` needs: <name>-publish, with the signed update feed, and the public tap's files in tap/.
-# Setup is in README.md.
+# Setup is in CONTRIBUTING.md.
 #
 # usage: release.sh                 build, sign, notarize, verify
 #        release.sh --resume [ID]   carry on after the DMG was sent to Apple
@@ -105,7 +105,7 @@ check_version() {
 check_not_released() {
     if [ -e "$DIST/$APP_NAME-$version.dmg" ]; then
         problems+=("$DIST/$APP_NAME-$version.dmg already exists.
-    New release: bump \`version\` in Cargo.toml (see README).
+    New release: bump \`version\` in Cargo.toml (see CONTRIBUTING.md).
     Never published it? Move or delete that file first.")
     fi
 }
@@ -114,13 +114,13 @@ check_no_tag() {
     local tag="v$version" remote
     if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
         problems+=("The tag $tag already exists here, so $version has been released.
-    New release: bump \`version\` in Cargo.toml (see README).")
+    New release: bump \`version\` in Cargo.toml (see CONTRIBUTING.md).")
     elif ! remote="$(git ls-remote origin "refs/tags/$tag" 2>&1)"; then
         problems+=("Can't ask origin whether the tag $tag exists. Check the connection and try again. git said:
 $(sed 's/^/      /' <<<"$remote")")
     elif [ -n "$remote" ]; then
         problems+=("The tag $tag already exists on origin, so $version has been released.
-    New release: bump \`version\` in Cargo.toml (see README).")
+    New release: bump \`version\` in Cargo.toml (see CONTRIBUTING.md).")
     fi
 }
 
@@ -185,7 +185,7 @@ sign_update() {
 check_update_key() {
     local probe output
     if [ -z "$public_key" ]; then
-        problems+=("There's no key to sign updates with yet. Make it once, ever (see \"The key for updates\" in README.md):
+        problems+=("There's no key to sign updates with yet. Make it once, ever (see \"The key for updates\" in CONTRIBUTING.md):
       scripts/sparkle.sh $sparkle
       $sparkle/bin/generate_keys --account $UPDATE_KEY_ACCOUNT
     Put the public key it prints, between <string> and </string>, in UPDATE_PUBLIC_KEY in justfile, and commit that.
@@ -207,7 +207,7 @@ check_update_key() {
         problems+=("Can't sign updates. Sparkle said:
 $(sed 's/^/      /' <<<"$output")
     Put the key back from its backup, in a file: $sparkle/bin/generate_keys --account $UPDATE_KEY_ACCOUNT -f <file>
-    Lost it? See \"Lost keys\" in README.md.")
+    Lost it? See \"Lost keys\" in CONTRIBUTING.md.")
     elif ! output="$(swift scripts/update-key.swift check "$public_key" "$probe" "$output" 2>&1)"; then
         problems+=("The private key for updates doesn't belong to UPDATE_PUBLIC_KEY in justfile, $public_key:
 $(sed 's/^/      /' <<<"$output")")
