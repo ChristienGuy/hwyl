@@ -1,6 +1,6 @@
 # Hwyl
 
-I wanted a Hyper key and something like [Rectangle](https://rectangleapp.com) in one app, with my own UI. So I built it.
+I wanted a Hyper key and window management in one app, with my own UI. So I built it.
 
 Hwyl is a little Mac menu bar app that turns Caps Lock into Hyper (⌃⌥⇧⌘) and uses it to move your windows around. Hold Caps Lock, press ←, and your window takes up the left half of the screen.
 
@@ -33,7 +33,7 @@ It'll ask for two permissions the first time you open it. They sound a bit scary
 
 If you've turned both on and Hwyl still says one is off, quit it and open it again.
 
-Also check that nothing else is remapping Caps Lock. Raycast can do it too, and I had to turn that off.
+Also check that no other app is remapping Caps Lock. If one is, turn that off first or they'll fight over it.
 
 ## The keys
 
@@ -105,6 +105,13 @@ brew uninstall --zap --cask hwyl
 [Open an issue](https://github.com/ChristienGuy/hwyl/issues/new) and tell me what you pressed and what happened, plus your macOS and Hwyl versions. If it's a security problem, please [tell me privately](SECURITY.md) instead.
 
 If you want to fix it yourself, even better. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Inspiration
+
+Hwyl started out as my mix of these two, both by Ryan Hanson. If you only want half of what it does, have a look at them.
+
+- [Hyperkey](https://hyperkey.app/) turns Caps Lock, or any modifier key, into Hyper.
+- [Rectangle](https://rectangleapp.com) moves and resizes windows with keyboard shortcuts, or by dragging them to the edge of the screen.
 
 ## Licence
 
