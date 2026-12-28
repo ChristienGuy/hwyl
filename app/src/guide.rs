@@ -1,11 +1,11 @@
-//! Keeps the user guide, `public/README.md`, in step with the app.
+//! Keeps the user guide, `README.md`, in step with the app.
 
 use platform::keys::{KeyCode, Legend};
 
 use crate::catalog::ACTIONS;
 use crate::config::{self, Config, MAX_GAP};
 
-const GUIDE: &str = include_str!("../../public/README.md");
+const GUIDE: &str = include_str!("../../README.md");
 const JUSTFILE: &str = include_str!("../../justfile");
 
 /// The key as the guide writes it: its glyph, but "Space" for ␣.
