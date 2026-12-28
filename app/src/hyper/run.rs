@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use platform::hidutil;
 use platform::hyper::{self, ChordKeys};
 
+use crate::readiness::{Permission, Reading};
+
 /// What Hyper does to the system.
 pub trait Keyboard {
     /// Start a tap. Dropping it stops it.
@@ -19,43 +21,30 @@ pub trait Keyboard {
 pub trait RunningTap {
     /// Whether key events reach it.
     fn enabled(&self) -> bool;
-    /// Called once per [`POLL`]: notices a stuck tap.
+    /// Notices a stuck tap by counting calls, so never more often than [`POLL`].
     fn check(&self) {}
 }
 
 #[derive(Debug)]
 pub enum StartError {
-    /// Accessibility not granted.
-    Accessibility,
-    /// Accessibility not granted for every app, perhaps for some.
-    AccessibilityPartial,
-    /// Input Monitoring not granted.
-    InputMonitoring,
+    /// The first of those not granted.
+    Missing(Permission),
     Hidutil(hidutil::Error),
     Tap(hyper::Error),
     /// The tap was created, but macOS sends it nothing.
     TapOff,
 }
 
-impl StartError {
-    pub fn is_permission(&self) -> bool {
-        matches!(
-            self,
-            StartError::Accessibility
-                | StartError::AccessibilityPartial
-                | StartError::InputMonitoring
-        )
-    }
-}
-
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StartError::Accessibility => f.write_str("Accessibility permission not granted"),
-            StartError::AccessibilityPartial => {
-                f.write_str("Accessibility permission not granted for all apps")
-            }
-            StartError::InputMonitoring => f.write_str("Input Monitoring permission not granted"),
+            StartError::Missing(permission) => f.write_str(match permission {
+                Permission::Accessibility => "Accessibility permission not granted",
+                Permission::AccessibilityForAll => {
+                    "Accessibility permission not granted for all apps"
+                }
+                Permission::InputMonitoring => "Input Monitoring permission not granted",
+            }),
             StartError::Hidutil(e) => write!(f, "{e}"),
             StartError::Tap(e) => write!(f, "{e}"),
             StartError::TapOff => f.write_str("macOS switched the key tap off"),
@@ -65,11 +54,12 @@ impl fmt::Display for StartError {
 
 impl std::error::Error for StartError {}
 
-/// How often permissions and the tap are checked, for as long as the app runs.
+/// The longest permissions go unread, for as long as the app runs, and how
+/// often the tap is checked.
 pub const POLL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
+enum Step {
     Start,
     /// Stop the tap and give Caps Lock back.
     Stop,
@@ -132,9 +122,11 @@ pub struct Hyper {
     /// Caps Lock may be F18, which does nothing without a tap. Cleared only
     /// once a restore works.
     remapped: bool,
-    /// Starting: a success counts until the next check finds the tap live.
+    /// Starting: a success counts until a check finds the tap live [`POLL`] on.
     starting: Retry,
     restoring: Retry,
+    /// When the tap was last checked.
+    tap_checked: Option<Instant>,
 }
 
 impl Hyper {
@@ -148,6 +140,7 @@ impl Hyper {
             remapped: true,
             starting: Retry::default(),
             restoring: Retry::default(),
+            tap_checked: None,
         }
     }
 
@@ -186,14 +179,10 @@ impl Hyper {
     }
 
     /// Start unless running. Whenever this fails, Caps Lock is given back.
-    pub fn resume(
-        &mut self,
-        permitted: Result<(), StartError>,
-        now: Instant,
-    ) -> Result<(), StartError> {
-        if let Err(err) = permitted {
+    pub fn resume(&mut self, reading: Reading, now: Instant) -> Result<(), StartError> {
+        if let Some(&permission) = reading.missing().first() {
             self.pause(now);
-            return Err(err);
+            return Err(StartError::Missing(permission));
         }
         if self.is_live() {
             return Ok(());
@@ -225,11 +214,20 @@ impl Hyper {
         Ok(tap)
     }
 
-    /// What a check should do.
-    pub fn next(&self, paused: bool, granted: bool, now: Instant) -> Step {
-        if let Some(tap) = &self.tap {
-            tap.check();
+    /// Start, stop or give Caps Lock back, if any is due. Call at least once
+    /// per [`POLL`], with what macOS says then.
+    pub fn check(&mut self, paused: bool, reading: Reading, now: Instant) {
+        if self.tap_checked.is_none_or(|last| now >= last + POLL) {
+            self.tap_checked = Some(now);
+            if let Some(tap) = &self.tap {
+                tap.check();
+            }
         }
+        let step = self.next(paused, reading.missing().is_empty(), now);
+        self.act(step, reading, now);
+    }
+
+    fn next(&self, paused: bool, granted: bool, now: Instant) -> Step {
         let wanted = granted && !paused;
         if wanted && self.is_live() {
             Step::Nothing
@@ -246,19 +244,9 @@ impl Hyper {
         }
     }
 
-    /// Whether [`Hyper::act`] on `step` would change anything.
-    pub fn changes(&self, step: Step) -> bool {
+    fn act(&mut self, step: Step, reading: Reading, now: Instant) {
         match step {
-            Step::Start | Step::Stop | Step::Restore => true,
-            Step::Wait => false,
-            Step::Nothing => self.starting != Retry::default(),
-        }
-    }
-
-    pub fn act(&mut self, step: Step, now: Instant) {
-        match step {
-            // `next` starts only with the permissions granted.
-            Step::Start => match self.resume(Ok(()), now) {
+            Step::Start => match self.resume(reading, now) {
                 Ok(()) => log::info!("hyper started"),
                 // Creating a tap can fail until a grant propagates.
                 Err(err) => {
@@ -274,7 +262,11 @@ impl Hyper {
             }
             Step::Restore => self.restore(now),
             Step::Wait => {}
-            Step::Nothing => self.starting = Retry::default(),
+            // One that has only just started may yet die.
+            Step::Nothing if self.starting.last.is_none_or(|last| now >= last + POLL) => {
+                self.starting = Retry::default();
+            }
+            Step::Nothing => {}
         }
     }
 }
@@ -298,6 +290,8 @@ pub(super) mod tests {
         did: Vec<&'static str>,
         no_tap: bool,
         tap_off: bool,
+        /// Until the next one starts.
+        only_this_one: bool,
         remap_fails: bool,
         restore_fails: bool,
         checks: u32,
@@ -307,6 +301,10 @@ pub(super) mod tests {
     pub struct Fake(Rc<RefCell<World>>);
 
     struct FakeTap(Fake);
+
+    fn granted() -> Reading {
+        Reading::fake(&[])
+    }
 
     fn failed() -> hidutil::Error {
         hidutil::Error::Failed {
@@ -325,6 +323,12 @@ pub(super) mod tests {
             std::mem::take(&mut self.0.borrow_mut().did)
         }
 
+        /// From now on macOS sends taps nothing.
+        #[cfg(feature = "snapshot")]
+        pub fn break_tap(&self) {
+            self.set(|world| world.tap_off = true);
+        }
+
         fn hyper(&self) -> Hyper {
             Hyper::new(Box::new(self.clone()), ChordKeys::new([]))
         }
@@ -332,8 +336,10 @@ pub(super) mod tests {
         /// Running, with nothing left over from before.
         pub fn running(&self, now: Instant) -> Hyper {
             let mut hyper = self.hyper();
-            hyper.resume(Ok(()), now).unwrap();
+            hyper.resume(granted(), now).unwrap();
             check(&mut hyper, false, true, now);
+            // As when it has been for a while.
+            hyper.starting = Retry::default();
             assert_eq!(self.did(), ["start", "remap"]);
             hyper
         }
@@ -347,6 +353,9 @@ pub(super) mod tests {
                 return Err(hyper::Error::TapCreate);
             }
             world.did.push("start");
+            if world.only_this_one {
+                world.tap_off = false;
+            }
             Ok(Box::new(FakeTap(self.clone())))
         }
 
@@ -389,10 +398,10 @@ pub(super) mod tests {
 
     /// One pass of the app's loop.
     fn check(hyper: &mut Hyper, paused: bool, granted: bool, now: Instant) -> Step {
+        let missing = [Permission::InputMonitoring];
         let step = hyper.next(paused, granted, now);
-        if hyper.changes(step) {
-            hyper.act(step, now);
-        }
+        let reading = Reading::fake(if granted { &[] } else { &missing });
+        hyper.check(paused, reading, now);
         step
     }
 
@@ -404,7 +413,7 @@ pub(super) mod tests {
     fn starts_the_tap_before_remapping() {
         let (fake, t0) = (Fake::default(), Instant::now());
         let mut hyper = fake.hyper();
-        hyper.resume(Ok(()), t0).unwrap();
+        hyper.resume(granted(), t0).unwrap();
         assert_eq!(fake.did(), ["start", "remap"]);
         assert!(hyper.is_live());
         // Nothing more to do, and every check looks for a stuck tap.
@@ -415,6 +424,41 @@ pub(super) mod tests {
         assert!(!hyper.is_stuck(t0 + secs(100)));
     }
 
+    /// It takes a few unanswered checks for a stuck one.
+    #[test]
+    fn the_tap_is_checked_no_more_often_however_often_permissions_are() {
+        let (fake, t0) = (Fake::default(), Instant::now());
+        let mut hyper = fake.running(t0);
+        fake.set(|w| w.checks = 0);
+        for ms in (100..=10_000).step_by(100) {
+            check(&mut hyper, false, true, t0 + Duration::from_millis(ms));
+        }
+        assert_eq!(fake.0.borrow().checks, 5);
+        // A permission taken away doesn't wait for that.
+        check(&mut hyper, false, false, t0 + Duration::from_millis(10_100));
+        assert_eq!(fake.did(), ["stop", "restore"]);
+    }
+
+    /// However often it is checked: the settings window does so every second.
+    #[test]
+    fn a_tap_that_soon_dies_each_time_is_stuck() {
+        for every in [500, 1000, 2000] {
+            let (fake, t0) = (Fake::default(), Instant::now());
+            let mut hyper = fake.running(t0);
+            fake.set(|w| w.only_this_one = true);
+            let (mut starts, mut born, mut stuck) = (0, 0, false);
+            for ms in (every..=300_000).step_by(every as usize) {
+                let now = t0 + Duration::from_millis(ms);
+                fake.set(|w| w.tap_off = ms - born >= 1500);
+                if check(&mut hyper, false, true, now) == Step::Start {
+                    (starts, born) = (starts + 1, ms);
+                }
+                stuck |= hyper.is_stuck(now);
+            }
+            assert!(starts < 15 && stuck, "every {every} ms: {starts} starts");
+        }
+    }
+
     #[test]
     fn a_failed_remap_is_undone_and_leaves_no_tap() {
         let (fake, t0) = (Fake::default(), Instant::now());
@@ -422,7 +466,7 @@ pub(super) mod tests {
         hyper.pause(t0);
         assert_eq!(fake.did(), ["stop", "restore"]);
         fake.set(|w| w.remap_fails = true);
-        let err = hyper.resume(Ok(()), t0).unwrap_err();
+        let err = hyper.resume(granted(), t0).unwrap_err();
         assert!(matches!(err, StartError::Hidutil(_)));
         assert_eq!(fake.did(), ["start", "remap", "stop", "restore"]);
         assert!(!hyper.is_live());
@@ -435,7 +479,7 @@ pub(super) mod tests {
         hyper.pause(t0);
         fake.did();
         fake.set(|w| w.tap_off = true);
-        let err = hyper.resume(Ok(()), t0).unwrap_err();
+        let err = hyper.resume(granted(), t0).unwrap_err();
         assert!(matches!(err, StartError::TapOff));
         // Nothing to restore either.
         assert_eq!(fake.did(), ["start", "stop"]);
@@ -448,16 +492,16 @@ pub(super) mod tests {
         // Launched with a permission missing, after a kill -9.
         let mut hyper = fake.hyper();
         let err = hyper
-            .resume(Err(StartError::Accessibility), t0)
+            .resume(Reading::fake(&[Permission::Accessibility]), t0)
             .unwrap_err();
-        assert!(err.is_permission());
+        assert!(matches!(err, StartError::Missing(_)));
         assert_eq!(fake.did(), ["restore"]);
         assert_eq!(check(&mut hyper, false, false, t0 + secs(2)), Step::Nothing);
         assert_eq!(fake.did(), [""; 0]);
         // With permissions but no tap.
         fake.set(|w| w.no_tap = true);
         let mut hyper = fake.hyper();
-        hyper.resume(Ok(()), t0).unwrap_err();
+        hyper.resume(granted(), t0).unwrap_err();
         assert_eq!(fake.did(), ["no tap", "restore"]);
     }
 
@@ -466,7 +510,7 @@ pub(super) mod tests {
         let (fake, t0) = (Fake::default(), Instant::now());
         let mut hyper = fake.hyper();
         hyper
-            .resume(Err(StartError::AccessibilityPartial), t0)
+            .resume(Reading::fake(&[Permission::AccessibilityForAll]), t0)
             .unwrap_err();
         assert_eq!(fake.did(), ["restore"]);
         assert_eq!(check(&mut hyper, false, false, t0 + secs(2)), Step::Nothing);
@@ -492,7 +536,7 @@ pub(super) mod tests {
         assert_eq!(check(&mut hyper, true, true, t0), Step::Nothing);
         assert_eq!(check(&mut hyper, true, false, t0), Step::Nothing);
         hyper
-            .resume(Err(StartError::InputMonitoring), t0)
+            .resume(Reading::fake(&[Permission::InputMonitoring]), t0)
             .unwrap_err();
         assert_eq!(check(&mut hyper, false, false, t0), Step::Nothing);
         assert_eq!(fake.did(), ["stop", "restore"]);

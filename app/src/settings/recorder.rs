@@ -10,7 +10,7 @@ use gpui_kit::Keystroke;
 use platform::keys::KeyCode;
 
 use crate::config::{Config, default_key};
-use crate::hyper::Off;
+use crate::readiness::Off;
 
 /// Bindings to write, in order.
 pub type Writes = Vec<(Action, Option<KeyCode>)>;
@@ -63,39 +63,15 @@ pub struct Moved {
     pub previous: Option<KeyCode>,
 }
 
-/// Why a row can't record: without Hyper, Caps Lock + a key never reaches
-/// the recorder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Blocked {
-    /// Paused from the menu bar; resuming fixes it.
-    Paused,
-    /// A permission is missing; the window's strip says which.
-    Permissions,
-    /// Permissions are granted but the tap didn't start.
-    NotStarted,
-    /// `--no-hyper`.
-    Disabled,
-}
-
-impl Blocked {
-    /// From why Hyper is off and whether a permission is missing.
-    pub fn of(off: Option<Off>, permission_missing: bool) -> Option<Self> {
-        Some(match off? {
-            Off::Disabled => Blocked::Disabled,
-            Off::Paused => Blocked::Paused,
-            Off::NotStarted if permission_missing => Blocked::Permissions,
-            Off::NotStarted => Blocked::NotStarted,
-        })
-    }
-
-    /// What the toast says.
-    pub fn message(self) -> &'static str {
-        match self {
-            Blocked::Paused => "Can't record while Hwyl is paused",
-            Blocked::Permissions => "Can't record until Hwyl has its permissions",
-            Blocked::NotStarted => "Can't record: Hyper didn't start",
-            Blocked::Disabled => "Can't record: Hyper is off (--no-hyper)",
-        }
+/// Why a row can't record, for the toast: without Hyper, Caps Lock + a key
+/// never reaches the recorder.
+pub fn cant_record(off: Off) -> &'static str {
+    match off {
+        Off::Paused => "Can't record while Hwyl is paused",
+        // The window's strip says which.
+        Off::Missing => "Can't record until Hwyl has its permissions",
+        Off::NotStarted | Off::Stuck => "Can't record: Hyper didn't start",
+        Off::Disabled => "Can't record: Hyper is off (--no-hyper)",
     }
 }
 
@@ -217,26 +193,6 @@ mod tests {
 
     fn keystroke(s: &'static str) -> Keystroke {
         Keystroke::parse(s).unwrap()
-    }
-
-    #[test]
-    fn blocked_only_while_hyper_is_off() {
-        assert_eq!(Blocked::of(None, false), None);
-        // Running despite the status read: the tap knows best.
-        assert_eq!(Blocked::of(None, true), None);
-        assert_eq!(Blocked::of(Some(Off::Paused), true), Some(Blocked::Paused));
-        assert_eq!(
-            Blocked::of(Some(Off::NotStarted), true),
-            Some(Blocked::Permissions)
-        );
-        assert_eq!(
-            Blocked::of(Some(Off::NotStarted), false),
-            Some(Blocked::NotStarted)
-        );
-        assert_eq!(
-            Blocked::of(Some(Off::Disabled), false),
-            Some(Blocked::Disabled)
-        );
     }
 
     #[test]

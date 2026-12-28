@@ -10,10 +10,11 @@ use kit::{ActiveTheme, Button, Keycap, Status, StatusDot, Theme};
 
 use super::Settings;
 use super::shortcuts::key;
-use super::status::{Permission, Strip, quit_and_reopen};
+use super::status::{Strip, quit_and_reopen};
 use super::view::column;
 use crate::catalog::ACTIONS;
 use crate::config::Config;
+use crate::readiness::Permission;
 
 /// Row height in the strip.
 const STRIP_ROW: Pixels = px(40.);
@@ -157,7 +158,7 @@ impl Settings {
     /// it is done.
     pub(super) fn notice(&self, cx: &Context<Self>) -> Option<Div> {
         let t = cx.theme();
-        Some(match self.strip()? {
+        Some(match self.strip(cx)? {
             Strip::Missing {
                 permissions,
                 reopen,

@@ -13,11 +13,11 @@ use kit::{ActiveTheme, Theme, Toast};
 
 use super::app::{update_button, update_failed};
 use super::recorder::{Plain, Recorder};
-use super::status::{self, InputMonitoringAsked, Snapshot, update_in_sight};
+use super::status::{self, InputMonitoringAsked, LoginItem, update_in_sight};
 use crate::config::{self, Config};
-use crate::hyper::{self, Health, Recording};
+use crate::hyper::Recording;
+use crate::readiness;
 use crate::setup;
-use crate::state::AppState;
 use crate::updates;
 
 /// Traffic lights' inset from the window's top-left corner. AppKit sizes its
@@ -40,18 +40,16 @@ pub(super) enum Showing {
 }
 
 pub struct Settings {
-    pub(super) status: Snapshot,
+    pub(super) login: LoginItem,
     /// A permission was missing at some point while this window was open, or
     /// before a relaunch.
     pub(super) setup: bool,
     /// `setup` may be saved for the next launch: nobody has seen it end.
     pub(super) unseen: bool,
-    /// As of the last poll.
-    pub(super) health: Health,
     /// Someone came back to the window after being asked for Input Monitoring.
     pub(super) back: bool,
     pub(super) active: bool,
-    /// Snapshot mode pins `status` and the recorder.
+    /// Snapshot mode pins `login` and the recorder.
     pub(super) frozen: bool,
     pub(super) recorder: Recorder,
     /// The tap records instead of running chords while this is held.
@@ -75,13 +73,15 @@ pub struct Settings {
 
 impl Settings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let status = Snapshot::read();
-        Self::starting_from(status, setup::in_progress(), config::path(), window, cx)
+        // The answer may be a while old, and someone is about to read it.
+        readiness::check(cx);
+        let login = LoginItem::read();
+        Self::starting_from(login, setup::in_progress(), config::path(), window, cx)
     }
 
     /// The same, told what would be read from the system.
     pub(super) fn starting_from(
-        status: Snapshot,
+        login: LoginItem,
         setup_in_progress: bool,
         config_path: PathBuf,
         window: &mut Window,
@@ -96,14 +96,13 @@ impl Settings {
                 this.tell_failed_update(cx);
                 cx.notify();
             }),
-            // Pause stops Hyper, and with it recording.
-            cx.observe_global::<AppState>(|this, cx| this.hyper_changed(cx)),
+            readiness::observe(cx, Self::readiness_changed),
             // Window blur stops recording. Coming back may be from System Settings.
             cx.observe_window_activation(window, |this, window, cx| {
                 this.active = window.is_window_active();
                 if this.active {
                     this.back = cx.has_global::<InputMonitoringAsked>();
-                    this.finish_setup();
+                    this.finish_setup(cx);
                     this.tell_failed_update(cx);
                     cx.notify();
                 } else {
@@ -127,12 +126,11 @@ impl Settings {
                 }
             }),
         ];
-        let setup = !status.missing().is_empty() || setup_in_progress;
+        let setup = !readiness::now(cx).missing.is_empty() || setup_in_progress;
         let this = Self {
-            status,
+            login,
             setup,
             unseen: setup,
-            health: hyper::health(cx),
             back: cx.has_global::<InputMonitoringAsked>(),
             active: window.is_window_active(),
             frozen: false,
@@ -245,8 +243,7 @@ pub(super) fn column() -> Div {
 
 impl Settings {
     fn header(&self, t: &Theme, cx: &Context<Self>) -> Div {
-        let update =
-            update_in_sight(|| self.strip(), cx).map(|offer| update_button("update", offer));
+        let update = update_in_sight(cx).map(|offer| update_button("update", offer));
         div()
             .flex()
             .justify_between()
@@ -352,15 +349,31 @@ pub(super) mod tests {
 
     use super::super::recorder::Moved;
     use crate::hyper::app_tests::running;
+    use crate::readiness::app_tests::{Mac, pass};
+    use crate::readiness::{Off, Permission, Readiness};
 
     use super::*;
 
-    pub const GRANTED: Snapshot = Snapshot {
-        accessibility: Accessibility::AllApps,
-        input_monitoring: true,
-        login: login_item::Status::Enabled,
-        login_available: true,
+    /// Everything granted, and shortcuts on.
+    pub const ON: Readiness = Readiness {
+        missing: Vec::new(),
+        paused: false,
+        off: None,
     };
+    /// Granted, but they keep failing to start.
+    pub const STUCK: Readiness = Readiness {
+        missing: Vec::new(),
+        paused: false,
+        off: Some(Off::Stuck),
+    };
+
+    fn missing() -> Readiness {
+        Readiness {
+            missing: vec![Permission::InputMonitoring],
+            off: Some(Off::Missing),
+            ..ON
+        }
+    }
 
     /// The window with everything granted, shortcuts on and a new version out.
     pub fn open(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
@@ -368,26 +381,35 @@ pub(super) mod tests {
             kit::init(cx);
             cx.set_reduce_motion(true);
             cx.set_global(Config::default());
-            cx.set_global(AppState::default());
             updates::force(Some("999.0.0"), cx);
         });
         window(cx)
     }
 
     fn window(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
+        let (view, cx) = live(cx);
+        show(&view, ON, cx);
+        show_login(&view, login_item::Status::Enabled, cx);
+        (view, cx)
+    }
+
+    /// Nothing pinned: it checks the permissions as in the app.
+    fn live(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
         let mut view = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let settings = cx.new(|cx| Settings::new(window, cx));
+            let login = LoginItem {
+                status: login_item::Status::Enabled,
+                available: true,
+            };
+            // Never the real config.
+            let config = temp_config();
+            let settings = cx.new(|cx| Settings::starting_from(login, false, config, window, cx));
             view = Some(settings.clone());
             gpui_kit::base::Root::new(settings, window, cx)
         });
-        let view = view.unwrap();
-        // Never the real one.
-        view.update(cx, |view, _| view.config_path = temp_config());
-        show(&view, GRANTED, Health::On, cx);
         cx.update(|window, _| window.activate_window());
         cx.simulate_accessibility_activation();
-        (view, cx)
+        (view.unwrap(), cx)
     }
 
     /// A file of its own, not made yet.
@@ -400,16 +422,23 @@ pub(super) mod tests {
         path
     }
 
-    pub fn show(
+    pub fn show(view: &Entity<Settings>, ready: Readiness, cx: &mut VisualTestContext) {
+        view.update(cx, |view, cx| {
+            readiness::pretend(ready, cx);
+            view.force_setup(false, false, cx);
+        });
+    }
+
+    pub fn show_login(
         view: &Entity<Settings>,
-        status: Snapshot,
-        health: Health,
+        status: login_item::Status,
         cx: &mut VisualTestContext,
     ) {
-        view.update(cx, |view, cx| {
-            view.force_status(status, cx);
-            view.force_setup(false, health, false, cx);
-        });
+        let login = LoginItem {
+            status,
+            available: true,
+        };
+        view.update(cx, |view, cx| view.force_login(login, cx));
     }
 
     fn tells(cx: &mut VisualTestContext) -> bool {
@@ -428,16 +457,35 @@ pub(super) mod tests {
     fn a_new_version_waits_until_nothing_is_wrong(cx: &mut TestAppContext) {
         let (view, cx) = open(cx);
         assert!(tells(cx));
-        let missing = Snapshot {
-            input_monitoring: false,
-            ..GRANTED
-        };
-        show(&view, missing, Health::Off, cx);
+        show(&view, missing(), cx);
         assert!(!tells(cx));
-        show(&view, GRANTED, Health::Stuck, cx);
+        show(&view, STUCK, cx);
         assert!(!tells(cx));
-        show(&view, GRANTED, Health::On, cx);
+        show(&view, ON, cx);
         assert!(tells(cx));
+    }
+
+    #[gpui_kit::test]
+    fn a_revoked_permission_shows_and_stops_a_recording(cx: &mut TestAppContext) {
+        let mac = Mac::running(cx);
+        cx.update(|cx| {
+            kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (view, cx) = live(cx);
+        view.update(cx, |view, cx| view.clicked(Action::Centre, true, cx));
+        let recording =
+            |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.recorder.recording.is_some());
+        pass(Duration::from_secs(1), cx);
+        assert!(recording(cx));
+        assert!(!read(cx).contains("Accessibility"));
+
+        mac.allow(Accessibility::Partial, true);
+        pass(Duration::from_secs(1), cx);
+        assert_eq!(mac.keyboard.did(), ["stop", "restore"]);
+        assert!(!recording(cx));
+        assert!(cx.debug_bounds("toast").is_some());
+        assert!(read(cx).contains("Accessibility isn't on for all apps"));
     }
 
     #[gpui_kit::test]
@@ -512,17 +560,9 @@ pub(super) mod tests {
         click_update(cx);
         assert_eq!(status(cx), Some(updates::Offer::Updating));
         assert_eq!(cx.opened_url(), None);
-        let missing = Snapshot {
-            input_monitoring: false,
-            ..GRANTED
-        };
         // Also when something goes wrong meanwhile.
-        for (status, health) in [
-            (GRANTED, Health::On),
-            (missing, Health::Off),
-            (GRANTED, Health::Stuck),
-        ] {
-            show(&view, status, health, cx);
+        for ready in [ON, missing(), STUCK] {
+            show(&view, ready, cx);
             assert!(!tells(cx));
             let updating = labelled("Updating…", cx);
             assert_eq!(updating.len(), 1);
@@ -725,7 +765,6 @@ pub(super) mod tests {
             kit::init(cx);
             cx.set_reduce_motion(true);
             cx.set_global(Config::default());
-            cx.set_global(AppState::default());
             updates::pretend(cx);
             updates::pretend_found("999.0.0", cx);
             updates::update(cx);

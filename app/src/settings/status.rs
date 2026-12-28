@@ -1,58 +1,35 @@
-//! Permission and launch-at-login status, re-read while the window is open.
+//! What the window says about permissions, and launch at login: both re-read
+//! while it is open.
 
 use std::time::Duration;
 
 use gpui_kit::{App, Context, Global, Task};
 use platform::login_item;
-use platform::permissions::{self, Accessibility};
+use platform::permissions;
 
 use super::Settings;
-use crate::hyper::{self, Health, Off};
+use crate::readiness::{self, Off, Permission, Readiness};
 use crate::setup;
 use crate::updates::{self, Offer};
 
 /// How often permission and login-item status are re-read while open.
 const POLL: Duration = Duration::from_secs(1);
 
-/// Live system state the view reflects.
+/// What macOS says about launch at login.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Snapshot {
-    pub accessibility: Accessibility,
-    pub input_monitoring: bool,
-    pub login: login_item::Status,
-    /// Running from an app bundle, so launch at login can be set.
-    pub login_available: bool,
+pub struct LoginItem {
+    pub status: login_item::Status,
+    /// Running from an app bundle, so it can be set.
+    pub available: bool,
 }
 
-impl Snapshot {
+impl LoginItem {
     pub fn read() -> Self {
         Self {
-            accessibility: permissions::accessibility(),
-            input_monitoring: permissions::input_monitoring_granted(),
-            login: login_item::status(),
-            login_available: login_item::available(),
+            status: login_item::status(),
+            available: login_item::available(),
         }
     }
-
-    /// The permissions still to grant, in the order to ask for them.
-    pub fn missing(self) -> Vec<Permission> {
-        let accessibility = match self.accessibility {
-            Accessibility::Off => Some(Permission::Accessibility),
-            Accessibility::Partial => Some(Permission::AccessibilityForAll),
-            Accessibility::AllApps => None,
-        };
-        let input_monitoring = (!self.input_monitoring).then_some(Permission::InputMonitoring);
-        accessibility.into_iter().chain(input_monitoring).collect()
-    }
-}
-
-/// A permission Hyper and snapping can't work without.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Permission {
-    Accessibility,
-    /// Not allowed for all apps. Perhaps for some: macOS doesn't say.
-    AccessibilityForAll,
-    InputMonitoring,
 }
 
 impl Permission {
@@ -105,7 +82,7 @@ impl Permission {
 /// Have the next launch open this window, until shortcuts are seen to be on.
 /// Not for `--no-hyper`, where they never are.
 fn begin_setup(cx: &App) {
-    if hyper::off(cx) != Some(Off::Disabled) {
+    if readiness::now(cx).off != Some(Off::Disabled) {
         setup::begin();
     }
 }
@@ -137,50 +114,42 @@ pub enum Strip {
 }
 
 /// What to say about a newer version. Nothing while something is wrong: that
-/// comes first, except over an update that is on its way. `strip` reads the
-/// permissions, so is asked only if it matters.
-pub fn update_to_offer(strip: impl FnOnce() -> Option<Strip>, cx: &App) -> Option<Offer> {
+/// comes first, except over an update that is on its way.
+pub fn update_to_offer(cx: &App) -> Option<Offer> {
     let offer = updates::offer(cx)?;
-    let wrong = || matches!(strip(), Some(Strip::Missing { .. } | Strip::Failed));
-    (offer == Offer::Updating || !wrong()).then_some(offer)
+    (offer == Offer::Updating || !readiness::now(cx).is_wrong()).then_some(offer)
 }
 
 /// The same for the header and the menu bar, where updates that go in by
 /// themselves aren't mentioned.
-pub fn update_in_sight(strip: impl FnOnce() -> Option<Strip>, cx: &App) -> Option<Offer> {
+pub fn update_in_sight(cx: &App) -> Option<Offer> {
     if updates::automatic(cx) {
         return None;
     }
-    update_to_offer(strip, cx)
+    update_to_offer(cx)
 }
 
 impl Strip {
-    /// As a window opened now would show, for the menu bar.
-    pub fn now(cx: &App) -> Option<Self> {
-        Self::of(Snapshot::read(), false, hyper::health(cx), false)
-    }
-
     /// `setup`: a permission was missing at some point while this window was
     /// open, or before a relaunch. `back`: someone came back to it after
     /// being asked for Input Monitoring.
-    pub fn of(status: Snapshot, setup: bool, hyper: Health, back: bool) -> Option<Self> {
-        let permissions = status.missing();
-        if !permissions.is_empty() {
-            let reopen = back && permissions == [Permission::InputMonitoring];
+    fn of(ready: &Readiness, setup: bool, back: bool) -> Option<Self> {
+        let missing = &ready.missing;
+        if !missing.is_empty() {
             return Some(Strip::Missing {
-                permissions,
-                reopen,
+                permissions: missing.clone(),
+                reopen: back && *missing == [Permission::InputMonitoring],
             });
         }
-        match hyper {
-            Health::Stuck => Some(Strip::Failed),
-            Health::On if setup => Some(Strip::Ready),
-            Health::On | Health::Off => None,
+        match ready.off {
+            Some(Off::Stuck) => Some(Strip::Failed),
+            None if setup => Some(Strip::Ready),
+            _ => None,
         }
     }
 }
 
-/// Re-reads the status every [`POLL`] until the view is dropped with its
+/// Re-reads both every [`POLL`] until the view is dropped with its
 /// window.
 pub fn poll(cx: &mut Context<Settings>) -> Task<()> {
     cx.spawn(async move |this, cx| {
@@ -198,52 +167,55 @@ impl Settings {
         if self.frozen {
             return;
         }
-        let status = Snapshot::read();
-        // Hyper starts a moment after the last grant.
-        let health = hyper::health(cx);
-        if (status, health) != (self.status, self.health) {
-            self.status = status;
-            self.health = health;
-            if !status.missing().is_empty() {
-                self.setup = true;
-                self.unseen = true;
-            }
+        readiness::check(cx);
+        let login = LoginItem::read();
+        if login != self.login {
+            self.login = login;
             cx.notify();
         }
-        self.finish_setup();
-        // A permission taken away while a row records.
+        self.finish_setup(cx);
+    }
+
+    /// Paused, or a permission came or went. Hyper starts a moment after the
+    /// last grant.
+    pub(super) fn readiness_changed(&mut self, cx: &mut Context<Self>) {
+        if !readiness::now(cx).missing.is_empty() {
+            self.setup = true;
+            self.unseen = true;
+        }
+        self.finish_setup(cx);
         self.hyper_changed(cx);
+        cx.notify();
     }
 
     /// What to show under the header.
-    pub(super) fn strip(&self) -> Option<Strip> {
-        Strip::of(self.status, self.setup, self.health, self.back)
+    pub(super) fn strip(&self, cx: &App) -> Option<Strip> {
+        Strip::of(readiness::now(cx), self.setup, self.back)
     }
 
     /// Setup is over once someone has seen that shortcuts are on, so not
     /// while the window is behind System Settings: macOS may still offer to
     /// quit and reopen.
-    pub(super) fn finish_setup(&mut self) {
-        if self.unseen && self.active && !self.frozen && self.strip() == Some(Strip::Ready) {
+    pub(super) fn finish_setup(&mut self, cx: &App) {
+        if self.unseen && self.active && !self.frozen && self.strip(cx) == Some(Strip::Ready) {
             setup::finish();
             self.unseen = false;
         }
     }
 
-    /// Pin the displayed status (snapshots only).
+    /// Pin launch at login (snapshots only).
     #[cfg(feature = "snapshot")]
-    pub fn force_status(&mut self, status: Snapshot, cx: &mut Context<Self>) {
+    pub fn force_login(&mut self, login: LoginItem, cx: &mut Context<Self>) {
         self.frozen = true;
-        self.status = status;
+        self.login = login;
         cx.notify();
     }
 
     /// Pin what else [`Strip::of`] goes by (snapshots only).
     #[cfg(feature = "snapshot")]
-    pub fn force_setup(&mut self, setup: bool, health: Health, back: bool, cx: &mut Context<Self>) {
+    pub fn force_setup(&mut self, setup: bool, back: bool, cx: &mut Context<Self>) {
         self.frozen = true;
         self.setup = setup;
-        self.health = health;
         self.back = back;
         cx.notify();
     }
@@ -253,58 +225,45 @@ impl Settings {
 mod tests {
     use super::*;
 
-    fn status(accessibility: bool, input_monitoring: bool) -> Snapshot {
-        Snapshot {
-            accessibility: if accessibility {
-                Accessibility::AllApps
-            } else {
-                Accessibility::Off
-            },
-            input_monitoring,
-            login: login_item::Status::Enabled,
-            login_available: true,
+    const EVERY: [Option<Off>; 6] = [
+        None,
+        Some(Off::Disabled),
+        Some(Off::Paused),
+        Some(Off::Missing),
+        Some(Off::NotStarted),
+        Some(Off::Stuck),
+    ];
+
+    fn ready(missing: &[Permission], off: Option<Off>) -> Readiness {
+        Readiness {
+            missing: missing.to_vec(),
+            paused: off == Some(Off::Paused),
+            off,
         }
     }
 
     #[test]
-    fn missing_lists_accessibility_first() {
-        use Permission::{Accessibility, InputMonitoring};
-        assert_eq!(
-            status(false, false).missing(),
-            [Accessibility, InputMonitoring]
-        );
-        assert_eq!(status(false, true).missing(), [Accessibility]);
-        assert_eq!(status(true, false).missing(), [InputMonitoring]);
-        assert_eq!(status(true, true).missing(), []);
-    }
-
-    #[test]
     fn access_to_partial_is_missing_and_not_called_off() {
-        let some = |input_monitoring| Snapshot {
-            accessibility: Accessibility::Partial,
-            ..status(true, input_monitoring)
-        };
         let for_all = Permission::AccessibilityForAll;
-        assert_eq!(some(true).missing(), [for_all]);
         assert_eq!(
-            some(false).missing(),
-            [for_all, Permission::InputMonitoring]
+            Strip::of(&ready(&[for_all], Some(Off::Missing)), false, true),
+            Some(Strip::Missing {
+                permissions: vec![for_all],
+                reopen: false
+            })
         );
-        assert!(matches!(
-            Strip::of(some(true), false, Health::Off, true),
-            Some(Strip::Missing { reopen: false, .. })
-        ));
         assert_ne!(for_all.off(), Permission::Accessibility.off());
     }
 
     #[test]
     fn a_missing_permission_shows_whatever_else_is_true() {
+        let missing = [Permission::InputMonitoring];
         for setup in [false, true] {
-            for hyper in [Health::On, Health::Off, Health::Stuck] {
+            for off in EVERY {
                 assert_eq!(
-                    Strip::of(status(true, false), setup, hyper, false),
+                    Strip::of(&ready(&missing, off), setup, false),
                     Some(Strip::Missing {
-                        permissions: vec![Permission::InputMonitoring],
+                        permissions: missing.to_vec(),
                         reopen: false
                     })
                 );
@@ -314,33 +273,34 @@ mod tests {
 
     #[test]
     fn reopening_is_offered_once_only_input_monitoring_is_left() {
-        let reopen = |status, back| match Strip::of(status, true, Health::Off, back) {
+        use Permission::{Accessibility, InputMonitoring};
+        let reopen = |missing: &[Permission], back| match Strip::of(
+            &ready(missing, Some(Off::Missing)),
+            true,
+            back,
+        ) {
             Some(Strip::Missing { reopen, .. }) => reopen,
             other => panic!("{other:?}"),
         };
-        assert!(reopen(status(true, false), true));
-        assert!(!reopen(status(true, false), false));
-        assert!(!reopen(status(false, false), true));
-        assert!(!reopen(status(false, true), true));
+        assert!(reopen(&[InputMonitoring], true));
+        assert!(!reopen(&[InputMonitoring], false));
+        assert!(!reopen(&[Accessibility, InputMonitoring], true));
+        assert!(!reopen(&[Accessibility], true));
     }
 
     #[test]
-    fn ready_shows_only_after_setup_and_once_shortcuts_run() {
-        let strip = |setup, hyper| Strip::of(status(true, true), setup, hyper, true);
-        assert_eq!(strip(true, Health::On), Some(Strip::Ready));
-        // Granted, but not started yet, or paused.
-        assert_eq!(strip(true, Health::Off), None);
-        // Settings opened with nothing to set up.
-        assert_eq!(strip(false, Health::On), None);
-    }
-
-    #[test]
-    fn failing_to_start_shows_with_or_without_setup() {
+    fn with_nothing_missing_only_ready_after_setup_and_failing_show() {
         for setup in [false, true] {
-            assert_eq!(
-                Strip::of(status(true, true), setup, Health::Stuck, false),
-                Some(Strip::Failed)
-            );
+            for off in EVERY {
+                let shown = match off {
+                    Some(Off::Stuck) => Some(Strip::Failed),
+                    // Not when settings opened with nothing to set up.
+                    None if setup => Some(Strip::Ready),
+                    // Not started yet, or paused.
+                    _ => None,
+                };
+                assert_eq!(Strip::of(&ready(&[], off), setup, true), shown, "{off:?}");
+            }
         }
     }
 }

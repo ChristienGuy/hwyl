@@ -21,14 +21,13 @@ use kit::Mode;
 use kit::snapshot::{Baselines, RgbaImage, Shot, Windowless};
 use platform::keys::KeyCode;
 use platform::login_item;
-use platform::permissions::Accessibility;
 use platform::updater::Pretend;
 
 use super::Settings;
 use super::recorder::{Hint, Moved, Recorder};
-use super::status::Snapshot;
+use super::status::LoginItem;
 use crate::config;
-use crate::hyper::Health;
+use crate::readiness::{self, Off, Permission, Readiness};
 use crate::updates;
 
 const BASELINES: Baselines = Baselines {
@@ -55,9 +54,10 @@ struct State {
     /// The file's name, up to the mode.
     name: &'static str,
     modes: Modes,
-    /// Permissions and launch at login.
-    status: Snapshot,
-    health: Health,
+    login: LoginItem,
+    /// The permissions missing.
+    missing: &'static [Permission],
+    off: Option<Off>,
     /// A permission was missing earlier.
     setup: bool,
     /// Someone came back after being asked for Input Monitoring.
@@ -109,35 +109,31 @@ impl Updates {
     }
 }
 
-const GRANTED: Snapshot = Snapshot {
-    accessibility: Accessibility::AllApps,
-    input_monitoring: true,
-    login: login_item::Status::Enabled,
-    login_available: true,
+const ENABLED: LoginItem = login(login_item::Status::Enabled);
+const NEEDS_APPROVAL: LoginItem = login(login_item::Status::RequiresApproval);
+const NOT_REGISTERED: LoginItem = login(login_item::Status::NotRegistered);
+const UNBUNDLED: LoginItem = LoginItem {
+    available: false,
+    ..login(login_item::Status::NotFound)
 };
-const NEEDS_APPROVAL: Snapshot = Snapshot {
-    login: login_item::Status::RequiresApproval,
-    ..GRANTED
-};
-const NO_INPUT_MONITORING: Snapshot = Snapshot {
-    input_monitoring: false,
-    ..NEEDS_APPROVAL
-};
-const FIRST_RUN: Snapshot = Snapshot {
-    accessibility: Accessibility::Off,
-    input_monitoring: false,
-    login: login_item::Status::NotRegistered,
-    login_available: true,
-};
+
+const fn login(status: login_item::Status) -> LoginItem {
+    LoginItem {
+        status,
+        available: true,
+    }
+}
 
 /// Every picture. [`State::new`] is the window with nothing to say; each entry
 /// says how it differs.
 fn states() -> Vec<State> {
+    use Permission::{Accessibility, AccessibilityForAll, InputMonitoring};
     let new = State::new;
     // A permission missing, so Hyper is off.
-    let missing = |name, status| State {
-        status,
-        health: Health::Off,
+    let missing = |name, login, missing| State {
+        login,
+        missing,
+        off: Some(Off::Missing),
         setup: true,
         ..new(name)
     };
@@ -150,21 +146,23 @@ fn states() -> Vec<State> {
         ..new(name)
     };
     vec![
-        missing("settings", NO_INPUT_MONITORING),
-        missing("settings-first-run", FIRST_RUN),
+        missing("settings", NEEDS_APPROVAL, &[InputMonitoring]),
+        missing(
+            "settings-first-run",
+            NOT_REGISTERED,
+            &[Accessibility, InputMonitoring],
+        ),
         missing(
             "settings-partial",
-            Snapshot {
-                accessibility: Accessibility::Partial,
-                ..FIRST_RUN
-            },
+            NOT_REGISTERED,
+            &[AccessibilityForAll, InputMonitoring],
         ),
         State {
             back: true,
-            ..missing("settings-reopen", NO_INPUT_MONITORING)
+            ..missing("settings-reopen", NEEDS_APPROVAL, &[InputMonitoring])
         },
         State {
-            health: Health::Stuck,
+            off: Some(Off::Stuck),
             setup: true,
             ..new("settings-failed")
         },
@@ -175,16 +173,12 @@ fn states() -> Vec<State> {
         new("settings-granted"),
         app("settings-app"),
         State {
-            status: NEEDS_APPROVAL,
+            login: NEEDS_APPROVAL,
             ..app("settings-approval")
         },
         State {
             modes: &[("-light", Mode::Light)],
-            status: Snapshot {
-                login: login_item::Status::NotFound,
-                login_available: false,
-                ..GRANTED
-            },
+            login: UNBUNDLED,
             updates: Updates::CantInstall,
             ..app("settings-app-unbundled")
         },
@@ -204,12 +198,8 @@ fn states() -> Vec<State> {
         // Shortcuts that aren't the defaults, most of them unbound.
         State {
             modes: &[("", Mode::Dark)],
-            status: Snapshot {
-                accessibility: Accessibility::Off,
-                input_monitoring: true,
-                login: login_item::Status::NotFound,
-                login_available: false,
-            },
+            login: UNBUNDLED,
+            missing: &[Accessibility],
             config: r#"
                 [bindings]
                 snap-left = "none"
@@ -259,8 +249,9 @@ impl State {
         Self {
             name,
             modes: BOTH,
-            status: GRANTED,
-            health: Health::On,
+            login: ENABLED,
+            missing: &[],
+            off: None,
             setup: false,
             back: false,
             config: "",
@@ -277,14 +268,20 @@ impl State {
             // Without motion a picture is the settled state.
             cx.set_reduce_motion(true);
             cx.set_global(config);
+            let ready = Readiness {
+                missing: self.missing.to_vec(),
+                paused: false,
+                off: self.off,
+            };
+            readiness::pretend(ready, cx);
             self.updates.pretend(cx);
             let view = cx.new(|cx| {
-                Settings::starting_from(self.status, false, PathBuf::from(NO_CONFIG), window, cx)
+                Settings::starting_from(self.login, false, PathBuf::from(NO_CONFIG), window, cx)
             });
             view.update(cx, |view, cx| {
                 // Both also stop the window reading this Mac from here on.
-                view.force_status(self.status, cx);
-                view.force_setup(self.setup, self.health, self.back, cx);
+                view.force_login(self.login, cx);
+                view.force_setup(self.setup, self.back, cx);
                 // Someone is looking, which a toast may wait for.
                 view.active = true;
                 view.set_app_open(self.app_open, cx);

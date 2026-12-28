@@ -11,9 +11,8 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::config::Config;
-use crate::hyper::{self, Off};
-use crate::settings::{self, Strip};
-use crate::state::AppState;
+use crate::readiness::{self, Off};
+use crate::settings;
 use crate::updates::{self, Offer};
 
 const ICON_2X: &[u8] = include_bytes!("../../resources/tray@2x.png");
@@ -103,8 +102,7 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
     });
 
     // Keep tray UI in sync with state, whoever changes it.
-    cx.observe_global::<AppState>(sync).detach();
-    hyper::observe(cx, sync);
+    readiness::on_change(cx, sync);
     follow_updates(offer_update, cx);
 
     let (tx, mut rx) = mpsc::unbounded::<MenuEvent>();
@@ -123,10 +121,8 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
 
 /// Calls `f` when [`update_line`] may give something else.
 fn follow_updates(f: fn(&mut App), cx: &mut App) {
-    // Permissions have no event, but Hyper stops and starts with them.
-    cx.observe_global::<AppState>(f).detach();
+    readiness::on_change(cx, f);
     cx.observe_global::<Config>(f).detach();
-    hyper::observe(cx, f);
     updates::on_change(cx, f);
 }
 
@@ -135,10 +131,8 @@ fn handle(event: MenuEvent, cx: &mut App) {
         ID_UPDATE => updates::update(cx),
         ID_SETTINGS => crate::settings::open(cx),
         ID_PAUSE => {
-            let paused = !cx.global::<AppState>().paused;
-            // `global_mut` notifies observers, which calls `sync`.
-            cx.global_mut::<AppState>().paused = paused;
-            log::info!("{}", if paused { "paused" } else { "resumed" });
+            // Always another answer, which calls `sync`.
+            readiness::set_paused(!readiness::now(cx).paused, cx);
         }
         ID_QUIT => {
             log::info!("quit");
@@ -149,22 +143,21 @@ fn handle(event: MenuEvent, cx: &mut App) {
 }
 
 fn sync(cx: &mut App) {
-    let paused = cx.global::<AppState>().paused;
+    let ready = readiness::now(cx);
     // Dim too while Hyper can't run: a permission is missing, or it failed.
-    let off = matches!(hyper::off(cx), Some(Off::Paused | Off::NotStarted));
+    let off = ready.off.is_some_and(|off| off != Off::Disabled);
     let tray = cx.global::<Tray>();
     // Check items toggle themselves on click; set explicitly so state stays the source of truth.
-    tray.pause_item.set_checked(paused);
+    tray.pause_item.set_checked(ready.paused);
     let icon = if off { &tray.paused } else { &tray.active };
     if let Err(err) = tray.icon.set_icon_templated(Some(icon.clone())) {
         log::warn!("tray icon update failed: {err}");
     }
 }
 
-/// What belongs in the menu. `strip` reads the permissions, so is asked only if
-/// it matters.
-fn update_line(strip: impl FnOnce(&App) -> Option<Strip>, cx: &App) -> Option<Line> {
-    Some(match settings::update_in_sight(|| strip(cx), cx)? {
+/// What belongs in the menu.
+fn update_line(cx: &App) -> Option<Line> {
+    Some(match settings::update_in_sight(cx)? {
         Offer::Updating => Line::Updating,
         Offer::Update if updates::failed_untold(cx).is_some() => Line::Failed,
         Offer::Update => Line::Update,
@@ -173,7 +166,7 @@ fn update_line(strip: impl FnOnce(&App) -> Option<Strip>, cx: &App) -> Option<Li
 
 /// Puts it in the menu, changes it, or takes it out.
 fn offer_update(cx: &mut App) {
-    let offer = update_line(Strip::now, cx);
+    let offer = update_line(cx);
     if cx.global::<Tray>().offered == offer {
         return;
     }
@@ -228,87 +221,121 @@ fn dim(mut rgba: Vec<u8>, factor: f32) -> Vec<u8> {
 #[cfg(all(test, feature = "snapshot"))]
 mod tests {
     use gpui_kit::TestAppContext;
+    use platform::permissions::Accessibility;
     use platform::updater::Pretend;
 
     use super::*;
+    use crate::hyper::POLL;
+    use crate::readiness::app_tests::{Mac, pass};
+    use crate::readiness::{Permission, Readiness, pretend};
+
+    fn answer(missing: &[Permission], off: Option<Off>) -> Readiness {
+        Readiness {
+            missing: missing.to_vec(),
+            paused: off == Some(Off::Paused),
+            off,
+        }
+    }
+
+    /// What [`follow_updates`] last had the menu say.
+    struct Seen(Option<Line>);
+    impl Global for Seen {}
+
+    fn follow(cx: &mut App) {
+        cx.set_global(Seen(None));
+        updates::pretend(cx);
+        follow_updates(|cx| cx.global_mut::<Seen>().0 = update_line(cx), cx);
+    }
+
+    fn seen(cx: &mut TestAppContext) -> Option<Line> {
+        cx.update(|cx| cx.global::<Seen>().0)
+    }
 
     #[gpui_kit::test]
     fn update_is_offered_when_known_and_nothing_is_wrong(cx: &mut TestAppContext) {
         cx.update(|cx| {
             cx.set_global(Config::default());
-            let unread = |_: &App| -> Option<Strip> { panic!("permissions read for nothing") };
             // No check yet, then nothing newer.
-            assert_eq!(update_line(unread, cx), None);
+            assert_eq!(update_line(cx), None);
             updates::force(None, cx);
-            assert_eq!(update_line(unread, cx), None);
+            assert_eq!(update_line(cx), None);
 
             updates::force(Some("999.0.0"), cx);
-            let missing = Strip::Missing {
-                permissions: Vec::new(),
-                reopen: false,
-            };
-            for (strip, offered) in [
-                (None, Some(Line::Update)),
-                (Some(Strip::Ready), Some(Line::Update)),
-                (Some(missing), None),
-                (Some(Strip::Failed), None),
+            let missing = &[Permission::InputMonitoring];
+            for (ready, offered) in [
+                (answer(&[], None), Some(Line::Update)),
+                (answer(&[], Some(Off::Paused)), Some(Line::Update)),
+                (answer(&[], Some(Off::NotStarted)), Some(Line::Update)),
+                (answer(&[], Some(Off::Disabled)), Some(Line::Update)),
+                (answer(missing, Some(Off::Missing)), None),
+                (answer(missing, Some(Off::Paused)), None),
+                (answer(&[], Some(Off::Stuck)), None),
             ] {
-                assert_eq!(update_line(|_| strip.clone(), cx), offered, "{strip:?}");
+                pretend(ready.clone(), cx);
+                assert_eq!(update_line(cx), offered, "{ready:?}");
             }
+            pretend(answer(&[], None), cx);
 
             cx.global_mut::<Config>().check_for_updates = false;
-            assert_eq!(update_line(unread, cx), None);
+            assert_eq!(update_line(cx), None);
         });
     }
 
     #[gpui_kit::test]
     fn an_install_shows_from_press_to_failure_and_back(cx: &mut TestAppContext) {
-        let fine = |cx: &App| update_line(|_| None, cx);
         cx.update(|cx| {
             cx.set_global(Config::default());
             updates::pretend(cx);
             updates::pretend_found("999.0.0", cx);
-            assert_eq!(fine(cx), Some(Line::Update));
+            assert_eq!(update_line(cx), Some(Line::Update));
 
             updates::update(cx);
             // Whatever is wrong with the permissions.
-            assert_eq!(
-                update_line(|_| Some(Strip::Failed), cx),
-                Some(Line::Updating)
-            );
+            pretend(answer(&[], Some(Off::Stuck)), cx);
+            assert_eq!(update_line(cx), Some(Line::Updating));
             updates::pretend_next(Pretend::Failed, cx);
         });
         cx.run_until_parked();
         cx.update(|cx| {
-            assert_eq!(fine(cx), Some(Line::Failed));
-            assert_eq!(update_line(|_| Some(Strip::Failed), cx), None);
+            assert_eq!(update_line(cx), None);
+            pretend(answer(&[], None), cx);
+            assert_eq!(update_line(cx), Some(Line::Failed));
             // Settings said it.
             updates::told(cx);
-            assert_eq!(fine(cx), Some(Line::Update));
+            assert_eq!(update_line(cx), Some(Line::Update));
         });
     }
 
     #[gpui_kit::test]
     fn the_menu_item_installs_and_follows(cx: &mut TestAppContext) {
-        struct Seen(Option<Line>);
-        impl Global for Seen {}
         cx.update(|cx| {
             cx.set_global(Config::default());
-            cx.set_global(AppState::default());
-            cx.set_global(Seen(None));
-            updates::pretend(cx);
-            follow_updates(
-                |cx| cx.global_mut::<Seen>().0 = update_line(|_| None, cx),
-                cx,
-            );
+            follow(cx);
         });
-        let seen = |cx: &mut TestAppContext| cx.update(|cx| cx.global::<Seen>().0);
         cx.update(|cx| updates::pretend_found("999.0.0", cx));
         cx.run_until_parked();
         assert_eq!(seen(cx), Some(Line::Update));
         let id = tray_icon::menu::MenuId::new(ID_UPDATE);
         cx.update(|cx| handle(MenuEvent { id }, cx));
         assert_eq!(seen(cx), Some(Line::Updating));
+    }
+
+    #[gpui_kit::test]
+    fn an_update_leaves_the_menu_with_a_permission_also_while_paused(cx: &mut TestAppContext) {
+        let mac = Mac::running(cx);
+        cx.update(follow);
+        cx.update(|cx| updates::pretend_found("999.0.0", cx));
+        cx.run_until_parked();
+        for paused in [false, true] {
+            cx.update(|cx| readiness::set_paused(paused, cx));
+            assert_eq!(seen(cx), Some(Line::Update));
+            mac.allow(Accessibility::Off, true);
+            pass(POLL, cx);
+            assert_eq!(seen(cx), None, "paused: {paused}");
+            mac.allow(Accessibility::AllApps, true);
+            pass(POLL, cx);
+            assert_eq!(seen(cx), Some(Line::Update), "paused: {paused}");
+        }
     }
 
     #[test]
@@ -333,20 +360,20 @@ mod tests {
             });
             // This build can't: someone has to.
             updates::force(Some("999.0.0"), cx);
-            assert_eq!(update_line(|_| None, cx), Some(Line::Update));
+            assert_eq!(update_line(cx), Some(Line::Update));
             updates::pretend(cx);
             let version = || "999.0.0".to_owned();
             updates::pretend_found(&version(), cx);
-            assert_eq!(update_line(|_| None, cx), None);
+            assert_eq!(update_line(cx), None);
             // Nor one they pressed Update for, beside the version.
             updates::update(cx);
-            assert_eq!(update_line(|_| None, cx), None);
+            assert_eq!(update_line(cx), None);
             updates::pretend_next(Pretend::Failed, cx);
-            assert_eq!(update_line(|_| None, cx), None);
+            assert_eq!(update_line(cx), None);
             // It would never go in.
             let (version, alone) = (version(), false);
             updates::pretend_next(Pretend::Found { version, alone }, cx);
-            assert_eq!(update_line(|_| None, cx), Some(Line::Update));
+            assert_eq!(update_line(cx), Some(Line::Update));
         });
     }
 }

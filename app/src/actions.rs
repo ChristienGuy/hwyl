@@ -23,11 +23,10 @@ use objc2::MainThreadMarker;
 use platform::ax::{self, WindowKey};
 use platform::displays;
 use platform::hyper::Chord;
-use platform::permissions::{self, Accessibility};
 
 use crate::config::{self, Config};
+use crate::readiness::{self, Permission};
 use crate::settings;
-use crate::state::AppState;
 
 /// Longest any AX call waits on an unresponsive app.
 const AX_TIMEOUT_SECS: f32 = 0.25;
@@ -111,7 +110,7 @@ pub fn perform(action: Action, cx: &mut AsyncApp) {
 }
 
 fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
-    if cx.update(|cx| cx.global::<AppState>().paused) {
+    if cx.update(|cx| readiness::now(cx).paused) {
         return Ok(Outcome::Paused);
     }
     let mtm = MainThreadMarker::new().expect("actions run on the main thread");
@@ -196,7 +195,8 @@ pub fn run_cli(cx: &mut App) {
             return;
         }
     };
-    if permissions::accessibility() != Accessibility::AllApps {
+    let missing = &readiness::now(cx).missing;
+    if missing.iter().any(|&p| p != Permission::InputMonitoring) {
         log::error!(
             "--action needs Accessibility for all apps; grant it to this binary or its terminal"
         );

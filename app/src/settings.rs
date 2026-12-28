@@ -23,7 +23,7 @@ use gpui_kit::{
 };
 use platform::keys::KeyCode;
 
-pub use status::{Strip, update_in_sight};
+pub use status::update_in_sight;
 pub use view::Settings;
 
 /// The open settings window, if any. Closed windows fail `update`, so a stale
@@ -116,16 +116,18 @@ pub fn record(key: KeyCode, cx: &mut App) {
 mod tests {
     use gpui_kit::TestAppContext;
 
+    use platform::permissions::Accessibility;
+
     use super::*;
     use crate::config::Config;
-    use crate::state::AppState;
+    use crate::readiness;
+    use crate::readiness::app_tests::Mac;
 
     #[gpui_kit::test]
     fn opening_twice_keeps_one_window(cx: &mut TestAppContext) {
         cx.update(|cx| {
             kit::init(cx);
             cx.set_global(Config::default());
-            cx.set_global(AppState::default());
         });
         // Also before the first is there.
         cx.update(|cx| {
@@ -134,6 +136,25 @@ mod tests {
         });
         cx.run_until_parked();
         cx.update(open);
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 1);
+    }
+
+    /// Resume in a toast, with a permission gone meanwhile: that opens settings.
+    #[gpui_kit::test]
+    fn resuming_from_the_window_opens_no_second_one(cx: &mut TestAppContext) {
+        let mac = Mac::running(cx);
+        cx.update(|cx| {
+            kit::init(cx);
+            readiness::set_paused(true, cx);
+            open(cx);
+        });
+        cx.run_until_parked();
+        mac.allow(Accessibility::Off, true);
+        let window = cx.windows()[0];
+        window
+            .update(cx, |_, _, cx| readiness::set_paused(false, cx))
+            .unwrap();
         cx.run_until_parked();
         assert_eq!(cx.windows().len(), 1);
     }

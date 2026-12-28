@@ -316,7 +316,7 @@ pub fn observe<V: 'static>(
     cx.observe_global::<Updates>(f)
 }
 
-/// Starts checking, for as long as the app runs. After `hyper::init`.
+/// Starts checking, for as long as the app runs. After `readiness::init`.
 pub fn init(cx: &mut App) {
     let ask = url().map(|url| Arc::new(move || send(request(&url))) as Ask);
     begin(Updater::start, ask, cx);
