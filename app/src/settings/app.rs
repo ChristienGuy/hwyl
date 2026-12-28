@@ -1,19 +1,17 @@
 //! The app's own settings, in a pop-over behind the header's button.
 
-use std::rc::Rc;
-
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, InteractiveElement as _, ParentElement as _, Pixels, Role, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Popover, Theme, Toast, Toggle};
+use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Popover, Theme, Toggle};
 use platform::login_item;
 
 use super::Settings;
 use super::shortcuts::not_saved;
 use super::status::update_to_offer;
-use super::view::{Showing, column, mono, muted};
+use super::view::{column, mono, muted};
 use crate::config::{self, Config};
 use crate::updates::{self, Offer};
 
@@ -45,25 +43,7 @@ pub(super) fn update_button(id: &'static str, offer: Offer) -> Button {
         .on_click(|_, _, cx| updates::update(cx))
 }
 
-pub(super) fn update_failed(page: String) -> Toast {
-    Toast::new("update-failed")
-        .child("Update failed")
-        .action("Download", move |_, cx| cx.open_url(&page))
-}
-
 impl Settings {
-    /// Says that an update failed, once someone is looking and no other toast is
-    /// open. Again, if another one took its place.
-    pub(super) fn tell_failed_update(&self, cx: &mut Context<Self>) {
-        let untold = updates::failed_untold(cx).is_some();
-        match self.showing {
-            None if untold && self.active => self.show(Showing::FailedUpdate, cx),
-            // Tried again, or there is nothing to get any more.
-            Some(Showing::FailedUpdate) if !untold => self.toast(None, cx),
-            _ => {}
-        }
-    }
-
     fn set_launch_at_login(&mut self, on: bool, cx: &mut Context<Self>) {
         if let Err(err) = login_item::set_enabled(on) {
             log::error!("launch at login → {on}: {err}");
@@ -99,7 +79,7 @@ impl Settings {
             }
             Err(err) => {
                 log::error!("{what} → {on} not saved: {err:#}");
-                self.toast(Some(Rc::new(not_saved)), cx);
+                self.toasts.show(not_saved, cx);
             }
         }
     }

@@ -1,7 +1,6 @@
 //! The shortcuts list: one row per action, grouped Snap / Window / Display,
 //! and recording a new shortcut for a row (HELM-19).
 
-use std::rc::Rc;
 use std::time::Duration;
 
 use geometry::Action;
@@ -86,11 +85,11 @@ impl Settings {
             return;
         }
         if let Some(off) = readiness::now(cx).off {
-            self.toast(Some(Rc::new(move || blocked_toast(off))), cx);
+            self.toasts.show(move || blocked_toast(off), cx);
             return;
         }
         self.recorder.start(action);
-        self.toast(None, cx);
+        self.toasts.clear(cx);
         self.recorded(None, cx);
     }
 
@@ -111,7 +110,7 @@ impl Settings {
         }
         if let Some(off) = readiness::now(cx).off {
             self.cancel(cx);
-            self.toast(Some(Rc::new(move || blocked_toast(off))), cx);
+            self.toasts.show(move || blocked_toast(off), cx);
         }
     }
 
@@ -151,11 +150,13 @@ impl Settings {
     /// A steal just written: say so, with Undo. Anything else written
     /// takes the old notice away.
     pub(super) fn announce(&mut self, cx: &mut Context<Self>) {
-        let toast = self.recorder.moved.map(|moved| {
-            let view = cx.entity().downgrade();
-            Rc::new(move || moved_toast(moved, view.clone())) as Rc<dyn Fn() -> Toast>
-        });
-        self.toast(toast, cx);
+        let Some(moved) = self.recorder.moved else {
+            self.toasts.clear(cx);
+            return;
+        };
+        let view = cx.entity().downgrade();
+        self.toasts
+            .show(move || moved_toast(moved, view.clone()), cx);
     }
 
     /// After any change to the recorder: write `writes`, tap in or out of
@@ -174,7 +175,7 @@ impl Settings {
                 Err(err) => {
                     log::error!("shortcuts {writes:?} not saved: {err:#}");
                     self.recorder.written(&writes, false);
-                    self.toast(Some(Rc::new(not_saved)), cx);
+                    self.toasts.show(not_saved, cx);
                 }
             }
         }

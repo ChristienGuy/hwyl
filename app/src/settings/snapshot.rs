@@ -283,7 +283,7 @@ impl State {
                 view.force_login(self.login, cx);
                 view.force_setup(self.setup, self.back, cx);
                 // Someone is looking, which a toast may wait for.
-                view.active = true;
+                view.toasts.force_looking(cx);
                 view.set_app_open(self.app_open, cx);
                 if let Some(recorder) = self.recorder {
                     view.force_recorder(recorder, cx);
