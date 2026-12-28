@@ -9,8 +9,8 @@ use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Popover, Theme, Toggle};
 use platform::login_item;
 
 use super::Settings;
-use super::shortcuts::not_saved;
 use super::status::update_to_offer;
+use super::toasts::not_saved;
 use super::view::{column, mono, muted};
 use crate::config::{self, Change, Config, Switch};
 use crate::updates::{self, Offer};
@@ -69,7 +69,7 @@ impl Settings {
     pub(super) fn set_app_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.app_open = open;
         if open {
-            self.cancel(cx);
+            self.recorder.stop(cx);
         }
         cx.notify();
     }
@@ -174,10 +174,10 @@ mod tests {
 
     use platform::updater::Pretend;
 
-    use super::super::recorder::Recorder;
     use super::super::status::LoginItem;
     use super::super::view::tests::{
-        ON, STUCK, can_press, found, labelled, next, open, read, show, show_login,
+        ON, STUCK, can_press, found, labelled, next, open, read, record, recording, show,
+        show_login,
     };
     use super::*;
 
@@ -211,21 +211,6 @@ mod tests {
         let open = view.read_with(cx, |view, _| view.app_open);
         assert_eq!(open, read(cx).contains("Launch at login"));
         open
-    }
-
-    fn record(view: &Entity<Settings>, cx: &mut VisualTestContext) {
-        view.update(cx, |view, cx| {
-            let recorder = Recorder {
-                recording: Some(Action::Centre),
-                ..Recorder::default()
-            };
-            view.force_recorder(recorder, cx);
-        });
-        cx.run_until_parked();
-    }
-
-    fn recording(view: &Entity<Settings>, cx: &mut VisualTestContext) -> bool {
-        view.read_with(cx, |view, _| view.recorder.recording.is_some())
     }
 
     #[gpui_kit::test]
@@ -287,21 +272,21 @@ mod tests {
     #[gpui_kit::test]
     fn opening_it_stops_a_recording(cx: &mut TestAppContext) {
         let (view, cx) = open(cx);
-        record(&view, cx);
-        assert!(recording(&view, cx));
+        record(&view, Action::Centre, cx);
+        assert_eq!(recording(&view, cx), Some(Action::Centre));
         click_button(cx);
         assert!(is_open(&view, cx));
-        assert!(!recording(&view, cx));
+        assert_eq!(recording(&view, cx), None);
     }
 
     #[gpui_kit::test]
     fn pressing_update_stops_a_recording(cx: &mut TestAppContext) {
         let (view, cx) = open(cx);
-        record(&view, cx);
+        record(&view, Action::Centre, cx);
         let buttons = cx.debug_bounds("header-buttons").unwrap();
         click(point(buttons.left() + px(10.), buttons.center().y), cx);
         assert!(cx.opened_url().is_some());
-        assert!(!recording(&view, cx));
+        assert_eq!(recording(&view, cx), None);
     }
 
     fn set(checks: bool, automatic: bool, cx: &mut VisualTestContext) {
@@ -456,9 +441,9 @@ mod tests {
         click_button(cx);
         // Nothing records with it open, but if something did, the press that
         // closes it would stop that too.
-        record(&view, cx);
+        record(&view, Action::Centre, cx);
         click(point(px(10.), px(600.)), cx);
         assert!(!is_open(&view, cx));
-        assert!(!recording(&view, cx));
+        assert_eq!(recording(&view, cx), None);
     }
 }

@@ -16,6 +16,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, anyhow};
+use geometry::Action;
 use gpui_kit::{App, AppContext as _, Pixels, Size, px, size};
 use kit::Mode;
 use kit::snapshot::{Baselines, RgbaImage, Shot, Windowless};
@@ -24,7 +25,7 @@ use platform::login_item;
 use platform::updater::Pretend;
 
 use super::Settings;
-use super::recorder::{Hint, Moved, Recorder};
+use super::recorder;
 use super::status::LoginItem;
 use crate::config;
 use crate::readiness::{self, Off, Permission, Readiness};
@@ -69,7 +70,7 @@ struct State {
     app_open: bool,
     /// A toast has no field: one comes with a moved shortcut here, or with
     /// [`Updates::Failed`].
-    recorder: Option<Recorder>,
+    recorder: Option<recorder::Pretend>,
 }
 
 /// What is known of updates.
@@ -214,11 +215,7 @@ fn states() -> Vec<State> {
         },
         // A row recording, after a plain key.
         State {
-            recorder: Some(Recorder {
-                recording: Some(geometry::Action::Centre),
-                hint: Some((geometry::Action::Centre, Hint::HoldHyper)),
-                ..Recorder::default()
-            }),
+            recorder: Some(recorder::Pretend::HoldHyper(Action::Centre)),
             ..new("settings-recording")
         },
         // Maximise took Left from Left half, just now.
@@ -228,16 +225,7 @@ fn states() -> Vec<State> {
                 maximise = "left"
                 snap-left = "none"
             "#,
-            recorder: Some(Recorder {
-                moved: Some(Moved {
-                    to: geometry::Action::Maximise,
-                    from: geometry::Action::SnapLeft,
-                    key: KeyCode::LEFT,
-                    previous: Some(KeyCode::SPACE),
-                }),
-                saved: Some(geometry::Action::Maximise),
-                ..Recorder::default()
-            }),
+            recorder: Some(recorder::Pretend::Took(Action::Maximise, KeyCode::LEFT)),
             ..new("settings-moved")
         },
     ]
@@ -286,7 +274,7 @@ impl State {
                 view.toasts.force_looking(cx);
                 view.set_app_open(self.app_open, cx);
                 if let Some(recorder) = self.recorder {
-                    view.force_recorder(recorder, cx);
+                    view.recorder.pretend(recorder, cx);
                 }
             });
             cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))

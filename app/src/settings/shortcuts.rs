@@ -1,25 +1,19 @@
-//! The shortcuts list: one row per action, grouped Snap / Window / Display,
-//! and recording a new shortcut for a row (HELM-19).
+//! The shortcuts list: one row per action, grouped Snap / Window / Display.
+//! What a click on one does is the [`super::recorder`]'s.
 
-use std::time::Duration;
-
-use geometry::Action;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, Hsla, IntoElement, ParentElement, Pixels, Styled, WeakEntity, div, px,
+    AnyElement, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement, Pixels,
+    Styled, div, px,
 };
-use kit::{
-    ActiveTheme, Button, ButtonSize, DisplayMove, Key, Keycap, MiniScreen, Shortcut, Theme, Toast,
-};
+use kit::{ActiveTheme, Button, ButtonSize, DisplayMove, Key, Keycap, MiniScreen, Shortcut, Theme};
 use platform::keys::{KeyCode, Legend};
 
 use super::Settings;
-use super::recorder::{Hint, Moved, Plain, Writes, cant_record};
+use super::recorder::Row;
 use super::view::{column, muted};
-use crate::catalog::{self, ACTIONS, ActionInfo, Drawing, Group};
-use crate::config::{self, Change, Config};
-use crate::hyper::Recording;
-use crate::readiness::{self, Off};
+use crate::catalog::{ACTIONS, ActionInfo, Drawing, Group};
+use crate::config::Config;
 
 /// Row height of a shortcut.
 const ROW_H: Pixels = px(48.);
@@ -32,8 +26,6 @@ const SHORTCUT_W: Pixels = px(68.);
 /// The shortcut's inset and edge: pulled into the margin so its keycaps
 /// line up with the text above, as they did before they were clickable.
 const SHORTCUT_INSET: Pixels = px(4.);
-/// How long a saved shortcut's keycaps stay tinted.
-const SAVED_TINT: Duration = Duration::from_secs(1);
 /// How faint an unbound action's drawing is.
 const UNBOUND_OPACITY: f32 = 0.4;
 
@@ -75,152 +67,9 @@ fn illustration(info: &ActionInfo, t: &Theme) -> AnyElement {
     }
 }
 
-/// Recording: what the view does with the [`super::recorder::Recorder`].
-impl Settings {
-    /// A click on a row's keys: record, or stop if the press that began
-    /// this click stopped this row recording.
-    pub(super) fn clicked(&mut self, action: Action, keyboard: bool, cx: &mut Context<Self>) {
-        let stopped = self.stopped_by_press.take();
-        if !keyboard && stopped == Some(action) {
-            return;
-        }
-        if let Some(off) = readiness::now(cx).off {
-            self.toasts.show(move || blocked_toast(off), cx);
-            return;
-        }
-        self.recorder.start(action);
-        self.toasts.clear(cx);
-        self.recorded(None, cx);
-    }
-
-    /// A press anywhere in the window stops recording; the row's own click
-    /// comes after it.
-    pub(super) fn pressed(&mut self, cx: &mut Context<Self>) {
-        self.stopped_by_press = self.recorder.recording;
-        if self.recorder.recording.is_some() {
-            self.recorder.cancel();
-            self.recorded(None, cx);
-        }
-    }
-
-    /// Hyper paused or lost while a row records: stop, and say why.
-    pub(super) fn hyper_changed(&mut self, cx: &mut Context<Self>) {
-        if self.recorder.recording.is_none() {
-            return;
-        }
-        if let Some(off) = readiness::now(cx).off {
-            self.cancel(cx);
-            self.toasts.show(move || blocked_toast(off), cx);
-        }
-    }
-
-    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.recorder.recording.is_some() {
-            self.recorder.cancel();
-            self.recorded(None, cx);
-        }
-    }
-
-    /// Hyper + `key` from the tap.
-    pub fn chord(&mut self, key: KeyCode, cx: &mut Context<Self>) {
-        let writes = self.recorder.chord(key, cx.global::<Config>());
-        self.recorded(writes, cx);
-    }
-
-    /// A plain key while recording; `false` if not recording.
-    pub(super) fn plain(&mut self, key: Plain, cx: &mut Context<Self>) -> bool {
-        if self.recorder.recording.is_none() {
-            return false;
-        }
-        let writes = self.recorder.plain(key);
-        self.recorded(writes, cx);
-        true
-    }
-
-    fn reset(&mut self, action: Action, cx: &mut Context<Self>) {
-        let writes = self.recorder.reset(action, cx.global::<Config>());
-        self.recorded(writes, cx);
-    }
-
-    fn undo(&mut self, cx: &mut Context<Self>) {
-        let writes = self.recorder.undo();
-        self.recorded(writes, cx);
-    }
-
-    /// A steal just written: say so, with Undo. Anything else written
-    /// takes the old notice away.
-    pub(super) fn announce(&mut self, cx: &mut Context<Self>) {
-        let Some(moved) = self.recorder.moved else {
-            self.toasts.clear(cx);
-            return;
-        };
-        let view = cx.entity().downgrade();
-        self.toasts
-            .show(move || moved_toast(moved, view.clone()), cx);
-    }
-
-    /// After any change to the recorder: write `writes`, tap in or out of
-    /// recording, tint what was saved.
-    fn recorded(&mut self, writes: Option<Writes>, cx: &mut Context<Self>) {
-        if let Some(writes) = writes {
-            match config::save(&self.config_path, Change::Bindings(&writes), cx) {
-                Ok(()) => {
-                    log::info!("shortcuts: {writes:?}");
-                    self.recorder.written(&writes, true);
-                    self.announce(cx);
-                }
-                Err(err) => {
-                    log::error!("shortcuts {writes:?} not saved: {err:#}");
-                    self.recorder.written(&writes, false);
-                    self.toasts.show(not_saved, cx);
-                }
-            }
-        }
-        let recording = self.recorder.recording.is_some();
-        if recording != self.capture.is_some() {
-            self.capture = recording.then(|| Recording::start(cx));
-        }
-        if self.recorder.saved.is_some() && !self.frozen {
-            self.untint = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SAVED_TINT).await;
-                let _ = this.update(cx, |this, cx| {
-                    this.recorder.saved = None;
-                    cx.notify();
-                });
-            }));
-        }
-        cx.notify();
-    }
-}
-
-/// "Moved ✦ ← from Left half", with Undo.
-fn moved_toast(moved: Moved, view: WeakEntity<Settings>) -> Toast {
-    Toast::new("moved")
-        .child("Moved")
-        .child(Keycap::hyper("moved-hyper"))
-        .child(Keycap::new("moved-key", key(moved.key)))
-        .child(format!("from {}", catalog::info(moved.from).label))
-        .action("Undo", move |_, cx| {
-            let _ = view.update(cx, |this, cx| this.undo(cx));
-        })
-}
-
-/// Why the row didn't start recording; Resume when that is all it takes.
-fn blocked_toast(off: Off) -> Toast {
-    Toast::new("blocked")
-        .child(cant_record(off))
-        .when(off == Off::Paused, |toast| {
-            toast.action("Resume", |_, cx| readiness::set_paused(false, cx))
-        })
-}
-
-pub(super) fn not_saved() -> Toast {
-    Toast::new("not-saved").child("Not saved: config.toml has an error")
-}
-
 impl Settings {
     /// Under the label: a hint while recording, or the action's note.
-    fn subline(&self, info: &ActionInfo, t: &Theme) -> Option<Div> {
+    fn subline(info: &ActionInfo, row: Row, t: &Theme) -> Option<Div> {
         let line = || {
             div()
                 .text_size(t.text.small)
@@ -229,7 +78,7 @@ impl Settings {
                 .flex()
                 .items_center()
         };
-        if let Some((_, Hint::HoldHyper)) = self.recorder.hint.filter(|(a, _)| *a == info.action) {
+        if row == (Row::Recording { hold_hyper: true }) {
             return Some(
                 line()
                     .gap(px(3.))
@@ -245,18 +94,16 @@ impl Settings {
         let t = cx.theme().clone();
         let action = info.action;
         let bound = cx.global::<Config>().key_for(action);
-        let recording = self.recorder.recording == Some(action);
-        let saved = self.recorder.saved == Some(action);
+        let row = self.recorder.row(action, cx);
+        let recording = matches!(row, Row::Recording { .. });
+        let saved = row == Row::Saved;
         let modified = bound != Some(info.default_key);
 
-        let view = cx.entity();
+        let recorder = self.recorder.clone();
         let mut shortcut = Shortcut::new(("shortcut", ix))
             .label(format!("{} shortcut", info.label))
             .recording(recording)
-            .on_click(move |ev, _, cx| {
-                let keyboard = ev.is_keyboard();
-                view.update(cx, |this, cx| this.clicked(action, keyboard, cx))
-            });
+            .on_click(move |ev, _, cx| recorder.click(action, ev.is_keyboard(), cx));
         shortcut = match (recording, bound) {
             (true, _) => shortcut.child("Press shortcut…"),
             (false, Some(k)) => shortcut
@@ -264,12 +111,12 @@ impl Settings {
                 .child(Keycap::new(("keycap", ix), key(k)).highlighted(saved)),
             (false, None) => shortcut.child(Keycap::record(("record", ix))),
         };
-        let view = cx.entity();
+        let recorder = self.recorder.clone();
         let reset = (modified && !recording).then(|| {
             Button::ghost(("reset", ix))
                 .size(ButtonSize::Small)
                 .child("↺ Reset")
-                .on_click(move |_, _, cx| view.update(cx, |this, cx| this.reset(action, cx)))
+                .on_click(move |_, _, cx| recorder.reset(action, cx))
         });
 
         div()
@@ -293,12 +140,13 @@ impl Settings {
                             .line_height(px(18.))
                             .child(info.label),
                     )
-                    .children(self.subline(info, &t)),
+                    .children(Self::subline(info, row, &t)),
             )
             .children(reset)
             // Keys and "Record" differ by a few points: line up the Resets.
             .child(
                 div()
+                    .debug_selector(|| info.name.into())
                     .min_w(SHORTCUT_W)
                     .mr(-SHORTCUT_INSET)
                     .flex()

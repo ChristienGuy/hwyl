@@ -184,7 +184,6 @@ impl Settings {
             self.unseen = true;
         }
         self.finish_setup(cx);
-        self.hyper_changed(cx);
         cx.notify();
     }
 

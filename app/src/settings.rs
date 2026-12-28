@@ -108,7 +108,7 @@ pub fn record(key: KeyCode, cx: &mut App) {
         .try_global::<SettingsWindow>()
         .and_then(|state| state.view.clone());
     if let Some(view) = view {
-        let _ = view.update(cx, |view, cx| view.chord(key, cx));
+        let _ = view.update(cx, |view, cx| view.recorder.chord(key, cx));
     }
 }
 
