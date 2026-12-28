@@ -186,8 +186,8 @@ mod tests {
         );
         assert!(home.new_config().is_symlink());
         assert!(home.old().is_symlink());
-        // A change made in Hwyl lands in the dotfiles.
-        config::set_bindings(&home.new_config(), &[(geometry::Action::Centre, None)]).unwrap();
+        // A write through the new path, as Hwyl's are, lands in the dotfiles.
+        fs::write(home.new_config(), "[bindings]\ncentre = \"none\"\n").unwrap();
         assert!(home.new_config().is_symlink());
         assert!(fs::read_to_string(real).unwrap().contains("centre"));
     }

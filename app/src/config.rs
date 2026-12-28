@@ -14,10 +14,9 @@
 //! default key. A missing file means defaults (it isn't created until a
 //! binding is written). Key names are [`platform::keys::KEYS`].
 //!
-//! [`set_bindings`] edits actions' lines with
-//! `toml_edit` (comments and order kept, only non-defaults written), and
-//! [`set_check_for_updates`] and [`set_update_automatically`] that one line; the watcher then reloads the file
-//! like any other edit.
+//! [`save`] edits with `toml_edit` only the lines a [`Change`] is about
+//! (comments and order kept, only non-default bindings written) and applies the
+//! result to the global; the watcher's reload then finds nothing new.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -113,8 +112,38 @@ pub fn parse_action(name: &str) -> Option<Action> {
 /// Config value that unbinds an action.
 const UNBOUND: &str = "none";
 
-const CHECK_FOR_UPDATES: &str = "check-for-updates";
-const UPDATE_AUTOMATICALLY: &str = "update-automatically";
+/// A setting that is on or off.
+#[derive(Debug, Clone, Copy)]
+pub enum Switch {
+    /// [`Config::check_for_updates`].
+    CheckForUpdates,
+    /// [`Config::update_automatically`].
+    UpdateAutomatically,
+}
+
+impl Switch {
+    /// Its name in the file. `File`'s field is the same in snake case.
+    fn name(self) -> &'static str {
+        match self {
+            Self::CheckForUpdates => "check-for-updates",
+            Self::UpdateAutomatically => "update-automatically",
+        }
+    }
+
+    fn is_on(self, config: &Config) -> bool {
+        match self {
+            Self::CheckForUpdates => config.check_for_updates,
+            Self::UpdateAutomatically => config.update_automatically,
+        }
+    }
+}
+
+/// The name in words, for the log.
+impl std::fmt::Display for Switch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name().replace('-', " "))
+    }
+}
 
 /// Config-file name of a bound key (`"t"`, `"f5"`, `"["`, `"left"`).
 fn key_name(key: KeyCode) -> &'static str {
@@ -122,12 +151,10 @@ fn key_name(key: KeyCode) -> &'static str {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct File {
     gap: Option<f64>,
-    #[serde(rename = "check-for-updates")]
     check_for_updates: Option<bool>,
-    #[serde(rename = "update-automatically")]
     update_automatically: Option<bool>,
     /// The removed HUD's table (HELM-40): still accepted, so old files load.
     hud: Option<toml::Value>,
@@ -215,37 +242,37 @@ pub fn load(path: &Path) -> anyhow::Result<Config> {
     }
 }
 
-/// Binds each action to Hyper + its key (`None` unbinds it) in the file at
-/// `path`, in order and in one write. Any other action on a key is unbound
-/// in the same write, so this never makes a clash; undoing a steal puts both
-/// actions back at once. Returns the config as written; the file watcher
-/// reloads it into the `Config` global.
-pub fn set_bindings(path: &Path, bindings: &[(Action, Option<KeyCode>)]) -> anyhow::Result<Config> {
-    edit_file(path, |text| edit_bindings(text, bindings))
+/// What [`save`] changes.
+#[derive(Debug, Clone, Copy)]
+pub enum Change<'a> {
+    /// Binds each action to Hyper + its key (`None` unbinds it), in order and
+    /// in one write. Any other action on a key is unbound in the same write, so
+    /// this never makes a clash; undoing a steal puts both actions back at once.
+    Bindings(&'a [(Action, Option<KeyCode>)]),
+    Switch(Switch, bool),
 }
 
-/// Turns checking for updates on or off in the file at `path`. Returns the
-/// config as written.
-pub fn set_check_for_updates(path: &Path, on: bool) -> anyhow::Result<Config> {
-    edit_file(path, |text| edit_check_for_updates(text, on))
+/// Writes `change` to the file at `path`, then makes what the file now says the
+/// `Config` global: at once, not after the watcher's reload. On an error neither
+/// changes.
+pub fn save(path: &Path, change: Change, cx: &mut App) -> anyhow::Result<()> {
+    let config = write(path, change)?;
+    cx.set_global(config);
+    Ok(())
 }
 
-/// The same for installing them automatically.
-pub fn set_update_automatically(path: &Path, on: bool) -> anyhow::Result<Config> {
-    edit_file(path, |text| edit_update_automatically(text, on))
-}
-
-/// Applies `edit` to the file's text (empty if missing) and writes the result.
-fn edit_file(
-    path: &Path,
-    edit: impl FnOnce(&str) -> anyhow::Result<String>,
-) -> anyhow::Result<Config> {
+/// The file half of [`save`]: edits its text (empty if missing) and returns the
+/// config as written. Private, so nobody saves without applying.
+fn write(path: &Path, change: Change) -> anyhow::Result<Config> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.into()),
     };
-    let new = edit(&text)?;
+    let new = match change {
+        Change::Bindings(bindings) => edit_bindings(&text, bindings)?,
+        Change::Switch(switch, on) => edit_switch(&text, switch, on)?,
+    };
     let config = parse(&new)?;
     if new != text {
         write_replacing(path, &new)?;
@@ -333,26 +360,14 @@ pub fn edit_binding(text: &str, action: Action, key: Option<KeyCode>) -> anyhow:
     Ok(doc.to_string())
 }
 
-/// `text` with checking for updates `on`.
-fn edit_check_for_updates(text: &str, on: bool) -> anyhow::Result<String> {
-    let was = parse(text)?.check_for_updates;
-    edit_switch(text, CHECK_FOR_UPDATES, was, on)
-}
-
-/// `text` with installing updates automatically `on`.
-fn edit_update_automatically(text: &str, on: bool) -> anyhow::Result<String> {
-    let was = parse(text)?.update_automatically;
-    edit_switch(text, UPDATE_AUTOMATICALLY, was, on)
-}
-
-/// A line already there stays, even at the default: the comment above it may be
-/// the file's own.
-fn edit_switch(text: &str, name: &str, was: bool, on: bool) -> anyhow::Result<String> {
-    if was == on {
+/// `text` with `switch` `on`. A line already there stays, even at the default:
+/// the comment above it may be the file's own.
+fn edit_switch(text: &str, switch: Switch, on: bool) -> anyhow::Result<String> {
+    if switch.is_on(&parse(text)?) == on {
         return Ok(text.to_owned());
     }
     let mut doc: toml_edit::DocumentMut = text.parse()?;
-    set_value(doc.as_table_mut(), name, on);
+    set_value(doc.as_table_mut(), switch.name(), on);
     Ok(doc.to_string())
 }
 
@@ -748,22 +763,30 @@ maximise = "t"
     #[test]
     fn updating_automatically_is_off_unless_turned_on() {
         assert!(!parse("").unwrap().update_automatically);
-        let on = edit_update_automatically(COMMENTED, true).unwrap();
+        let on = edit_switch(COMMENTED, Switch::UpdateAutomatically, true).unwrap();
         assert_eq!(
             on,
             COMMENTED.replace("# points\n", "# points\nupdate-automatically = true\n")
         );
         assert!(parse(&on).unwrap().update_automatically);
         // The other one is left alone, and this one by it.
-        let both = edit_check_for_updates(&on, false).unwrap();
+        let both = edit_switch(&on, Switch::CheckForUpdates, false).unwrap();
         let config = parse(&both).unwrap();
         assert!(!config.check_for_updates && config.update_automatically);
         // Back off: the line stays, and with it the file's own comment.
         assert_eq!(
-            edit_update_automatically("# Mine\nupdate-automatically = true # ok\n", false).unwrap(),
+            edit_switch(
+                "# Mine\nupdate-automatically = true # ok\n",
+                Switch::UpdateAutomatically,
+                false
+            )
+            .unwrap(),
             "# Mine\nupdate-automatically = false # ok\n"
         );
-        assert_eq!(edit_update_automatically("", false).unwrap(), "");
+        assert_eq!(
+            edit_switch("", Switch::UpdateAutomatically, false).unwrap(),
+            ""
+        );
     }
 
     #[test]
@@ -785,8 +808,14 @@ maximise = "t"
             assert!(!config.update_automatically, "{broken}");
             assert_eq!(config.bindings, Config::default().bindings);
             // The toggle can't turn it on either: it says "Not saved".
-            assert!(set_check_for_updates(&path, true).is_err(), "{broken}");
-            assert!(set_update_automatically(&path, true).is_err(), "{broken}");
+            assert!(
+                write(&path, Change::Switch(Switch::CheckForUpdates, true)).is_err(),
+                "{broken}"
+            );
+            assert!(
+                write(&path, Change::Switch(Switch::UpdateAutomatically, true)).is_err(),
+                "{broken}"
+            );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
         }
         // Mended: what the file says.
@@ -798,21 +827,29 @@ maximise = "t"
 
     #[test]
     fn write_check_for_updates_changes_only_its_line() {
-        let off = edit_check_for_updates(COMMENTED, false).unwrap();
+        let off = edit_switch(COMMENTED, Switch::CheckForUpdates, false).unwrap();
         assert_eq!(
             off,
             COMMENTED.replace("# points\n", "# points\ncheck-for-updates = false\n")
         );
         assert!(!parse(&off).unwrap().check_for_updates);
         // Nothing to change.
-        assert_eq!(edit_check_for_updates(COMMENTED, true).unwrap(), COMMENTED);
-        assert_eq!(edit_check_for_updates("", true).unwrap(), "");
+        assert_eq!(
+            edit_switch(COMMENTED, Switch::CheckForUpdates, true).unwrap(),
+            COMMENTED
+        );
+        assert_eq!(edit_switch("", Switch::CheckForUpdates, true).unwrap(), "");
         // Back on: the line stays, and with it the file's own comment.
         assert_eq!(
-            edit_check_for_updates("# Mine\ncheck-for-updates = false # quiet\n", true).unwrap(),
+            edit_switch(
+                "# Mine\ncheck-for-updates = false # quiet\n",
+                Switch::CheckForUpdates,
+                true
+            )
+            .unwrap(),
             "# Mine\ncheck-for-updates = true # quiet\n"
         );
-        assert!(edit_check_for_updates("gap = ", false).is_err());
+        assert!(edit_switch("gap = ", Switch::CheckForUpdates, false).is_err());
     }
 
     #[test]
@@ -835,7 +872,7 @@ maximise = "t"
         let path = dir.join("hwyl/config.toml");
 
         // Missing file and dir: created.
-        let config = set_bindings(&path, &[(Action::Maximise, key("t"))]).unwrap();
+        let config = write(&path, Change::Bindings(&[(Action::Maximise, key("t"))])).unwrap();
         assert_eq!(config.action_for(key("t").unwrap()), Some(Action::Maximise));
         assert_eq!(load(&path).unwrap(), config);
 
@@ -844,14 +881,14 @@ maximise = "t"
             format!("# keep me\n{}", std::fs::read_to_string(&path).unwrap()),
         )
         .unwrap();
-        let config = set_bindings(&path, &[(Action::Maximise, key("space"))]).unwrap();
+        let config = write(&path, Change::Bindings(&[(Action::Maximise, key("space"))])).unwrap();
         assert_eq!(config, Config::default());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "# keep me\n[bindings]\n"
         );
 
-        let config = set_check_for_updates(&path, false).unwrap();
+        let config = write(&path, Change::Switch(Switch::CheckForUpdates, false)).unwrap();
         assert!(!config.check_for_updates);
         assert_eq!(load(&path).unwrap(), config);
 
@@ -860,7 +897,7 @@ maximise = "t"
         std::fs::write(&real, "").unwrap();
         let link = dir.join("link.toml");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        set_bindings(&link, &[(Action::Centre, None)]).unwrap();
+        write(&link, Change::Bindings(&[(Action::Centre, None)])).unwrap();
         assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
         assert_eq!(
             std::fs::read_to_string(&real).unwrap(),
@@ -872,7 +909,7 @@ maximise = "t"
         std::fs::create_dir_all(&later).unwrap();
         let dangling = dir.join("dangling.toml");
         std::os::unix::fs::symlink("dotfiles/hwyl.toml", &dangling).unwrap();
-        set_bindings(&dangling, &[(Action::Centre, None)]).unwrap();
+        write(&dangling, Change::Bindings(&[(Action::Centre, None)])).unwrap();
         assert!(std::fs::symlink_metadata(&dangling).unwrap().is_symlink());
         assert_eq!(
             std::fs::read_to_string(later.join("hwyl.toml")).unwrap(),
@@ -881,7 +918,7 @@ maximise = "t"
 
         // A clash in the file is an error and nothing is written.
         std::fs::write(&path, "[bindings]\nmaximise = \"left\"\n").unwrap();
-        assert!(set_bindings(&path, &[(Action::Centre, key("t"))]).is_err());
+        assert!(write(&path, Change::Bindings(&[(Action::Centre, key("t"))])).is_err());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "[bindings]\nmaximise = \"left\"\n"
@@ -973,5 +1010,45 @@ maximise = "t"
         ));
         assert!(!is_config_event(Path::new("/a/config.toml~"), &targets));
         assert!(!is_config_event(Path::new("/"), &targets));
+    }
+}
+
+/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
+#[cfg(all(test, feature = "snapshot"))]
+mod save_tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+
+    #[gpui_kit::test]
+    fn saving_applies_the_file_or_changes_nothing(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("hwyl-save-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("config.toml");
+        let t = KeyCode::from_name("t").unwrap();
+        cx.update(|cx| {
+            cx.set_global(Config::default());
+            let off = Change::Switch(Switch::CheckForUpdates, false);
+            save(&path, off, cx).unwrap();
+            assert!(!cx.global::<Config>().check_for_updates);
+
+            // An edit made outside meanwhile is kept, and applied too.
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, format!("gap = 4\n{text}")).unwrap();
+            save(&path, Change::Bindings(&[(Action::Maximise, Some(t))]), cx).unwrap();
+            let config = cx.global::<Config>().clone();
+            assert_eq!(config, load(&path).unwrap());
+            assert_eq!(config.gap, 4.0);
+            assert_eq!(config.action_for(t), Some(Action::Maximise));
+            assert!(!config.check_for_updates);
+
+            std::fs::write(&path, "gap = ").unwrap();
+            let on = Change::Switch(Switch::CheckForUpdates, true);
+            assert!(save(&path, on, cx).is_err());
+            assert!(save(&path, Change::Bindings(&[(Action::Centre, None)]), cx).is_err());
+            assert_eq!(*cx.global::<Config>(), config);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "gap = ");
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

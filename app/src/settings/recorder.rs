@@ -3,7 +3,7 @@
 //!
 //! Hyper + key comes from the tap ([`Recorder::chord`]); plain keys from the
 //! settings window ([`Recorder::plain`]). Writes go through
-//! `config::set_bindings`, which steals: whatever held the key is unbound.
+//! `config::save`, which steals: whatever held the key is unbound.
 
 use geometry::Action;
 use gpui_kit::Keystroke;

@@ -17,7 +17,7 @@ use super::Settings;
 use super::recorder::{Hint, Moved, Plain, Writes, cant_record};
 use super::view::{column, muted};
 use crate::catalog::{self, ACTIONS, ActionInfo, Drawing, Group};
-use crate::config::{self, Config};
+use crate::config::{self, Change, Config};
 use crate::hyper::Recording;
 use crate::readiness::{self, Off};
 
@@ -163,12 +163,9 @@ impl Settings {
     /// recording, tint what was saved.
     fn recorded(&mut self, writes: Option<Writes>, cx: &mut Context<Self>) {
         if let Some(writes) = writes {
-            match config::set_bindings(&self.config_path, &writes) {
-                Ok(config) => {
+            match config::save(&self.config_path, Change::Bindings(&writes), cx) {
+                Ok(()) => {
                     log::info!("shortcuts: {writes:?}");
-                    // At once, not after the watcher's reload (which then
-                    // finds nothing new).
-                    cx.set_global(config);
                     self.recorder.written(&writes, true);
                     self.announce(cx);
                 }

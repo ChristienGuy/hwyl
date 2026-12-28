@@ -12,7 +12,7 @@ use super::Settings;
 use super::shortcuts::not_saved;
 use super::status::update_to_offer;
 use super::view::{column, mono, muted};
-use crate::config::{self, Config};
+use crate::config::{self, Change, Config, Switch};
 use crate::updates::{self, Offer};
 
 /// Room for a label with a note under it.
@@ -54,31 +54,11 @@ impl Settings {
         cx.notify();
     }
 
-    fn set_check_for_updates(&mut self, on: bool, cx: &mut Context<Self>) {
-        let saved = config::set_check_for_updates(&self.config_path, on);
-        self.saved("check for updates", on, saved, cx);
-    }
-
-    fn set_update_automatically(&mut self, on: bool, cx: &mut Context<Self>) {
-        let saved = config::set_update_automatically(&self.config_path, on);
-        self.saved("update automatically", on, saved, cx);
-    }
-
-    fn saved(
-        &mut self,
-        what: &str,
-        on: bool,
-        saved: anyhow::Result<Config>,
-        cx: &mut Context<Self>,
-    ) {
-        match saved {
-            Ok(config) => {
-                log::info!("{what}: {on}");
-                // At once, not after the watcher's reload.
-                cx.set_global(config);
-            }
+    fn set_switch(&mut self, switch: Switch, on: bool, cx: &mut Context<Self>) {
+        match config::save(&self.config_path, Change::Switch(switch, on), cx) {
+            Ok(()) => log::info!("{switch}: {on}"),
             Err(err) => {
-                log::error!("{what} → {on} not saved: {err:#}");
+                log::error!("{switch} → {on} not saved: {err:#}");
                 self.toasts.show(not_saved, cx);
             }
         }
@@ -144,7 +124,9 @@ impl Settings {
                 .label("Check for updates")
                 .checked(config.check_for_updates)
                 .on_change(move |on, _, cx| {
-                    view.update(cx, |this, cx| this.set_check_for_updates(on, cx))
+                    view.update(cx, |this, cx| {
+                        this.set_switch(Switch::CheckForUpdates, on, cx)
+                    })
                 }),
         );
 
@@ -157,7 +139,9 @@ impl Settings {
                 .checked(config.update_automatically && can_install)
                 .disabled(!config.check_for_updates || !can_install)
                 .on_change(move |on, _, cx| {
-                    view.update(cx, |this, cx| this.set_update_automatically(on, cx))
+                    view.update(cx, |this, cx| {
+                        this.set_switch(Switch::UpdateAutomatically, on, cx)
+                    })
                 }),
         );
 
