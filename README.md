@@ -15,9 +15,9 @@ The name is Welsh for fun. It also means a ship's sail, hence the paper boat.
 
 It used to be a real key. The [space-cadet keyboard](https://en.wikipedia.org/wiki/Space-cadet_keyboard) had one in 1978, along with Control, Meta and Super, because apparently one or two modifiers wasn't enough. The ✦ you'll see in Hwyl's Settings is its symbol.
 
-Macs don't have one, so people fake it by pressing ⌃⌥⇧⌘ all at once. Nobody wants to do that by hand, which means hardly any app uses it, which means you get a whole keyboard of shortcuts to yourself.
+Macs don't have one, and most people get on fine without it. But if a single key can press ⌃⌥⇧⌘ for you, you get a load of extra shortcuts that other apps rarely use.
 
-Hwyl makes Caps Lock do it for you. It keeps a few keys for moving windows, and everything else goes through to your other apps as ⌃⌥⇧⌘ plus the key. Set Hyper + T to open your terminal, or whatever you like.
+That's what Hwyl does with Caps Lock. It keeps a few keys for moving windows, and everything else goes through to your other apps as ⌃⌥⇧⌘ plus the key. Set Hyper + T to open your terminal, or whatever you like.
 
 ## Getting it
 
