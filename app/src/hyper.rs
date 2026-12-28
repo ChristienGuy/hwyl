@@ -113,6 +113,7 @@ fn give_back_on_quit(cx: &App) {
 
 /// While alive, Hyper + any key is recorded (reported as [`Chord::Record`])
 /// instead of run. Dropping it, as a closing settings window does, ends that.
+/// One at a time: dropping either of two ends it for both.
 pub struct Recording(Option<ChordKeys>);
 
 impl Recording {
@@ -197,11 +198,14 @@ pub mod app_tests {
 
     pub use super::run::tests::Fake;
     use super::*;
+    use crate::actions;
     use crate::readiness::Reading;
 
-    /// Not yet started.
+    /// Not yet started. Chords go where they do in the app.
     pub fn set_up(keyboard: Fake, cx: &mut App) {
-        super::set_up(Box::new(keyboard), ChordKeys::new([]), cx);
+        let keys = ChordKeys::new(cx.global::<Config>().bound_keys());
+        keyboard.wire(keys.clone(), actions::chord_handler(cx));
+        super::set_up(Box::new(keyboard), keys, cx);
     }
 
     pub fn running(cx: &mut TestAppContext) -> Fake {

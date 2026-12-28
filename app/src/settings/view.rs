@@ -10,11 +10,10 @@ use gpui_kit::{
 use kit::{ActiveTheme, Theme};
 
 use super::app::update_button;
-use super::recorder::{Plain, Recorder};
+use super::recorder::Recorder;
 use super::status::{self, InputMonitoringAsked, LoginItem, update_in_sight};
 use super::toasts::Toasts;
 use crate::config::{self, Config};
-use crate::hyper::Recording;
 use crate::readiness;
 use crate::setup;
 use crate::updates;
@@ -40,20 +39,13 @@ pub struct Settings {
     /// Someone came back to the window after being asked for Input Monitoring.
     pub(super) back: bool,
     pub(super) active: bool,
-    /// Snapshot mode pins `login` and the recorder.
+    /// Snapshot mode pins `login`.
     pub(super) frozen: bool,
     pub(super) recorder: Recorder,
-    /// The tap records instead of running chords while this is held.
-    pub(super) capture: Option<Recording>,
-    /// The row a press in the window just stopped recording, so its own
-    /// click doesn't start it again.
-    pub(super) stopped_by_press: Option<geometry::Action>,
     /// The pop-over with the app's own settings.
     pub(super) app_open: bool,
     pub(super) toasts: Toasts,
     pub(super) config_path: PathBuf,
-    /// Clears the saved tint.
-    pub(super) untint: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
     /// Dropped with the view when the window closes, which stops polling.
     _poll: Task<()>,
@@ -75,41 +67,22 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let view = cx.entity().downgrade();
-        let this_window = window.window_handle();
         let subscriptions = vec![
             kit::theme::follow_system(window, cx),
             cx.observe_global::<Config>(|_, cx| cx.notify()),
             updates::observe(cx, |_, cx| cx.notify()),
             readiness::observe(cx, Self::readiness_changed),
-            // Window blur stops recording. Coming back may be from System Settings.
+            // Coming back may be from System Settings.
             cx.observe_window_activation(window, |this, window, cx| {
                 this.active = window.is_window_active();
                 if this.active {
                     this.back = cx.has_global::<InputMonitoringAsked>();
                     this.finish_setup(cx);
                     cx.notify();
-                } else {
-                    this.cancel(cx);
-                }
-            }),
-            // Before key bindings, so Return, Space and Tab are keys to
-            // record rather than presses of the focused control.
-            cx.intercept_keystrokes(move |event, window, cx| {
-                if window.window_handle() != this_window {
-                    return;
-                }
-                let Some(key) = Plain::of(&event.keystroke) else {
-                    return;
-                };
-                let taken = view
-                    .update(cx, |this, cx| this.plain(key, cx))
-                    .unwrap_or(false);
-                if taken {
-                    cx.stop_propagation();
                 }
             }),
         ];
+        let toasts = Toasts::new(window, cx);
         let setup = !readiness::now(cx).missing.is_empty() || setup_in_progress;
         Self {
             login,
@@ -118,25 +91,13 @@ impl Settings {
             back: cx.has_global::<InputMonitoringAsked>(),
             active: window.is_window_active(),
             frozen: false,
-            recorder: Recorder::default(),
-            capture: None,
-            stopped_by_press: None,
+            recorder: Recorder::new(config_path.clone(), toasts.clone(), window, cx),
             app_open: false,
-            toasts: Toasts::new(window, cx),
+            toasts,
             config_path,
-            untint: None,
             _subscriptions: subscriptions,
             _poll: status::poll(cx),
         }
-    }
-
-    /// Show the recorder in this state (snapshots only).
-    #[cfg(feature = "snapshot")]
-    pub fn force_recorder(&mut self, recorder: Recorder, cx: &mut Context<Self>) {
-        self.frozen = true;
-        self.recorder = recorder;
-        self.announce(cx);
-        cx.notify();
     }
 }
 
@@ -198,7 +159,7 @@ impl Settings {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
-                            this.pressed(cx);
+                            this.recorder.press(cx);
                             cx.stop_propagation();
                         }),
                     )
@@ -226,7 +187,7 @@ impl Render for Settings {
             // A press anywhere stops recording; a row's own click follows.
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.pressed(cx)),
+                cx.listener(|this, _, _, cx| this.recorder.press(cx)),
             )
             .child(
                 // Titlebar strip + header: the window's drag handle. The app owns
@@ -266,7 +227,9 @@ pub(super) mod tests {
     use platform::permissions::Accessibility;
     use platform::updater::Pretend;
 
-    use super::super::recorder::Moved;
+    use super::super::SettingsWindow;
+    use super::super::recorder::Row;
+    use crate::catalog::ACTIONS;
     use crate::hyper::app_tests::running;
     use crate::readiness::app_tests::{Mac, pass};
     use crate::readiness::{Off, Permission, Readiness};
@@ -313,7 +276,7 @@ pub(super) mod tests {
     }
 
     /// Nothing pinned: it checks the permissions as in the app.
-    fn live(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
+    pub fn live(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
         let mut view = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
             let login = LoginItem {
@@ -323,6 +286,12 @@ pub(super) mod tests {
             // Never the real config.
             let config = temp_config();
             let settings = cx.new(|cx| Settings::starting_from(login, false, config, window, cx));
+            // As once `open` is done: chords come to it.
+            cx.set_global(SettingsWindow {
+                handle: Some(window.window_handle()),
+                view: Some(settings.downgrade()),
+                opening: false,
+            });
             view = Some(settings.clone());
             gpui_kit::base::Root::new(settings, window, cx)
         });
@@ -392,17 +361,15 @@ pub(super) mod tests {
             cx.set_reduce_motion(true);
         });
         let (view, cx) = live(cx);
-        view.update(cx, |view, cx| view.clicked(Action::Centre, true, cx));
-        let recording =
-            |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.recorder.recording.is_some());
+        record(&view, Action::Centre, cx);
         pass(Duration::from_secs(1), cx);
-        assert!(recording(cx));
+        assert_eq!(recording(&view, cx), Some(Action::Centre));
         assert!(!read(cx).contains("Accessibility"));
 
         mac.allow(Accessibility::Partial, true);
         pass(Duration::from_secs(1), cx);
         assert_eq!(mac.keyboard.did(), ["stop", "restore"]);
-        assert!(!recording(cx));
+        assert_eq!(recording(&view, cx), None);
         assert!(cx.debug_bounds("toast").is_some());
         assert!(read(cx).contains("Accessibility isn't on for all apps"));
     }
@@ -578,15 +545,16 @@ pub(super) mod tests {
         let (view, cx) = open(cx);
         moved(&view, cx);
         assert!(offers("Undo", cx));
-        view.update(cx, |view, cx| view.clicked(Action::Centre, true, cx));
+        record(&view, Action::Centre, cx);
         wait_for_fade(cx);
         assert!(cx.debug_bounds("toast").is_none());
         fail_unseen(cx);
         look(cx);
-        view.update(cx, |view, cx| view.clicked(Action::Centre, true, cx));
+        record(&view, Action::Centre, cx);
         wait_for_fade(cx);
-        assert!(view.read_with(cx, |view, _| view.recorder.recording.is_some()));
+        assert_eq!(recording(&view, cx), Some(Action::Centre));
         assert!(toast(cx));
+        std::fs::remove_file(config_path(&view, cx)).unwrap();
     }
 
     #[gpui_kit::test]
@@ -596,7 +564,7 @@ pub(super) mod tests {
         cx.update(|_, cx| updates::update(cx));
         moved(&view, cx);
         next(Pretend::Failed, cx);
-        let config = view.read_with(cx, |view, _| view.config_path.clone());
+        let config = config_path(&view, cx);
         std::fs::write(&config, "not toml").unwrap();
         press_action(cx);
         // "Not saved".
@@ -611,22 +579,33 @@ pub(super) mod tests {
         std::fs::remove_file(config).unwrap();
     }
 
+    /// Maximise takes Left from Left half.
     fn moved(view: &Entity<Settings>, cx: &mut VisualTestContext) {
-        let recorder = Recorder {
-            moved: Some(Moved {
-                to: Action::Maximise,
-                from: Action::SnapLeft,
-                key: KeyCode::LEFT,
-                previous: Some(KeyCode::SPACE),
-            }),
-            ..Recorder::default()
-        };
-        view.update(cx, |view, cx| view.force_recorder(recorder, cx));
+        record(view, Action::Maximise, cx);
+        view.update(cx, |view, cx| view.recorder.chord(KeyCode::LEFT, cx));
         cx.run_until_parked();
     }
 
+    /// As with Return on the row's keys.
+    pub fn record(view: &Entity<Settings>, action: Action, cx: &mut VisualTestContext) {
+        view.update(cx, |view, cx| view.recorder.click(action, true, cx));
+        cx.run_until_parked();
+    }
+
+    /// The row that is.
+    pub fn recording(view: &Entity<Settings>, cx: &mut VisualTestContext) -> Option<Action> {
+        view.read_with(cx, |view, cx| {
+            let mut actions = ACTIONS.iter().map(|info| info.action);
+            actions.find(|&action| matches!(view.recorder.row(action, cx), Row::Recording { .. }))
+        })
+    }
+
+    pub fn config_path(view: &Entity<Settings>, cx: &mut VisualTestContext) -> PathBuf {
+        view.read_with(cx, |view, _| view.config_path.clone())
+    }
+
     /// The toast is over everything, so its button is drawn last.
-    fn press_action(cx: &mut VisualTestContext) {
+    pub fn press_action(cx: &mut VisualTestContext) {
         let button = cx.debug_bounds("button-fill").unwrap();
         cx.simulate_click(button.center(), Modifiers::default());
         cx.run_until_parked();

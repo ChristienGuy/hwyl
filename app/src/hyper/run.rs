@@ -282,7 +282,16 @@ pub(super) mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    #[cfg(feature = "snapshot")]
+    use platform::hyper::{
+        Chord, EventKind, KVK_F18, KeyCode, KeyEvent, State, Verdict, decide_chords,
+    };
+
     use super::*;
+
+    /// The keys a tap takes, and whom it tells.
+    #[cfg(feature = "snapshot")]
+    type Wires = (ChordKeys, Rc<dyn Fn(Chord)>);
 
     /// The system, with everything done to it in order.
     #[derive(Default)]
@@ -295,6 +304,10 @@ pub(super) mod tests {
         remap_fails: bool,
         restore_fails: bool,
         checks: u32,
+        #[cfg(feature = "snapshot")]
+        running: bool,
+        #[cfg(feature = "snapshot")]
+        wires: Option<Wires>,
     }
 
     #[derive(Clone, Default)]
@@ -329,6 +342,51 @@ pub(super) mod tests {
             self.set(|world| world.tap_off = true);
         }
 
+        #[cfg(feature = "snapshot")]
+        pub fn wire(&self, keys: ChordKeys, on_chord: impl Fn(Chord) + 'static) {
+            self.set(|world| world.wires = Some((keys, Rc::new(on_chord))));
+        }
+
+        /// Caps Lock + `key`: what a running tap makes of it. Only a recorded
+        /// one goes on to the app, as running one would move this Mac's windows.
+        #[cfg(feature = "snapshot")]
+        pub fn press_hyper(&self, key: KeyCode) -> Option<Chord> {
+            let (keys, on_chord) = {
+                let world = self.0.borrow();
+                if !world.running || world.tap_off {
+                    return None;
+                }
+                world.wires.clone().unwrap()
+            };
+            let mut state = State::default();
+            let mut chord = None;
+            for (kind, keycode) in [
+                (EventKind::KeyDown, KVK_F18),
+                (EventKind::KeyDown, key.0),
+                (EventKind::KeyUp, key.0),
+                (EventKind::KeyUp, KVK_F18),
+            ] {
+                let event = KeyEvent {
+                    kind,
+                    keycode,
+                    flags: 0,
+                    autorepeat: false,
+                    f18_down: true,
+                };
+                let (next, verdict) = decide_chords(state, event, keys.get());
+                state = next;
+                match verdict {
+                    Verdict::Chord(key) => chord = Some(Chord::Run(key)),
+                    Verdict::Record(key) => {
+                        chord = Some(Chord::Record(key));
+                        on_chord(Chord::Record(key));
+                    }
+                    _ => {}
+                }
+            }
+            chord
+        }
+
         fn hyper(&self) -> Hyper {
             Hyper::new(Box::new(self.clone()), ChordKeys::new([]))
         }
@@ -355,6 +413,10 @@ pub(super) mod tests {
             world.did.push("start");
             if world.only_this_one {
                 world.tap_off = false;
+            }
+            #[cfg(feature = "snapshot")]
+            {
+                world.running = true;
             }
             Ok(Box::new(FakeTap(self.clone())))
         }
@@ -392,7 +454,12 @@ pub(super) mod tests {
 
     impl Drop for FakeTap {
         fn drop(&mut self) {
-            self.0.0.borrow_mut().did.push("stop");
+            let mut world = self.0.0.borrow_mut();
+            world.did.push("stop");
+            #[cfg(feature = "snapshot")]
+            {
+                world.running = false;
+            }
         }
     }
 

@@ -18,6 +18,7 @@ type Build = Rc<dyn Fn() -> Toast>;
 
 /// Everything the window says in a toast goes through here. Failed updates it
 /// finds by itself.
+#[derive(Clone)]
 pub(super) struct Toasts(Entity<Driver>);
 
 impl Toasts {
@@ -120,6 +121,10 @@ impl Driver {
         }
         self.settle(cx);
     }
+}
+
+pub(super) fn not_saved() -> Toast {
+    Toast::new("not-saved").child("Not saved: config.toml has an error")
 }
 
 fn update_failed(page: String) -> Toast {
