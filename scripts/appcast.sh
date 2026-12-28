@@ -4,7 +4,7 @@
 # usage: appcast.sh <version> <DMG signature> <DMG size in bytes> <oldest macOS> [version in the download's address]
 set -euo pipefail
 
-: "${APP_NAME:?run this through just}" "${TAP_REPO:?}"
+: "${APP_NAME:?run this through just}" "${REPO:?}"
 version="$1" signature="$2" size="$3" macos="$4" published="${5:-$1}"
 # Sparkle compares all three numbers.
 while [[ "$macos" != *.*.* ]]; do macos="$macos.0"; done
@@ -18,12 +18,12 @@ cat <<END
         <sparkle:bundleIdentifier>$bundle_id</sparkle:bundleIdentifier>
         <item>
             <title>$APP_NAME $version</title>
-            <link>https://github.com/$TAP_REPO/releases/tag/v$published</link>
+            <link>https://github.com/$REPO/releases/tag/v$published</link>
             <sparkle:version>$version</sparkle:version>
             <sparkle:shortVersionString>$version</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>$macos</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/$TAP_REPO/releases/download/v$published/$APP_NAME-$published.dmg" length="$size" type="application/octet-stream" sparkle:edSignature="$signature"/>
+            <enclosure url="https://github.com/$REPO/releases/download/v$published/$APP_NAME-$published.dmg" length="$size" type="application/octet-stream" sparkle:edSignature="$signature"/>
         </item>
     </channel>
 </rss>

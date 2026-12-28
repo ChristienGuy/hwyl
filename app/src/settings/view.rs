@@ -392,11 +392,11 @@ pub(super) mod tests {
         cx.simulate_click(at, Modifiers::default());
         assert_eq!(
             cx.opened_url().as_deref(),
-            Some("https://github.com/ChristienGuy/homebrew-tap/releases/tag/v999.0.0")
+            Some("https://github.com/ChristienGuy/hwyl/releases/tag/v999.0.0")
         );
     }
 
-    const PAGE: &str = "https://github.com/ChristienGuy/homebrew-tap/releases/tag/v999.0.0";
+    const PAGE: &str = "https://github.com/ChristienGuy/hwyl/releases/tag/v999.0.0";
 
     pub fn next(next: Pretend, cx: &mut VisualTestContext) {
         cx.update(|_, cx| updates::pretend_next(next, cx));

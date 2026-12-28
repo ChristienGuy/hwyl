@@ -27,9 +27,9 @@ use serde::Deserialize;
 use crate::config::Config;
 use crate::hyper;
 
-/// Where releases are published. The source repo is private. Its latest release
-/// must be Hwyl's: see [`latest_url`].
-const REPO: &str = "ChristienGuy/homebrew-tap";
+/// Where releases are published, by `just publish`. Its latest release must be
+/// Hwyl's: see [`latest_url`].
+const REPO: &str = "ChristienGuy/hwyl";
 
 const CURL: &str = "/usr/bin/curl";
 const TIMEOUT_SECS: &str = "20";
@@ -576,14 +576,14 @@ mod tests {
 
     #[test]
     fn links_stay_in_the_repo() {
-        let releases = "https://github.com/ChristienGuy/homebrew-tap/releases/";
+        let releases = "https://github.com/ChristienGuy/hwyl/releases/";
         assert_eq!(
             version("0.2.0").release_url(),
             format!("{releases}tag/v0.2.0")
         );
         assert_eq!(
             latest_url(),
-            "https://api.github.com/repos/ChristienGuy/homebrew-tap/releases/latest"
+            "https://api.github.com/repos/ChristienGuy/hwyl/releases/latest"
         );
     }
 
@@ -724,7 +724,7 @@ mod switch_tests {
         cx.run_until_parked();
     }
 
-    const PAGE: &str = "https://github.com/ChristienGuy/homebrew-tap/releases/tag/v999.0.0";
+    const PAGE: &str = "https://github.com/ChristienGuy/hwyl/releases/tag/v999.0.0";
 
     /// A release build that found [`NEW`].
     fn found(cx: &mut TestAppContext) {

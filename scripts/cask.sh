@@ -3,7 +3,7 @@
 # usage: cask.sh <version> <sha256> <oldest macOS>
 set -euo pipefail
 
-: "${APP_NAME:?run this through just}" "${TAP_REPO:?}"
+: "${APP_NAME:?run this through just}" "${REPO:?}"
 VERSION="$1"
 SHA256="$2"
 MACOS="$3"
@@ -23,5 +23,5 @@ esac
 
 bundle_id="$(plutil -extract CFBundleIdentifier raw resources/Info.plist)"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__SHA256__/$SHA256/g" -e "s/__MACOS_NAME__/$macos_name/g" \
-    -e "s/__APP_NAME__/$APP_NAME/g" -e "s/__BUNDLE_ID__/$bundle_id/g" -e "s|__TAP_REPO__|$TAP_REPO|g" \
+    -e "s/__APP_NAME__/$APP_NAME/g" -e "s/__BUNDLE_ID__/$bundle_id/g" -e "s|__REPO__|$REPO|g" \
     resources/cask.rb

@@ -19,7 +19,7 @@ brew install --cask ChristienGuy/tap/hwyl
 
 Use that full name the first time: it tells Homebrew that you trust Hwyl. It asks that of any app outside its own list.
 
-Without Homebrew: download the newest `.dmg` from [Releases](https://github.com/ChristienGuy/homebrew-tap/releases/latest), open it, and drag Hwyl onto Applications.
+Without Homebrew: download the newest `.dmg` from [Releases](https://github.com/ChristienGuy/hwyl/releases/latest), open it, and drag Hwyl onto Applications.
 
 ## First run
 
@@ -103,7 +103,7 @@ brew upgrade --cask ChristienGuy/tap/hwyl
 
 This quits Hwyl, updates it and opens it again. If macOS asks whether Terminal may control Hwyl, allow it: that's how Homebrew quits it.
 
-Without Homebrew: quit Hwyl from its menu bar icon, then install the new `.dmg` from [Releases](https://github.com/ChristienGuy/homebrew-tap/releases/latest) over the old copy.
+Without Homebrew: quit Hwyl from its menu bar icon, then install the new `.dmg` from [Releases](https://github.com/ChristienGuy/hwyl/releases/latest) over the old copy.
 
 ## Uninstall
 
@@ -141,4 +141,4 @@ About once a day, Hwyl asks GitHub what the latest version is, and it downloads 
 
 ## Report a problem
 
-[Open an issue](https://github.com/ChristienGuy/homebrew-tap/issues/new) and say what you pressed, what happened and what you expected. Add your macOS version and Hwyl's, which is behind the sliders button in Settings.
+[Open an issue](https://github.com/ChristienGuy/hwyl/issues/new) and say what you pressed, what happened and what you expected. Add your macOS version and Hwyl's, which is behind the sliders button in Settings.
