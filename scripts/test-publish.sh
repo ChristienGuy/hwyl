@@ -46,7 +46,18 @@ digest() {
 }
 flag() { grep -qF -- " $1 " <<<" $args "; }
 args="$*"
-publish() { echo public > "$release/state"; echo "$1" > "$GITHUB/tag"; }
+# As GitHub does: a tag that exists stays where it is, and --target counts only without one.
+publish() {
+    echo public > "$release/state"
+    if ! [ -e "$GITHUB/tag" ]; then echo "$1" > "$GITHUB/tag"; cp "$release/target" "$GITHUB/tagged"; fi
+    if [ -e "$GITHUB/stray-tag" ]; then echo fedcba0987654321 > "$GITHUB/tagged"; fi
+}
+# Without a release marked as the latest, GitHub takes the newest public one for it.
+latest() {
+    if [ -e "$GITHUB/latest" ]; then cat "$GITHUB/latest"
+    elif [ "$(cat "$release/state" 2>/dev/null)" = public ]; then cat "$GITHUB/tag"
+    else return 1; fi
+}
 attach() {
     cp "$@" "$release/"
     if [ -e "$GITHUB/corrupt-upload" ]; then rm "$GITHUB/corrupt-upload"; echo more >> "$release/$DMG_NAME"; fi
@@ -61,13 +72,15 @@ case "$1 $2" in
     "api repos/$REPO/compare/HEAD...1234567890abcdef")
         if ! [ -e "$GITHUB/compare" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
         cat "$GITHUB/compare" ;;
-    "api repos/$REPO/git/ref/tags/"*)
+    "api repos/$REPO/commits/tags/"*)
         if [ -e "$GITHUB/fail-tags" ]; then echo "gh: Server Error (HTTP 500)" >&2; exit 1; fi
-        if [ "$(cat "$GITHUB/tag" 2>/dev/null)" != "${2##*/}" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
-        echo "{}" ;;
+        if [ "$(cat "$GITHUB/tag" 2>/dev/null)" != "${2##*/}" ]; then
+            echo "gh: No commit found for SHA: tags/${2##*/} (HTTP 422)" >&2; exit 1
+        fi
+        cat "$GITHUB/tagged" ;;
     "release view")
         if [ "$3" = -R ]; then
-            if [ -e "$GITHUB/latest" ]; then cat "$GITHUB/latest"; exit; fi
+            if latest; then exit; fi
             echo "release not found" >&2; exit 1
         fi
         if ! [ -d "$release" ]; then echo "release not found" >&2; exit 1; fi
@@ -88,8 +101,13 @@ case "$1 $2" in
         attach "${@: -2}" ;;
     "release edit")
         if flag --latest; then fail_once latest; else fail_once edit; fi
-        if flag --draft=false; then publish "$3"; fi
-        if flag --latest; then echo "$3" > "$GITHUB/latest"; fi ;;
+        tag="$3"
+        while [ $# -gt 0 ]; do
+            if [ "$1" = --target ]; then echo "$2" > "$release/target"; fi
+            shift
+        done
+        if flag --draft=false; then publish "$tag"; fi
+        if flag --latest; then echo "$tag" > "$GITHUB/latest"; fi ;;
     *) echo "stub gh: unexpected: $*" >&2; exit 1 ;;
 esac
 END
@@ -99,9 +117,10 @@ stub curl <<'END'
 set -euo pipefail
 echo "curl ${*: -1}" >> "$GITHUB/calls"
 url="${*: -1}"
+if ! grep -q -- "--connect-timeout .*--speed-time" <<<"$*"; then echo "stub curl: could hang" >&2; exit 2; fi
 if [ -e "$GITHUB/fail-${url##*/}" ] || [ "$(cat "$GITHUB/release/state")" != public ]; then exit 22; fi
 if [ "$url" = "$FEED_URL" ]; then
-    if [ -e "$GITHUB/fail-feed" ] || ! [ -e "$GITHUB/latest" ]; then exit 22; fi
+    if [ -e "$GITHUB/fail-feed" ]; then exit 22; fi
 elif [ "$url" != "https://github.com/$REPO/releases/download/$(cat "$GITHUB/tag")/${url##*/}" ]; then
     exit 22
 fi
@@ -206,7 +225,7 @@ published() {
     [ "$(cat "$GITHUB/latest" 2>/dev/null)" = "v$version" ] || fail "release isn't the latest"
     [ "$(in_tap Casks/hwyl.rb)" = "$(cat "$files/tap/Casks/hwyl.rb")" ] || fail "cask isn't in the tap"
     cmp -s "$GITHUB/release/appcast.xml" "$files/appcast.xml" || fail "update feed isn't in the release"
-    [ "$(cat "$GITHUB/release/target")" = 1234567890abcdef ] || fail "the tag isn't on the commit it was built from"
+    [ "$(cat "$GITHUB/tagged")" = 1234567890abcdef ] || fail "the tag isn't on the commit it was built from"
     [ "$(in_tap README.md)" = "the page" ] || fail "the tap's page isn't in it"
     [ "$(in_tap LICENSE)" = theirs ] || fail "the tap's own file is gone"
     [ "$(git --git-dir="$REMOTE" log -1 --format='%ae %ce' main)" = "$EMAIL $EMAIL" ] || fail "wrong author"
@@ -221,7 +240,9 @@ untouched() {
 }
 still_draft() { [ "$(cat "$GITHUB/release/state")" = draft ] || fail "release went public too early"; }
 old_cask() { [ -z "$(in_tap Casks/hwyl.rb)" ] || fail "changed the tap"; }
-not_offered() { [ ! -e "$GITHUB/latest" ] || fail "apps are offered it too early"; }
+# Another release is the latest, so GitHub takes none for it by itself.
+older_release() { echo v0.1.9 > "$GITHUB/latest"; }
+not_offered() { [ "$(cat "$GITHUB/latest")" = v0.1.9 ] || fail "apps are offered it too early"; }
 
 # --- Publishing ---
 
@@ -229,7 +250,7 @@ setup "publishes the release, then the cask"
 publish "$version" ok
 published
 downloads="https://github.com/ChristienGuy/hwyl/releases/download/v0.2.0"
-[ "$(grep -E 'release edit|^curl' "$GITHUB/calls")" = "gh release edit v0.2.0 -R ChristienGuy/hwyl --draft=false --latest=false
+[ "$(grep -E 'release edit|^curl' "$GITHUB/calls")" = "gh release edit v0.2.0 -R ChristienGuy/hwyl --draft=false --latest=false --target 1234567890abcdef
 curl $downloads/$DMG_NAME
 curl $downloads/appcast.xml
 gh release edit v0.2.0 -R ChristienGuy/hwyl --latest
@@ -265,6 +286,7 @@ done
 
 for step in create upload edit latest; do
     setup "$step fails, then goes on"
+    older_release
     touch "$GITHUB/fail-$step"
     publish "$version" stopped
     case $step in upload | edit) still_draft ;; esac
@@ -283,6 +305,7 @@ publish "$version" ok
 published
 
 setup "download isn't there yet, then goes on"
+older_release
 touch "$GITHUB/fail-$DMG_NAME"
 publish "$version" stopped "still have the version before"
 old_cask
@@ -290,6 +313,51 @@ not_offered
 rm "$GITHUB/fail-$DMG_NAME"
 publish "$version" ok "is out already"
 published
+
+setup "the first release, whose download isn't there yet: GitHub takes it for the latest"
+touch "$GITHUB/fail-$DMG_NAME"
+publish "$version" stopped "Homebrew doesn't have it yet"
+old_cask
+rm "$GITHUB/fail-$DMG_NAME"
+publish "$version" ok "apps are offered this version already"
+published
+
+setup "someone changes the draft's commit, then it goes on"
+touch "$GITHUB/fail-edit"
+publish "$version" stopped
+echo fedcba0987654321 > "$GITHUB/release/target"
+publish "$version" ok
+published
+
+setup "a tag on another commit turns up while it's a draft"
+older_release
+touch "$GITHUB/fail-edit"
+publish "$version" stopped
+echo v0.2.0 > "$GITHUB/tag"
+echo fedcba0987654321 > "$GITHUB/tagged"
+publish "$version" stopped "is on fedcba0987654321"
+still_draft
+old_cask
+echo 1234567890abcdef > "$GITHUB/tagged"
+publish "$version" ok
+published
+
+setup "the tag ends up on another commit"
+older_release
+touch "$GITHUB/stray-tag"
+publish "$version" stopped "The release is public."
+not_offered
+old_cask
+
+setup "the tag moves once it's public"
+older_release
+touch "$GITHUB/fail-$DMG_NAME"
+publish "$version" stopped
+rm "$GITHUB/fail-$DMG_NAME"
+echo fedcba0987654321 > "$GITHUB/tagged"
+publish "$version" stopped "is on fedcba0987654321"
+not_offered
+old_cask
 
 setup "apps can't get the feed yet, then they can"
 touch "$GITHUB/fail-feed"
@@ -312,6 +380,7 @@ published
 
 for file in Hwyl-0.2.0.dmg appcast.xml; do
     setup "download differs: $file"
+    older_release
     touch "$GITHUB/bad-$file"
     publish "$version" stopped "isn't what this published"
     old_cask
@@ -418,6 +487,7 @@ untouched
 
 setup "tag without a release"
 echo v0.2.0 > "$GITHUB/tag"
+echo 1234567890abcdef > "$GITHUB/tagged"
 publish "$version" stopped "already has a tag v0.2.0"
 untouched
 

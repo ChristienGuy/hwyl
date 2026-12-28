@@ -133,6 +133,18 @@ $(sed 's/^/      /' <<<"$changes")")
     fi
 }
 
+# `just publish` refuses any other commit, and by then the DMG is built and notarized.
+check_on_main() {
+    local output
+    if ! output="$(git fetch --quiet origin main 2>&1)"; then
+        problems+=("Can't get origin's main branch. Check the connection and try again. git said:
+$(sed 's/^/      /' <<<"$output")")
+    elif ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+        problems+=("This commit isn't on origin's main branch, so \`just publish\` would refuse it.
+    Push or merge it, then release from main.")
+    fi
+}
+
 check_nothing_unfinished() {
     if [ -e "$work/submitted" ]; then
         problems+=("$(cat "$work/version") was sent to Apple but not finished.
@@ -216,6 +228,7 @@ case $mode in
         find_developer_id
         check_notary_profile
         check_clean_tree
+        check_on_main
         check_nothing_unfinished
         check_lock
         if [ -n "$version" ]; then

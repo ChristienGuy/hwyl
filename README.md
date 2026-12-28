@@ -113,14 +113,14 @@ So never change both in one release.
 1. Bump `version` in `Cargo.toml`.
 2. `cargo update --workspace`, which puts the new version in `Cargo.lock` and changes nothing else.
 3. Commit both files and get them onto `main`, on origin too.
-4. `just release`, from there. It refuses uncommitted changes, and a version that already has a DMG in `target/dist` or a `v<version>` tag here or on origin.
+4. `just release`, from there. It refuses uncommitted changes, a commit that isn't on origin's `main`, and a version that already has a DMG in `target/dist` or a `v<version>` tag here or on origin.
 5. Open the DMG in `target/dist` and try the app.
-6. `just publish <version>`. It shows the release, its notes and the changes to the tap, and goes on once you type the version. It also tags the commit `v<version>`, which has to be on `main`: `just release` takes that tag to mean the version is out. It never replaces a published release: a fix is a new version.
+6. `just publish <version>`. It shows the release, its notes and the changes to the tap, and goes on once you type the version. It also tags the commit `v<version>`: `just release` takes that tag to mean the version is out. It never replaces a published release: a fix is a new version.
 7. `brew update && brew audit --cask --online ChristienGuy/tap/hwyl`, for what can only be checked once it's out. The first time, before that: `brew tap ChristienGuy/tap && brew trust --cask ChristienGuy/tap/hwyl`. `brew audit` turns on Homebrew's developer mode; `brew developer off` ends that. Add what's new to the release's notes on GitHub if there's something to say.
 
 If `just release` stops after sending the DMG to Apple, it keeps the DMG in `target/dist/unfinished` and prints how to carry on: `just release-resume` waits, staples and verifies without building again.
 
-If `just publish` stops halfway, run it again: it goes on from where it got to. The release first goes out without being the latest. Only once its files have been downloaded from their public addresses and compared is it marked as the latest, which is what apps look at, and then the cask changes. Until then people get the version before.
+If `just publish` stops halfway, run it again: it goes on from where it got to. The release first goes out without being the latest. Only once its files have been downloaded from their public addresses and compared is it marked as the latest, which is what apps look at, and then the cask changes. Until then people get the version before. Only the very first release can be offered to apps sooner: GitHub takes the only release for the latest.
 
 - `target/dist/Hwyl-<version>-publish/tap` holds what goes in the tap. The cask is made from `resources/cask.rb`; its README is `resources/tap.md`, as it was when the app was built. Files that only the tap has stay, but changes made there to these are overwritten. The update feed (`appcast.xml`), next to it, is made by `scripts/appcast.sh`.
 - Commits to the tap are made with the GitHub account's no-reply address, not the one in git config.

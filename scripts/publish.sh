@@ -132,6 +132,18 @@ find_author() {
     email="${BASH_REMATCH[2]}+$author@users.noreply.github.com"
 }
 
+# Sets $tagged: the commit the release's tag is on, or nothing without that tag.
+find_tag() {
+    local output
+    if output="$(gh api "repos/$REPO/commits/tags/$tag" --jq .sha 2>&1)"; then
+        tagged="$output"
+    elif grep -q "No commit found for SHA" <<<"$output"; then
+        tagged=
+    else
+        stop "gh can't look for the tag $tag. It said:" "$(indent <<<"$output")"
+    fi
+}
+
 # Whether the release is a draft, then the digests of its DMG and its feed.
 view_release() {
     gh release view "$tag" -R "$REPO" --json isDraft,assets --jq "[(.isDraft | tostring),
@@ -143,6 +155,7 @@ view_release() {
 # Anything else with this tag isn't ours to touch.
 check_release() {
     local output draft digests
+    find_tag
     if output="$(view_release 2>&1)"; then
         read -r draft digests <<<"$output"
         if [ "$draft" = true ] && [ "$(cat "$files/started" 2>/dev/null)" = "$sha" ]; then
@@ -155,22 +168,25 @@ check_release() {
             stop "$REPO already has a release $tag, with other files than $dmg and $feed. Never replace a" \
                 "published one: bump \`version\` in Cargo.toml and run \`just release\`."
         fi
+        # A draft has no tag yet. GitHub would use one that turned up since, wherever it is.
+        if [ -n "$tagged" ] && [ "$tagged" != "$commit" ]; then
+            stop "The tag $tag in $REPO is on $tagged, but this was built from $commit. Not published." \
+                "Put the tag on that commit, then try again."
+        fi
     elif ! grep -qi "release not found" <<<"$output"; then
         stop "gh can't look for release $tag. It said:" "$(indent <<<"$output")"
-    elif output="$(gh api "repos/$REPO/git/ref/tags/$tag" 2>&1)"; then
+    elif [ -n "$tagged" ]; then
         stop "$REPO already has a tag $tag without a release. Delete the tag, or bump the version."
-    elif ! grep -q "HTTP 404" <<<"$output"; then
-        stop "gh can't look for the tag $tag. It said:" "$(indent <<<"$output")"
     else
         release=new
     fi
 }
 
 # Publishing would make this version the latest again. The tap can be behind, if its push failed.
-# Sets $latest: whether apps are offered this version already.
+# Sets $latest: whether apps are offered this version already, and $first: whether nothing else is out.
 check_latest() {
     local output
-    latest=false
+    latest=false first=false
     if output="$(gh release view -R "$REPO" --json tagName --jq .tagName 2>&1)"; then
         if newer "${output#v}" "$version"; then
             stop "$REPO already has the release $output, which is newer than $version. Not published."
@@ -178,6 +194,8 @@ check_latest() {
         if [ "$output" = "$tag" ]; then latest=true; fi
     elif ! grep -qi "release not found" <<<"$output"; then
         stop "gh can't look for the latest release. It said:" "$(indent <<<"$output")"
+    else
+        first=true
     fi
 }
 
@@ -212,8 +230,9 @@ create_release() {
         stop "GitHub has other files than $dmg and $feed: $digests. The release is still a draft. Run this again."
     fi
     # Not the latest yet: that offers it to every app, and nobody has downloaded it so far.
+    # GitHub can still take the only release for the latest.
     step "Publish the release"
-    gh release edit "$tag" -R "$REPO" --draft=false --latest=false
+    gh release edit "$tag" -R "$REPO" --draft=false --latest=false --target "$commit"
 }
 
 # As apps and Homebrew will, without an account.
@@ -222,7 +241,9 @@ check_download() {
     local attempt
     for attempt in 1 2 3 4 5; do
         if [ "$attempt" -gt 1 ]; then sleep 10; fi
-        if curl --fail --silent --show-error --location --output "$work/download" "$1" &&
+        # Gives up on a connection that stalls, not on a slow one.
+        if curl --fail --silent --show-error --location --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
+            --output "$work/download" "$1" &&
             [ "$(sha256 "$work/download")" = "$2" ]; then
             echo "$1"
             return
@@ -286,7 +307,7 @@ if [ $release != out ]; then
 fi
 echo "2. Download both as people will, and compare."
 if [ $latest = true ]; then
-    echo "3. Nothing: apps are offered this version already."
+    echo "3. Mark it as the latest release, though apps are offered this version already."
 else
     echo "3. Mark it as the latest release, which offers it to every app."
 fi
@@ -303,14 +324,25 @@ read -r answer || answer=
 [ "$answer" = "$version" ] || stop "" "Stopped. Nothing was published."
 
 if [ $release != out ]; then create_release; fi
+find_tag
+if [ "$tagged" != "$commit" ]; then
+    stop "The tag $tag in $REPO is on ${tagged:-no commit}, but this was built from $commit. The release is public." \
+        "Put the tag on that commit, then run this again."
+fi
 step "Check the downloads"
-if [ $latest = true ]; then still="Apps are offered it already."; else still="Apps and Homebrew still have the version before."; fi
+if [ $latest = true ]; then
+    still="Apps are offered it already."
+elif [ $first = true ]; then
+    still="Homebrew doesn't have it yet."
+else
+    still="Apps and Homebrew still have the version before."
+fi
 check_download "$downloads/$name" "$sha" "$still"
 check_download "$downloads/appcast.xml" "$feed_sha" "$still"
-if [ $latest = false ]; then
-    step "Offer it to apps"
-    gh release edit "$tag" -R "$REPO" --latest
-fi
+# Even if GitHub says it's the latest: it may only have taken it for that. Unless one release was marked,
+# the next could be offered to apps before its downloads are checked.
+step "Offer it to apps"
+gh release edit "$tag" -R "$REPO" --latest
 if [ $tap = new ]; then update_tap; fi
 step "Check what apps are offered"
 check_download "$FEED_URL" "$feed_sha" "The release and the cask are out."

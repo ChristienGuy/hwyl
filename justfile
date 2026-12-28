@@ -90,6 +90,7 @@ test:
     cargo test -p kit -p storybook --features storybook/snapshot
     scripts/test-quit-app.sh
     scripts/test-publish.sh
+    scripts/test-release.sh
 
 # The kit's fast rules: every component has a story, with pictures
 kit-check:
