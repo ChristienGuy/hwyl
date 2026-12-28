@@ -9,6 +9,7 @@ mod recorder;
 mod shortcuts;
 mod status;
 mod strip;
+mod toasts;
 mod view;
 
 #[cfg(feature = "snapshot")]

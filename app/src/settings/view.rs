@@ -2,18 +2,17 @@
 //! and shortcuts grouped Snap / Window / Display.
 
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use gpui_kit::{
-    AnyWindowHandle, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div,
-    point, px,
+    Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div, point, px,
 };
-use kit::{ActiveTheme, Theme, Toast};
+use kit::{ActiveTheme, Theme};
 
-use super::app::{update_button, update_failed};
+use super::app::update_button;
 use super::recorder::{Plain, Recorder};
 use super::status::{self, InputMonitoringAsked, LoginItem, update_in_sight};
+use super::toasts::Toasts;
 use crate::config::{self, Config};
 use crate::hyper::Recording;
 use crate::readiness;
@@ -30,14 +29,6 @@ const TITLEBAR: Pixels = px(40.);
 
 /// From the edge of the settings button to its icon.
 const ICON_INSET: Pixels = px(7.);
-
-/// The open toast.
-#[derive(Clone)]
-pub(super) enum Showing {
-    Notice(Rc<dyn Fn() -> Toast>),
-    /// Stays until it has been read: see `tell_failed_update`.
-    FailedUpdate,
-}
 
 pub struct Settings {
     pub(super) login: LoginItem,
@@ -59,13 +50,10 @@ pub struct Settings {
     pub(super) stopped_by_press: Option<geometry::Action>,
     /// The pop-over with the app's own settings.
     pub(super) app_open: bool,
-    /// Set when it opens, a moment after `show`.
-    pub(super) showing: Option<Showing>,
+    pub(super) toasts: Toasts,
     pub(super) config_path: PathBuf,
     /// Clears the saved tint.
     pub(super) untint: Option<Task<()>>,
-    /// For the toast layer, which belongs to the window rather than the view.
-    window: AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
     /// Dropped with the view when the window closes, which stops polling.
     _poll: Task<()>,
@@ -92,10 +80,7 @@ impl Settings {
         let subscriptions = vec![
             kit::theme::follow_system(window, cx),
             cx.observe_global::<Config>(|_, cx| cx.notify()),
-            updates::observe(cx, |this, cx| {
-                this.tell_failed_update(cx);
-                cx.notify();
-            }),
+            updates::observe(cx, |_, cx| cx.notify()),
             readiness::observe(cx, Self::readiness_changed),
             // Window blur stops recording. Coming back may be from System Settings.
             cx.observe_window_activation(window, |this, window, cx| {
@@ -103,7 +88,6 @@ impl Settings {
                 if this.active {
                     this.back = cx.has_global::<InputMonitoringAsked>();
                     this.finish_setup(cx);
-                    this.tell_failed_update(cx);
                     cx.notify();
                 } else {
                     this.cancel(cx);
@@ -127,7 +111,7 @@ impl Settings {
             }),
         ];
         let setup = !readiness::now(cx).missing.is_empty() || setup_in_progress;
-        let this = Self {
+        Self {
             login,
             setup,
             unseen: setup,
@@ -138,15 +122,12 @@ impl Settings {
             capture: None,
             stopped_by_press: None,
             app_open: false,
-            showing: None,
+            toasts: Toasts::new(window, cx),
             config_path,
             untint: None,
-            window: this_window,
             _subscriptions: subscriptions,
             _poll: status::poll(cx),
-        };
-        this.tell_failed_update(cx);
-        this
+        }
     }
 
     /// Show the recorder in this state (snapshots only).
@@ -156,68 +137,6 @@ impl Settings {
         self.recorder = recorder;
         self.announce(cx);
         cx.notify();
-    }
-
-    /// Shows `toast`, in place of any open one; `None` takes it away, unless it
-    /// says that an update failed and nobody has read it.
-    pub(super) fn toast(&self, toast: Option<Rc<dyn Fn() -> Toast>>, cx: &mut Context<Self>) {
-        if let Some(toast) = toast {
-            self.show(Showing::Notice(toast), cx);
-            return;
-        }
-        let window = self.window;
-        let view = cx.entity().downgrade();
-        cx.defer(move |cx| {
-            let unread = view.read_with(cx, |this, cx| {
-                matches!(this.showing, Some(Showing::FailedUpdate))
-                    && updates::failed_untold(cx).is_some()
-            });
-            if !unread.unwrap_or(false) {
-                let _ = window.update(cx, |_, window, cx| kit::dismiss_toast(window, cx));
-            }
-        });
-    }
-
-    /// After this update, as the window may be mid-update.
-    pub(super) fn show(&self, toast: Showing, cx: &mut Context<Self>) {
-        let window = self.window;
-        let view = cx.entity().downgrade();
-        cx.defer(move |cx| {
-            let build: Rc<dyn Fn() -> Toast> = match &toast {
-                Showing::Notice(build) => build.clone(),
-                Showing::FailedUpdate => {
-                    // One asked for in the same update came first: after it.
-                    let taken = view.read_with(cx, |this, _| {
-                        matches!(this.showing, Some(Showing::Notice(_)))
-                    });
-                    if taken.unwrap_or(false) {
-                        return;
-                    }
-                    let Some(page) = updates::failed_untold(cx).map(str::to_owned) else {
-                        return;
-                    };
-                    Rc::new(move || update_failed(page.clone()))
-                }
-            };
-            let _ = window.update(cx, |_, window, cx| {
-                let _ = view.update(cx, |this, _| this.showing = Some(toast));
-                kit::show_toast_then(
-                    window,
-                    cx,
-                    move || build(),
-                    move |cx| {
-                        let _ = view.update(cx, |this, cx| this.toast_gone(cx));
-                    },
-                );
-            });
-        });
-    }
-
-    fn toast_gone(&mut self, cx: &mut Context<Self>) {
-        if let Some(Showing::FailedUpdate) = self.showing.take() {
-            updates::told(cx);
-        }
-        self.tell_failed_update(cx);
     }
 }
 
@@ -637,13 +556,8 @@ pub(super) mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_failed_update_is_not_told_once_it_no_longer_matters(cx: &mut TestAppContext) {
+    fn trying_again_takes_a_failed_update_away(cx: &mut TestAppContext) {
         let (_, cx) = open(cx);
-        fail_unseen(cx);
-        next(Pretend::Gone, cx);
-        look(cx);
-        assert!(!toast(cx));
-        // Tried again.
         fail_unseen(cx);
         look(cx);
         assert!(toast(cx));
@@ -658,44 +572,21 @@ pub(super) mod tests {
         cx.run_until_parked();
     }
 
-    /// The click that brings the window forward is often on a row.
     #[gpui_kit::test]
-    fn a_click_on_a_row_does_not_lose_a_failed_update(cx: &mut TestAppContext) {
+    fn a_click_on_a_row_takes_a_toast_away_but_not_a_failed_update(cx: &mut TestAppContext) {
         let _hyper = running(cx);
         let (view, cx) = open(cx);
+        moved(&view, cx);
+        assert!(offers("Undo", cx));
+        view.update(cx, |view, cx| view.clicked(Action::Centre, true, cx));
+        wait_for_fade(cx);
+        assert!(cx.debug_bounds("toast").is_none());
         fail_unseen(cx);
         look(cx);
         view.update(cx, |view, cx| view.clicked(Action::Centre, true, cx));
         wait_for_fade(cx);
         assert!(view.read_with(cx, |view, _| view.recorder.recording.is_some()));
         assert!(toast(cx));
-        wait(cx);
-        assert!(!toast(cx));
-    }
-
-    #[gpui_kit::test]
-    fn a_failed_update_takes_turns_with_other_toasts(cx: &mut TestAppContext) {
-        let (view, cx) = open(cx);
-        found(cx);
-        cx.update(|_, cx| updates::update(cx));
-        moved(&view, cx);
-        assert!(offers("Undo", cx));
-        next(Pretend::Failed, cx);
-        assert!(offers("Undo", cx) && !toast(cx));
-        wait(cx);
-        assert!(toast(cx) && !offers("Undo", cx));
-        // One that comes later goes first.
-        moved(&view, cx);
-        assert!(offers("Undo", cx) && !toast(cx));
-        wait(cx);
-        assert!(toast(cx));
-        press_action(cx);
-        assert_eq!(cx.opened_url().as_deref(), Some(PAGE));
-        wait(cx);
-        assert!(!toast(cx) && !offers("Undo", cx));
-        moved(&view, cx);
-        wait(cx);
-        assert!(!toast(cx), "told twice");
     }
 
     #[gpui_kit::test]
@@ -709,10 +600,6 @@ pub(super) mod tests {
         std::fs::write(&config, "not toml").unwrap();
         press_action(cx);
         // "Not saved".
-        assert!(view.read_with(cx, |view, _| matches!(
-            view.showing,
-            Some(Showing::Notice(_))
-        )));
         assert!(cx.debug_bounds("toast").is_some());
         assert!(!toast(cx) && !offers("Undo", cx));
         // Off the toast, which waits under the pointer.
@@ -746,20 +633,6 @@ pub(super) mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_failed_update_waits_for_someone_to_look(cx: &mut TestAppContext) {
-        let (_, cx) = open(cx);
-        found(cx);
-        click_update(cx);
-        cx.deactivate_window();
-        next(Pretend::Failed, cx);
-        assert!(cx.update(|_, cx| updates::failed_untold(cx).is_some()));
-        assert!(!toast(cx));
-        cx.update(|window, _| window.activate_window());
-        cx.run_until_parked();
-        assert!(toast(cx));
-    }
-
-    #[gpui_kit::test]
     fn a_failed_update_is_told_when_settings_opens(cx: &mut TestAppContext) {
         cx.update(|cx| {
             kit::init(cx);
@@ -773,6 +646,11 @@ pub(super) mod tests {
         let (_, cx) = window(cx);
         assert!(toast(cx));
         assert!(tells(cx));
+        // Closed before it was read: again in the next window.
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+        let (_, cx) = window(cx);
+        assert!(toast(cx));
     }
 
     /// As after config.toml is saved: the list is drawn again, unasked.
