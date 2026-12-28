@@ -106,9 +106,9 @@ brew uninstall --zap --cask hwyl
 
 If you want to fix it yourself, even better. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Inspiration
+## Inspiration and alternatives
 
-Hwyl started out as my mix of these two, both by Ryan Hanson. If you only want half of what it does, have a look at them.
+Hwyl was inspired by these two, both by Ryan Hanson. They're great apps, and well worth a look if Hwyl isn't quite what you're after.
 
 - [Hyperkey](https://hyperkey.app/) turns Caps Lock, or any modifier key, into Hyper.
 - [Rectangle](https://rectangleapp.com) moves and resizes windows with keyboard shortcuts, or by dragging them to the edge of the screen.
