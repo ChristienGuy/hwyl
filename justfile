@@ -101,6 +101,7 @@ hooks:
 lint:
     cargo fmt --all --check
     cargo clippy --workspace --exclude storybook --all-targets -- -D warnings
+    cargo clippy -p hwyl --all-targets --features snapshot -- -D warnings
     cargo clippy -p storybook --all-targets -- -D warnings
     cargo clippy -p kit -p storybook --all-targets --features storybook/snapshot -- -D warnings
 
@@ -111,6 +112,14 @@ stories-check:
 # Keep the current renders as the new baselines
 stories-accept:
     cargo run -q -p storybook --features snapshot -- --accept
+
+# Compare every state of the settings window with its baseline PNG (diffs go to target/settings)
+settings-check:
+    cargo run -q -p hwyl --features snapshot -- --settings-check
+
+# Keep the current renders of the settings window as the new baselines
+settings-accept:
+    cargo run -q -p hwyl --features snapshot -- --settings-accept
 
 # Clear Hwyl's Caps Lock remap (if Hwyl died while remapped). Other key remaps stay
 restore-caps:

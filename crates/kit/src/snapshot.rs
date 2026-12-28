@@ -1,30 +1,19 @@
-//! In-process window screenshots for dev snapshot modes (`snapshot` feature).
+//! Pictures with no window on screen (`snapshot` feature): drawing them with
+//! [`Windowless`], and comparing them with the committed [`Baselines`].
+//!
+//! Baselines hold for one machine's text rendering: accept again after a macOS
+//! update.
 
 use std::{sync::Arc, time::Duration};
 
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, HeadlessAppContext, Pixels, Render,
-    Size, Window,
-};
-use image::RgbaImage;
+use gpui_kit::{App, Entity, HeadlessAppContext, Pixels, Render, Size, Window};
 
-/// Draws `handle` now and saves it as a PNG at `path`, logging to stderr.
-/// Callers wait for animations and theme changes to settle first.
-pub fn capture(handle: AnyWindowHandle, path: &str, cx: &mut AsyncApp) {
-    // Draw synchronously: an occluded or background window may not have
-    // produced a frame for the latest state yet.
-    let image = cx.update_window(handle, |_, window, cx| {
-        window.draw(cx).clear(cx);
-        window.render_to_image()
-    });
-    match image {
-        Ok(Ok(img)) => match img.save(path) {
-            Ok(()) => eprintln!("[snapshot] wrote {path} ({}x{})", img.width(), img.height()),
-            Err(e) => eprintln!("[snapshot] save {path}: {e}"),
-        },
-        Ok(Err(e)) | Err(e) => eprintln!("[snapshot] render {path}: {e}"),
-    }
-}
+use crate::{Mode, Theme};
+
+mod baselines;
+
+pub use baselines::{Baselines, Shot};
+pub use image::RgbaImage;
 
 /// Renders views with no window on screen, at 2x. Repeat runs on one machine
 /// give identical pixels.
@@ -47,10 +36,34 @@ impl Windowless {
         size: Size<Pixels>,
         view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
     ) -> anyhow::Result<RgbaImage> {
+        self.draw(None, size, view)
+    }
+
+    /// The same in `mode`, also for a view that takes the system's appearance
+    /// as its window opens.
+    pub fn render_in<V: Render>(
+        &mut self,
+        mode: Mode,
+        size: Size<Pixels>,
+        view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+    ) -> anyhow::Result<RgbaImage> {
+        self.draw(Some(mode), size, view)
+    }
+
+    fn draw<V: Render>(
+        &mut self,
+        mode: Option<Mode>,
+        size: Size<Pixels>,
+        view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+    ) -> anyhow::Result<RgbaImage> {
         let cx = &mut self.0;
         let window = cx.open_window(size, view)?.into();
         // Let transitions finish, then draw their end state.
         cx.run_until_parked();
+        if let Some(mode) = mode {
+            cx.update(|cx| Theme::new(mode).apply(cx));
+            cx.run_until_parked();
+        }
         cx.advance_clock(Duration::from_secs(1));
         cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))?;
         let image = cx.capture_screenshot(window)?;

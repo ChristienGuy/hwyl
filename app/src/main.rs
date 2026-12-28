@@ -32,6 +32,15 @@ fn main() {
         hyper::restore_caps_and_exit();
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("hwyl=info")).init();
+    // Pictures of the settings window instead of the app.
+    #[cfg(feature = "snapshot")]
+    if let Some(done) = settings::snapshot_command() {
+        if let Err(err) = done {
+            eprintln!("{err:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
 
     gpui_kit::application().run(|cx: &mut App| {
         kit::init(cx); // gpui-base + theme for the system appearance
