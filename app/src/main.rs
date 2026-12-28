@@ -1,7 +1,8 @@
 //! Hwyl: Caps Lock as Hyper + keyboard window management.
 //!
 //! Module ownership (one issue each, keeps parallel branches apart):
-//! - `tray` + `state`: menu-bar icon + menu, shared app state (HELM-4)
+//! - `tray`: menu-bar icon + menu (HELM-4)
+//! - `readiness`: whether shortcuts can work, and what is missing (HELM-65)
 //! - `hyper`: wiring platform's Hyper tap into the app (HELM-6)
 //! - `actions` + `config`: action loop, AX moves, config file (HELM-7)
 //! - `carry_over`: settings from before the rename, when this was Helm (HELM-47)
@@ -17,15 +18,13 @@ mod config;
 #[cfg(test)]
 mod guide;
 mod hyper;
+mod readiness;
 mod settings;
 mod setup;
-mod state;
 mod tray;
 mod updates;
 
 use gpui_kit::{ActivationPolicy, App};
-
-use state::AppState;
 
 fn main() {
     if std::env::args().any(|a| a == hyper::RESTORE_CAPS_FLAG) {
@@ -47,7 +46,6 @@ fn main() {
         // Menu-bar utility: no Dock icon, no app menu.
         cx.set_activation_policy(ActivationPolicy::Accessory);
         kit::window_keys::init(cx); // no app menu, so ⌘Q / ⌘W need binding
-        cx.set_global(AppState::default());
         carry_over::run();
         config::init(cx);
         actions::init(cx);
@@ -58,11 +56,11 @@ fn main() {
             return;
         }
         let on_chord = actions::chord_handler(cx);
-        hyper::init(cx, on_chord);
+        readiness::init(cx, on_chord);
         actions::run_cli(cx);
         updates::init(cx);
         // Settings says what to do, then that shortcuts are on.
-        let needs_setup = hyper::needs_setup(setup::in_progress(), cx);
+        let needs_setup = readiness::now(cx).needs_setup(setup::in_progress());
         if needs_setup {
             setup::begin();
         }

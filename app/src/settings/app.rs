@@ -69,8 +69,8 @@ impl Settings {
             log::error!("launch at login → {on}: {err}");
         }
         // Re-read either way: on error the toggle snaps back to the real state.
-        self.status.login = login_item::status();
-        log::info!("launch at login: {:?}", self.status.login);
+        self.login.status = login_item::status();
+        log::info!("launch at login: {:?}", self.login.status);
         cx.notify();
     }
 
@@ -117,7 +117,7 @@ impl Settings {
     /// The button at the header's right, and what it opens.
     pub(super) fn app(&self, cx: &Context<Self>) -> Popover {
         let t = cx.theme();
-        let approve = self.status.login == login_item::Status::RequiresApproval;
+        let approve = self.login.status == login_item::Status::RequiresApproval;
         let button = Button::icon("app-button", "App settings")
             .child(Icon::sliders())
             .when(approve, |b| b.warning("needs approval"));
@@ -131,7 +131,7 @@ impl Settings {
     }
 
     fn app_rows(&self, approve: bool, t: &Theme, cx: &Context<Self>) -> [Div; 4] {
-        let available = self.status.login_available;
+        let available = self.login.available;
         let note = match (approve, available) {
             (true, _) => Some("Needs approval"),
             (_, false) => Some("Only from Hwyl.app"),
@@ -150,7 +150,7 @@ impl Settings {
             .child(
                 Toggle::new("launch-at-login-toggle")
                     .label("Launch at login")
-                    .checked(self.status.login.is_on())
+                    .checked(self.login.status.is_on())
                     .disabled(!available)
                     .on_change(move |on, _, cx| {
                         view.update(cx, |this, cx| this.set_launch_at_login(on, cx))
@@ -183,7 +183,7 @@ impl Settings {
 
         // Otherwise the header has it.
         let update = updates::automatic(cx)
-            .then(|| update_to_offer(|| self.strip(), cx))
+            .then(|| update_to_offer(cx))
             .flatten();
         let version = env!("CARGO_PKG_VERSION");
         let version = row("Version", None, t)
@@ -211,10 +211,11 @@ mod tests {
     use platform::updater::Pretend;
 
     use super::super::recorder::Recorder;
-    use super::super::status::Snapshot;
-    use super::super::view::tests::{GRANTED, can_press, found, labelled, next, open, read, show};
+    use super::super::status::LoginItem;
+    use super::super::view::tests::{
+        ON, STUCK, can_press, found, labelled, next, open, read, show, show_login,
+    };
     use super::*;
-    use crate::hyper::Health;
 
     /// The settings button is last in the header. Dragging the window would
     /// panic here.
@@ -285,11 +286,7 @@ mod tests {
     #[gpui_kit::test]
     fn approval_is_asked_for_on_the_button_and_inside(cx: &mut TestAppContext) {
         let (view, cx) = open(cx);
-        let status = Snapshot {
-            login: login_item::Status::RequiresApproval,
-            ..GRANTED
-        };
-        show(&view, status, Health::On, cx);
+        show_login(&view, login_item::Status::RequiresApproval, cx);
         let tree = read(cx);
         assert!(tree.contains("App settings, needs approval"), "{tree}");
         click_button(cx);
@@ -298,12 +295,11 @@ mod tests {
             assert!(tree.contains(text), "{text}: {tree}");
         }
         // Not from a bundle: nothing to approve.
-        let status = Snapshot {
-            login: login_item::Status::NotFound,
-            login_available: false,
-            ..GRANTED
+        let unbundled = LoginItem {
+            status: login_item::Status::NotFound,
+            available: false,
         };
-        show(&view, status, Health::On, cx);
+        view.update(cx, |view, cx| view.force_login(unbundled, cx));
         let tree = read(cx);
         assert!(tree.contains("Only from Hwyl.app"), "{tree}");
         assert!(!tree.contains("approval"), "{tree}");
@@ -359,11 +355,11 @@ mod tests {
     fn each_toggle_saves_its_own_setting_and_applies_it(cx: &mut TestAppContext) {
         let (view, cx) = open(cx);
         // Launch at login can't be pressed: that one is macOS's own.
-        let status = Snapshot {
-            login_available: false,
-            ..GRANTED
+        let unavailable = LoginItem {
+            status: login_item::Status::Enabled,
+            available: false,
         };
-        show(&view, status, Health::On, cx);
+        view.update(cx, |view, cx| view.force_login(unavailable, cx));
         found(cx);
         click_button(cx);
         let path = view.read_with(cx, |view, _| view.config_path.clone());
@@ -403,16 +399,16 @@ mod tests {
         click_button(cx);
         assert_eq!(buttons("Update", cx), 1);
         // Something wrong comes first.
-        show(&view, GRANTED, Health::Stuck, cx);
+        show(&view, STUCK, cx);
         assert_eq!(buttons("Update", cx), 0);
-        show(&view, GRANTED, Health::On, cx);
+        show(&view, ON, cx);
         read(cx);
         // The last button drawn.
         let button = cx.debug_bounds("button-fill").unwrap();
         click(button.center(), cx);
         assert_eq!(buttons("Update", cx), 0);
         assert_eq!(buttons("Updating…", cx), 1);
-        show(&view, GRANTED, Health::Stuck, cx);
+        show(&view, STUCK, cx);
         assert_eq!(buttons("Updating…", cx), 1);
     }
 
@@ -477,15 +473,11 @@ mod tests {
     #[gpui_kit::test]
     fn escape_still_closes_it_once_approved(cx: &mut TestAppContext) {
         let (view, cx) = open(cx);
-        let waiting = Snapshot {
-            login: login_item::Status::RequiresApproval,
-            ..GRANTED
-        };
-        show(&view, waiting, Health::On, cx);
+        show_login(&view, login_item::Status::RequiresApproval, cx);
         read(cx);
         click_button(cx);
         assert!(read(cx).contains("Allow…"));
-        show(&view, GRANTED, Health::On, cx);
+        show_login(&view, login_item::Status::Enabled, cx);
         settle(cx);
         assert!(!read(cx).contains("Allow…"));
         press("escape", cx);

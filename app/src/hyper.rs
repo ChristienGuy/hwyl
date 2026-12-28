@@ -1,9 +1,10 @@
 //! Wires platform's Hyper tap into the app (HELM-6).
 //!
 //! `main` handles `--restore-caps` via [`restore_caps_and_exit`] before
-//! anything else, then calls [`init`] with a callback that forwards chords to
-//! the action loop (it runs on the tap thread). The tap's chord keys follow
-//! the `Config` global's bindings, updated in place on every reload.
+//! anything else. `readiness` then calls [`init`] with a callback that forwards
+//! chords to the action loop (it runs on the tap thread), and starts, pauses
+//! and checks Hyper from there on. The tap's chord keys follow the `Config`
+//! global's bindings, updated in place on every reload.
 
 mod run;
 
@@ -13,12 +14,10 @@ use std::time::Instant;
 use gpui_kit::{App, Global};
 use platform::hidutil;
 use platform::hyper::{Chord, ChordKeys, HyperTap};
-use platform::permissions::{self, Accessibility};
 
 use crate::config::Config;
-use crate::settings;
-use crate::state::AppState;
-use run::{Hyper, Keyboard, POLL, RunningTap, StartError};
+pub use run::{Hyper, POLL};
+use run::{Keyboard, RunningTap};
 
 /// CLI flag that undoes the Caps Lock remap left behind by a `kill -9`.
 pub const RESTORE_CAPS_FLAG: &str = "--restore-caps";
@@ -59,7 +58,7 @@ impl RunningTap for HyperTap {
 struct HyperGlobal(Option<Hyper>);
 impl Global for HyperGlobal {}
 
-/// Start the Hyper tap and keep it in step with Pause, permission grants and quit.
+/// Set Hyper up, not yet started. Gives Caps Lock back however the app ends.
 pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
     // Dev flag: run without touching the keyboard (no hidutil remap, no event tap).
     if std::env::args().any(|a| a == "--no-hyper") {
@@ -73,47 +72,30 @@ pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
         keys: keys.clone(),
         on_chord: Arc::new(on_chord),
     };
-    run(Box::new(keyboard), keys, permitted(), cx);
+    set_up(Box::new(keyboard), keys, cx);
 }
 
 /// Everything about Hyper that isn't the real keyboard.
-fn run(
-    keyboard: Box<dyn Keyboard>,
-    keys: ChordKeys,
-    permitted_now: Result<(), StartError>,
-    cx: &mut App,
-) {
-    let mut hyper = Hyper::new(keyboard, keys.clone());
+fn set_up(keyboard: Box<dyn Keyboard>, keys: ChordKeys, cx: &mut App) {
+    let hyper = Hyper::new(keyboard, keys.clone());
     // A rebind or "none" takes effect without restarting the tap.
     cx.observe_global::<Config>(move |cx| keys.set(cx.global::<Config>().bound_keys()))
         .detach();
-    if let Err(err) = hyper.resume(permitted_now, Instant::now()) {
-        log::warn!("hyper not started: {err}");
-    }
     cx.set_global(HyperGlobal(Some(hyper)));
     give_back_on_quit(cx);
-    cx.spawn(async move |cx| {
-        loop {
-            cx.background_executor().timer(POLL).await;
-            cx.update(keep_in_step);
-        }
-    })
-    .detach();
-    cx.observe_global::<AppState>(|cx| {
-        let paused = cx.global::<AppState>().paused;
-        let Some(hyper) = cx.global_mut::<HyperGlobal>().0.as_mut() else {
-            return;
-        };
-        if paused {
-            hyper.pause(Instant::now());
-        } else if let Err(err) = hyper.resume(permitted(), Instant::now()) {
-            log::warn!("hyper resume failed: {err}");
-            if err.is_permission() {
-                settings::open(cx);
-            }
-        }
-    })
-    .detach();
+}
+
+/// `None` with `--no-hyper`, or before [`init`].
+pub fn get(cx: &App) -> Option<&Hyper> {
+    cx.try_global::<HyperGlobal>()?.0.as_ref()
+}
+
+/// For `readiness`, which tells everyone else what came of it.
+pub fn get_mut(cx: &mut App) -> Option<&mut Hyper> {
+    if !cx.has_global::<HyperGlobal>() {
+        return None;
+    }
+    cx.global_mut::<HyperGlobal>().0.as_mut()
 }
 
 /// GPUI never drops globals on quit, so `Drop for Hyper` won't run: give Caps
@@ -121,92 +103,12 @@ fn run(
 /// ⌘Q, logout, `osascript ... quit`, and Sparkle's quit to install an update.
 fn give_back_on_quit(cx: &App) {
     cx.on_app_quit(|cx| {
-        if let Some(hyper) = cx.global_mut::<HyperGlobal>().0.as_mut() {
+        if let Some(hyper) = get_mut(cx) {
             hyper.pause(Instant::now());
         }
         async {}
     })
     .detach();
-}
-
-/// One check: permissions come and go in System Settings without a relaunch.
-fn keep_in_step(cx: &mut App) {
-    let paused = cx.global::<AppState>().paused;
-    // Read first: `global_mut` tells observers something changed.
-    let Some(hyper) = cx.global::<HyperGlobal>().0.as_ref() else {
-        return;
-    };
-    let now = Instant::now();
-    let step = hyper.next(paused, permitted().is_ok(), now);
-    if hyper.changes(step)
-        && let Some(hyper) = cx.global_mut::<HyperGlobal>().0.as_mut()
-    {
-        hyper.act(step, now);
-    }
-}
-
-/// Whether shortcuts work, for the settings window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Health {
-    On,
-    /// Not wanted, not permitted, or only just starting.
-    Off,
-    /// Permitted, but it keeps failing to start.
-    Stuck,
-}
-
-pub fn health(cx: &App) -> Health {
-    let stuck = || {
-        cx.try_global::<HyperGlobal>()
-            .and_then(|h| h.0.as_ref())
-            .is_some_and(|hyper| hyper.is_stuck(Instant::now()))
-    };
-    match off(cx) {
-        None => Health::On,
-        Some(Off::NotStarted) if stuck() => Health::Stuck,
-        Some(_) => Health::Off,
-    }
-}
-
-/// Call `f` when Hyper starts, stops or fails to start.
-pub fn observe(cx: &mut App, f: impl FnMut(&mut App) + 'static) {
-    cx.observe_global::<HyperGlobal>(f).detach();
-}
-
-/// Why Hyper isn't running, so Caps Lock is a plain Caps Lock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Off {
-    /// `--no-hyper`.
-    Disabled,
-    /// Paused from the menu bar.
-    Paused,
-    /// Waiting on permissions, or the tap failed to start.
-    NotStarted,
-}
-
-/// `None` while the tap runs.
-pub fn off(cx: &App) -> Option<Off> {
-    let Some(tap) = cx.try_global::<HyperGlobal>().and_then(|h| h.0.as_ref()) else {
-        return Some(Off::Disabled);
-    };
-    // Before the tap: observers of a Pause may run before the tap stops.
-    if cx.try_global::<AppState>().is_some_and(|s| s.paused) {
-        Some(Off::Paused)
-    } else if !tap.is_live() {
-        Some(Off::NotStarted)
-    } else {
-        None
-    }
-}
-
-/// Whether a launch should open settings: a permission is missing, or was
-/// until the last launch (`in_progress`).
-pub fn needs_setup(in_progress: bool, cx: &App) -> bool {
-    setup_needed(off(cx), permitted().is_ok(), in_progress)
-}
-
-fn setup_needed(off: Option<Off>, granted: bool, in_progress: bool) -> bool {
-    off != Some(Off::Disabled) && (!granted || in_progress)
 }
 
 /// While alive, Hyper + any key is recorded (reported as [`Chord::Record`])
@@ -215,10 +117,7 @@ pub struct Recording(Option<ChordKeys>);
 
 impl Recording {
     pub fn start(cx: &App) -> Self {
-        let keys = cx
-            .try_global::<HyperGlobal>()
-            .and_then(|h| h.0.as_ref())
-            .map(|h| h.keys.clone());
+        let keys = get(cx).map(|hyper| hyper.keys.clone());
         if let Some(keys) = &keys {
             keys.set_recording(true);
         }
@@ -236,29 +135,8 @@ impl Drop for Recording {
 
 /// Asks whether a shortcut is being recorded, at any time after [`init`].
 pub fn recording(cx: &App) -> impl Fn() -> bool + use<> {
-    let keys = cx
-        .try_global::<HyperGlobal>()
-        .and_then(|h| h.0.as_ref())
-        .map(|h| h.keys.clone());
+    let keys = get(cx).map(|hyper| hyper.keys.clone());
     move || keys.as_ref().is_some_and(|keys| keys.get().recording)
-}
-
-/// Both permissions, checked without prompting (safe to poll): settings says
-/// why first, then asks on a click.
-fn permitted() -> Result<(), StartError> {
-    permitted_by(
-        permissions::accessibility(),
-        permissions::input_monitoring_granted(),
-    )
-}
-
-fn permitted_by(accessibility: Accessibility, input_monitoring: bool) -> Result<(), StartError> {
-    match accessibility {
-        Accessibility::Off => Err(StartError::Accessibility),
-        Accessibility::Partial => Err(StartError::AccessibilityPartial),
-        Accessibility::AllApps if !input_monitoring => Err(StartError::InputMonitoring),
-        Accessibility::AllApps => Ok(()),
-    }
 }
 
 /// `hwyl --restore-caps`: remove Hwyl's Caps Lock remap and exit.
@@ -312,51 +190,19 @@ fn install_restore_hooks() {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_complete_access_permits() {
-        use Accessibility::*;
-        assert!(permitted_by(AllApps, true).is_ok());
-        for (accessibility, input_monitoring) in [
-            (Off, false),
-            (Off, true),
-            (Partial, false),
-            (Partial, true),
-            (AllApps, false),
-        ] {
-            let err = permitted_by(accessibility, input_monitoring).unwrap_err();
-            assert!(err.is_permission(), "{err}");
-        }
-        let err = permitted_by(Partial, true).unwrap_err();
-        assert!(matches!(err, StartError::AccessibilityPartial));
-    }
-
-    #[test]
-    fn launch_opens_settings_until_setup_is_finished() {
-        let waiting = Some(Off::NotStarted);
-        assert!(setup_needed(waiting, false, false));
-        assert!(setup_needed(waiting, false, true));
-        // Reopened by macOS after the last grant.
-        assert!(setup_needed(None, true, true));
-        assert!(!setup_needed(None, true, false));
-        // The tap failed for another reason.
-        assert!(!setup_needed(waiting, true, false));
-        for granted in [false, true] {
-            assert!(!setup_needed(Some(Off::Disabled), granted, true));
-        }
-    }
-}
-
 /// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
 #[cfg(all(test, feature = "snapshot"))]
 pub mod app_tests {
     use gpui_kit::TestAppContext;
 
-    use super::run::tests::Fake;
+    pub use super::run::tests::Fake;
     use super::*;
+    use crate::readiness::Reading;
+
+    /// Not yet started.
+    pub fn set_up(keyboard: Fake, cx: &mut App) {
+        super::set_up(Box::new(keyboard), ChordKeys::new([]), cx);
+    }
 
     pub fn running(cx: &mut TestAppContext) -> Fake {
         let fake = Fake::default();
@@ -371,8 +217,9 @@ pub mod app_tests {
         let fake = Fake::default();
         cx.update(|cx| {
             cx.set_global(Config::default());
-            cx.set_global(AppState::default());
-            run(Box::new(fake.clone()), ChordKeys::new([]), Ok(()), cx);
+            set_up(fake.clone(), cx);
+            let hyper = get_mut(cx).unwrap();
+            hyper.resume(Reading::fake(&[]), Instant::now()).unwrap();
         });
         assert_eq!(fake.did(), ["start", "remap"]);
         cx.update(|cx| cx.shutdown());

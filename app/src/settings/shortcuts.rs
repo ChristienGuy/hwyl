@@ -15,12 +15,12 @@ use kit::{
 use platform::keys::{KeyCode, Legend};
 
 use super::Settings;
-use super::recorder::{Blocked, Hint, Moved, Plain, Writes};
+use super::recorder::{Hint, Moved, Plain, Writes, cant_record};
 use super::view::{column, muted};
 use crate::catalog::{self, ACTIONS, ActionInfo, Drawing, Group};
 use crate::config::{self, Config};
-use crate::hyper::{self, Recording};
-use crate::state::AppState;
+use crate::hyper::Recording;
+use crate::readiness::{self, Off};
 
 /// Row height of a shortcut.
 const ROW_H: Pixels = px(48.);
@@ -50,6 +50,11 @@ fn accent(group: Group, t: &Theme) -> Hsla {
 /// The keycap for a bound key, from the key table: character keys show the
 /// active layout's legend. Main thread only.
 pub fn key(key: KeyCode) -> Key {
+    // Tests draw windows on many threads, and macOS aborts if two ask at once.
+    #[cfg(test)]
+    static ASKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[cfg(test)]
+    let _turn = ASKING.lock();
     match key.legend() {
         Some(Legend::Char(c)) => Key::char(c),
         Some(Legend::Function(n)) => Key::function(n),
@@ -80,8 +85,8 @@ impl Settings {
         if !keyboard && stopped == Some(action) {
             return;
         }
-        if let Some(blocked) = self.blocked(cx) {
-            self.toast(Some(Rc::new(move || blocked_toast(blocked))), cx);
+        if let Some(off) = readiness::now(cx).off {
+            self.toast(Some(Rc::new(move || blocked_toast(off))), cx);
             return;
         }
         self.recorder.start(action);
@@ -99,19 +104,14 @@ impl Settings {
         }
     }
 
-    /// Why a row can't record now, if it can't.
-    fn blocked(&self, cx: &Context<Self>) -> Option<Blocked> {
-        Blocked::of(hyper::off(cx), !self.status.missing().is_empty())
-    }
-
     /// Hyper paused or lost while a row records: stop, and say why.
     pub(super) fn hyper_changed(&mut self, cx: &mut Context<Self>) {
         if self.recorder.recording.is_none() {
             return;
         }
-        if let Some(blocked) = self.blocked(cx) {
+        if let Some(off) = readiness::now(cx).off {
             self.cancel(cx);
-            self.toast(Some(Rc::new(move || blocked_toast(blocked))), cx);
+            self.toast(Some(Rc::new(move || blocked_toast(off))), cx);
         }
     }
 
@@ -208,14 +208,11 @@ fn moved_toast(moved: Moved, view: WeakEntity<Settings>) -> Toast {
 }
 
 /// Why the row didn't start recording; Resume when that is all it takes.
-fn blocked_toast(blocked: Blocked) -> Toast {
+fn blocked_toast(off: Off) -> Toast {
     Toast::new("blocked")
-        .child(blocked.message())
-        .when(blocked == Blocked::Paused, |toast| {
-            toast.action("Resume", |_, cx| {
-                cx.global_mut::<AppState>().paused = false;
-                log::info!("resumed");
-            })
+        .child(cant_record(off))
+        .when(off == Off::Paused, |toast| {
+            toast.action("Resume", |_, cx| readiness::set_paused(false, cx))
         })
 }
 

@@ -12,6 +12,10 @@ const DIR: &str = "me.chrisguy.hwyl";
 const MARKER: &str = "setup-in-progress";
 
 fn path() -> Option<PathBuf> {
+    if cfg!(test) {
+        // The installed app's own.
+        return None;
+    }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(
         home.join("Library/Application Support")
