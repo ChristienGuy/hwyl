@@ -21,7 +21,7 @@ use futures::channel::mpsc;
 use gpui_kit::{App, Global};
 #[cfg(feature = "snapshot")]
 use platform::updater::Pretend;
-use platform::updater::{Options, Status, Updater};
+use platform::updater::{Options, Status, Switches, Updater};
 use serde::Deserialize;
 
 use crate::config::Config;
@@ -182,12 +182,10 @@ fn latest_url() -> String {
 }
 
 /// What checks have found, and when the next is due. Not kept across launches.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Updates {
     /// Checks and installs instead: the last two fields are unused.
     engine: Option<Updater>,
-    /// How many failures of the engine were dealt with.
-    failures: usize,
     /// Someone asked for the app to restart, which the engine is to do.
     restarting: bool,
     /// An update someone asked for failed, and nobody was told: the page to get it from. Kept when a later
@@ -257,7 +255,7 @@ pub fn can_install(cx: &App) -> bool {
 
 /// Whether updates go in by themselves, and the one there is, if any, can.
 pub fn automatic(cx: &App) -> bool {
-    let (checks, automatic) = switches(cx);
+    let Switches { checks, automatic } = switches(cx);
     checks && automatic && engine(cx).is_some_and(|engine| !engine.needs_click())
 }
 
@@ -327,11 +325,10 @@ pub fn init(cx: &mut App) {
 /// One of the two: the engine, if `start_engine` gives one, or `ask`.
 fn begin(start_engine: impl FnOnce(Options) -> Option<Updater>, ask: Option<Ask>, cx: &mut App) {
     let recording = hyper::recording(cx);
-    let (checks, automatic) = switches(cx);
+    let switches = switches(cx);
     let engine = |on_change| {
         start_engine(Options {
-            checks,
-            automatic,
+            switches,
             not_now: Box::new(recording),
             on_change,
         })
@@ -346,9 +343,12 @@ fn begin(start_engine: impl FnOnce(Options) -> Option<Updater>, ask: Option<Ask>
     start(ask, cx);
 }
 
-fn switches(cx: &App) -> (bool, bool) {
+fn switches(cx: &App) -> Switches {
     let config = cx.global::<Config>();
-    (config.check_for_updates, config.update_automatically)
+    Switches {
+        checks: config.check_for_updates,
+        automatic: config.update_automatically,
+    }
 }
 
 /// Uses the engine `start` gives, if any, and keeps it to the config.
@@ -367,22 +367,8 @@ fn connect(start: impl FnOnce(Box<dyn Fn()>) -> Option<Updater>, cx: &mut App) -
         }
     })
     .detach();
-    let mut set = switches(cx);
-    cx.observe_global::<Config>(move |cx| {
-        let (checks, automatic) = switches(cx);
-        let was = std::mem::replace(&mut set, (checks, automatic));
-        // Off first and on last: either setting going on can begin a check.
-        if !checks && was.0 {
-            engine.set_checks(false);
-        }
-        if automatic != was.1 {
-            engine.set_automatic(automatic);
-        }
-        if checks && !was.0 {
-            engine.set_checks(true);
-        }
-    })
-    .detach();
+    cx.observe_global::<Config>(move |cx| engine.set(switches(cx)))
+        .detach();
     true
 }
 
@@ -393,26 +379,21 @@ fn changed(cx: &mut App) {
     };
     // Tells observers.
     let updates = cx.global_mut::<Updates>();
-    let failures = engine.failures();
-    let failed = std::mem::replace(&mut updates.failures, failures) < failures;
-    if failed && updates.restarting {
+    let failure = engine.take_failure();
+    if failure.is_some() && updates.restarting {
         // They still want that, and hear of the update after it. The engine
         // has given this one up, or takes two minutes to fail again.
         restart(cx);
         return;
     }
-    match engine.status() {
+    if engine.status() == Status::None {
         // Nothing to get any more.
-        Status::None => updates.untold = None,
-        Status::Available(version) | Status::Working(version) | Status::Failed(version)
-            if failed =>
-        {
-            updates.untold = Some(Version::parse(&version).map_or_else(
-                || format!("https://github.com/{REPO}/releases"),
-                Version::release_url,
-            ));
-        }
-        _ => {}
+        updates.untold = None;
+    } else if let Some(version) = failure {
+        updates.untold = Some(Version::parse(&version).map_or_else(
+            || format!("https://github.com/{REPO}/releases"),
+            Version::release_url,
+        ));
     }
 }
 
@@ -475,10 +456,7 @@ pub fn pretend(cx: &mut App) {
         |on_change| Some(Updater::pretend(Status::None, on_change)),
         cx,
     );
-    let (checks, automatic) = switches(cx);
-    let engine = engine(cx).unwrap();
-    engine.set_automatic(automatic);
-    engine.set_checks(checks);
+    engine(cx).unwrap().set(switches(cx));
 }
 
 /// Pretend that Sparkle got to `next` (snapshots only).
@@ -771,31 +749,32 @@ mod switch_tests {
         cx.update(|cx| failed_untold(cx).map(str::to_owned))
     }
 
-    fn state(cx: &mut TestAppContext) -> String {
-        cx.update(|cx| format!("{:?}", engine(cx).unwrap()))
+    /// How many requests the engine would have sent.
+    fn requests(cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| engine(cx).unwrap().pretend_checks())
     }
 
     #[gpui_kit::test]
     fn the_engine_follows_the_config(cx: &mut TestAppContext) {
         found(cx);
         assert_eq!(offered(cx), Some(Offer::Update));
-        assert!(state(cx).contains("busy: false"), "{}", state(cx));
+        assert_eq!(requests(cx), 1);
         cx.update(|cx| cx.global_mut::<Config>().update_automatically = true);
-        assert!(state(cx).contains("automatic: true"), "{}", state(cx));
         // It gets the one it found now, not tomorrow.
-        assert!(state(cx).contains("busy: true"), "{}", state(cx));
+        assert_eq!(requests(cx), 2);
         next(Pretend::Failed, cx);
         cx.update(|cx| cx.global_mut::<Config>().check_for_updates = false);
-        assert!(state(cx).contains("checks: false"), "{}", state(cx));
         assert_eq!(offered(cx), None);
         cx.update(|cx| {
             let config = cx.global_mut::<Config>();
             config.check_for_updates = true;
             config.update_automatically = false;
         });
-        assert!(state(cx).contains("checks: true"), "{}", state(cx));
-        assert!(state(cx).contains("automatic: false"), "{}", state(cx));
         assert_eq!(offered(cx), Some(Offer::Update));
+        assert_eq!(requests(cx), 2);
+        // It was off, so this is a change.
+        cx.update(|cx| cx.global_mut::<Config>().update_automatically = true);
+        assert_eq!(requests(cx), 3);
     }
 
     /// One save of the file can change both.
@@ -807,9 +786,11 @@ mod switch_tests {
             config.check_for_updates = false;
             config.update_automatically = true;
         });
-        assert!(state(cx).contains("checks: false"), "{}", state(cx));
-        assert!(state(cx).contains("automatic: true"), "{}", state(cx));
-        assert!(state(cx).contains("busy: false"), "{}", state(cx));
+        assert_eq!(offered(cx), None);
+        assert_eq!(requests(cx), 1);
+        // Both arrived: it goes for the one it knows as soon as it may.
+        cx.update(|cx| cx.global_mut::<Config>().check_for_updates = true);
+        assert_eq!(requests(cx), 2);
     }
 
     #[gpui_kit::test]
@@ -952,14 +933,14 @@ mod switch_tests {
                     ..Config::default()
                 });
                 let engine = move |options: Options| {
-                    keep.replace(Some((options.checks, options.automatic, options.not_now)));
+                    keep.replace(Some((options.switches, options.not_now)));
                     Some(Updater::pretend(Status::None, options.on_change))
                 };
                 begin(engine, Some(ask), cx);
                 assert!(can_install(cx));
             });
-            let (gave_checks, gave_automatic, not_now) = given.take().unwrap();
-            assert_eq!((gave_checks, gave_automatic), (checks, automatic));
+            let (switches, not_now) = given.take().unwrap();
+            assert_eq!(switches, Switches { checks, automatic });
             assert!(!not_now());
             let row = cx.update(|cx| hyper::Recording::start(cx));
             assert!(not_now());
