@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "resources"
 let points: CGFloat = 18
+let farSideAlpha: CGFloat = 0.5
 
 func render(scale: CGFloat, to path: String) {
     let px = Int(points * scale)
@@ -16,17 +17,21 @@ func render(scale: CGFloat, to path: String) {
         space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.scaleBy(x: scale, y: scale)
-    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
 
-    // Points from the top left. The gaps are the folds; without them it is a blob at 18 pt.
-    func fill(_ corners: [(CGFloat, CGFloat)]) {
+    // Points from the top left, in the app icon's proportions. Each side of the fold is one shade, as in
+    // the app icon: template images keep their alpha. The gap parts sail from hull, which share a shade.
+    func fill(_ corners: [(CGFloat, CGFloat)], alpha: CGFloat) {
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: alpha))
         ctx.addLines(between: corners.map { CGPoint(x: $0.0, y: points - $0.1) })
         ctx.closePath()
         ctx.fillPath()
     }
-    fill([(8.5, 2), (8.5, 8), (5.2, 8)])                                          // Sail, left
-    fill([(9.5, 2), (9.5, 8), (12.8, 8)])                                         // Sail, right
-    fill([(0.5, 7), (4.8, 9), (13.2, 9), (17.5, 7), (13.5, 15.5), (4.5, 15.5)])   // Hull
+    let sail: [(CGFloat, CGFloat)] = [(9, 2), (9, 9), (4.9, 9)]
+    let hull: [(CGFloat, CGFloat)] = [(0.5, 8.25), (5, 10), (9, 10), (9, 15.5), (4.25, 15.5)]
+    for side in [sail, hull] {
+        fill(side, alpha: 1)
+        fill(side.map { (points - $0.0, $0.1) }, alpha: farSideAlpha)
+    }
 
     let img = ctx.makeImage()!
     let url = URL(fileURLWithPath: path) as CFURL

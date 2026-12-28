@@ -104,7 +104,7 @@ Flat, with hairlines. Of the panels, only those over other content have a shadow
 
 A paper boat, on a sunset in the Dock and Finder, in one colour in the menu bar. Two layers, sail and hull, flat: macOS adds the depth, and makes the clear and tinted versions. Dark has its own background, because the automatic one recolours the hull and loses its fold.
 
-The menu bar's boat is drawn separately, with gaps for folds. Change both together.
+The menu bar's boat is drawn separately, in the same proportions: the far side of the fold is at half opacity, for the app icon's second shade, and a gap parts sail from hull. Change both together.
 
 ## Toasts
 
@@ -125,6 +125,7 @@ Reopen one with a new reason, not by taste.
 - **A pressed button shrinks to 98%** (HELM-36). Lost: dimming (looks disabled), a key edge, a nudge down, an inner shadow (faint on dark outline buttons), a smaller fill with the label still, 99% (too little to change the height).
 - **Sunset colours, flat** (HELM-57). Lost: gradient fills on buttons and mini screens (colour is for meaning, and a gradient adds none), a glow or waves in the settings window (decoration beside the shortcuts).
 - **Primary button in ink, not a sunset colour** (HELM-57). Lost: deep coral and raspberry (look like the error they sit in), bright coral (pale on the light window), apricot (gold means halves), a coral tint (barely looks primary).
+- **The menu bar's boat in two shades, by opacity** (HELM-69). Lost: a gap down the hull (makes a cross), an outline (far from the app icon, busy at 1x), one side solid and the other outlined.
 - **App settings in a pop-over, behind a button in the header** (HELM-58). Lost: a footer (always there, for things set once), rows after the shortcuts (the window grows), tabs (hide the shortcuts), menu bar items (away from the other settings), "Permissions granted" and the version always shown (neither is needed at a glance).
 - **A new version is a small "Update" button, and "Update Hwyl" in the boat's menu** (HELM-58). Lost: a sentence with the version and how to update (long, and changes nothing), a dot on the boat (a colour in the menu bar for something that can wait).
 - **An update says "Updating…", then nothing: the app restarts** (HELM-59). Lost: steps and percentages (nothing to do about them), "Updated" (nothing to do about that either). A failure is a toast with Download, once Settings is in front; until then the menu says "Update Failed, Try Again", except for automatic updates, which have no menu item. While a permission is missing, Update is hidden, but "Updating…" stays. Lost: a macOS notification, opening Settings by itself.
