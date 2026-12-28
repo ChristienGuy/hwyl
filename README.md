@@ -53,7 +53,7 @@ You do lose normal Caps Lock while Hwyl is running. If you need to shout for a b
 
 ## The config file
 
-Everything's in Settings, but if you keep dotfiles you'll want `~/.config/hwyl/config.toml`. Hwyl picks up changes when you save. These are the defaults:
+Your settings live in `~/.config/hwyl/config.toml`, so you can keep them with your dotfiles. It's also the only place to add a gap around your windows. Hwyl picks up changes when you save. These are the defaults:
 
 ```toml
 # Space around windows, from 0 to 100
