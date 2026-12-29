@@ -21,8 +21,12 @@ const IN_PROGRESS: Marker = Marker("setup-in-progress");
 const ONBOARDED: Marker = Marker("onboarded");
 
 impl Marker {
+    /// None while drawing pictures: they show onboarding finished, and nobody has.
     #[cfg(not(test))]
     fn path(self) -> Option<PathBuf> {
+        if cfg!(feature = "snapshot") {
+            return None;
+        }
         let home = PathBuf::from(std::env::var_os("HOME")?);
         let folder = home.join("Library/Application Support").join(DIR);
         Some(folder.join(self.0))
