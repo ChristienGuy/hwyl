@@ -588,7 +588,8 @@ pub(super) mod tests {
 
     /// As with Return on the row's keys.
     pub fn record(view: &Entity<Settings>, action: Action, cx: &mut VisualTestContext) {
-        view.update(cx, |view, cx| view.recorder.click(action, true, cx));
+        let recorder = view.read_with(cx, |view, _| view.recorder.clone());
+        cx.update(|window, cx| recorder.click(action, true, window, cx));
         cx.run_until_parked();
     }
 

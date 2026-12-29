@@ -69,9 +69,9 @@ impl Recorder {
 
     /// A click on a row's keys: record, or say why not. Nothing if the press that
     /// began it stopped this row; one by keyboard has none.
-    pub fn click(&self, action: Action, keyboard: bool, cx: &mut App) {
+    pub fn click(&self, action: Action, keyboard: bool, window: &mut Window, cx: &mut App) {
         self.0
-            .update(cx, |this, cx| this.click(action, keyboard, cx));
+            .update(cx, |this, cx| this.click(action, keyboard, window, cx));
     }
 
     /// A press anywhere in the window, before the click it may become.
@@ -242,7 +242,13 @@ impl Driver {
         }
     }
 
-    fn click(&mut self, action: Action, keyboard: bool, cx: &mut Context<Self>) {
+    fn click(
+        &mut self,
+        action: Action,
+        keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // The press that began this click stopped this row recording.
         let stopped = self.stopped_by_press.take();
         if !keyboard && stopped == Some(action) {
@@ -252,7 +258,21 @@ impl Driver {
             self.toasts.show(move || blocked_toast(off), cx);
             return;
         }
-        self.start(action, cx);
+        if window.is_window_active() {
+            self.start(action, cx);
+            return;
+        }
+        // In the background nothing would stop it. But the click that brings
+        // the window forward can get here before GPUI has heard that it did,
+        // by a task already queued: look again from one behind it.
+        cx.spawn_in(window, async move |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
+                if window.is_window_active() {
+                    this.start(action, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     fn start(&mut self, action: Action, cx: &mut Context<Self>) {
@@ -742,7 +762,7 @@ mod tests {
         // With no press before it the tap is handed over.
         let recorder = open.recorder();
         open.cx
-            .update(|_, cx| recorder.click(Action::Maximise, true, cx));
+            .update(|window, cx| recorder.click(Action::Maximise, true, window, cx));
         assert_eq!(open.row("maximise"), WAITING);
         assert_eq!(open.row("restore"), Row::Rest);
         open.hyper(named("t"));
@@ -773,6 +793,35 @@ mod tests {
         assert_eq!(open.row("centre"), Row::Rest);
         assert_eq!(open.toast(), None);
         assert!(open.unsaved());
+    }
+
+    /// As an accessibility press or a ⌘-click does, leaving it behind.
+    #[gpui_kit::test]
+    fn a_click_in_the_background_records_nothing(cx: &mut TestAppContext) {
+        let mut open = Open::new(cx);
+        open.cx.deactivate_window();
+        open.click("centre");
+        open.assert_over();
+        assert_eq!(open.row("centre"), Row::Rest);
+        assert_eq!(open.toast(), None);
+        assert!(open.unsaved());
+    }
+
+    /// The click that brings the window forward, handled before GPUI has heard
+    /// that it did.
+    #[gpui_kit::test]
+    fn a_click_that_activates_the_window_records(cx: &mut TestAppContext) {
+        let mut open = Open::new(cx);
+        open.cx.deactivate_window();
+        let recorder = open.recorder();
+        open.cx.update(|window, cx| {
+            window.activate_window();
+            assert!(!window.is_window_active());
+            recorder.click(Action::Centre, false, window, cx);
+        });
+        open.cx.run_until_parked();
+        assert_eq!(open.row("centre"), WAITING);
+        assert!((open.tap_records)());
     }
 
     #[gpui_kit::test]
@@ -923,7 +972,7 @@ mod tests {
         let rest = drawn(open.cx);
         let recorder = open.recorder();
         open.cx
-            .update(|_, cx| recorder.click(Action::Centre, true, cx));
+            .update(|window, cx| recorder.click(Action::Centre, true, window, cx));
         // Its keycaps gave way to the prompt.
         let waiting = drawn(open.cx);
         assert_ne!(waiting, rest);
