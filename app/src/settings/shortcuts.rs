@@ -103,7 +103,7 @@ impl Settings {
         let mut shortcut = Shortcut::new(("shortcut", ix))
             .label(format!("{} shortcut", info.label))
             .recording(recording)
-            .on_click(move |ev, _, cx| recorder.click(action, ev.is_keyboard(), cx));
+            .on_click(move |ev, window, cx| recorder.click(action, ev.is_keyboard(), window, cx));
         shortcut = match (recording, bound) {
             (true, _) => shortcut.child("Press shortcut…"),
             (false, Some(k)) => shortcut
