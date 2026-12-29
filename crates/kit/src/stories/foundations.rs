@@ -11,7 +11,8 @@ use super::{Page, Story, design::job};
 use crate::{
     ActiveTheme as _, Button, Theme,
     mini_screen::{SCREEN, WINDOW},
-    theme::{Fonts, Motion, Palette, Radii, Spacing, TextSizes},
+    sea::ease_in_out,
+    theme::{Fonts, Motion, Palette, Radii, Spacing, Sunset, TextSizes},
 };
 
 /// WCAG AA for body text, and for shapes that carry meaning.
@@ -27,8 +28,9 @@ pub(super) fn pages() -> Vec<Page> {
         )
         .child(Story::drawn("Palette", |_, cx| palette(cx)))
         .child(Story::drawn("Text contrast", |_, cx| text_contrast(cx)))
-        .child(Story::drawn("Shape contrast", |_, cx| shape_contrast(cx))),
-        Page::new("Type", "Two faces, and six sizes named by job.")
+        .child(Story::drawn("Shape contrast", |_, cx| shape_contrast(cx)))
+        .child(Story::drawn("Sunset", |_, cx| sunset(cx))),
+        Page::new("Type", "Two faces, and eight sizes named by job.")
             .child(Story::drawn("Faces", |_, cx| type_styles(cx)))
             .child(Story::drawn("Sizes", |_, cx| type_sizes(cx))),
         Page::new(
@@ -50,7 +52,8 @@ pub(super) fn pages() -> Vec<Page> {
         .child(Story::drawn("Edges", |_, cx| edges(cx))),
         Page::new(
             "Motion",
-            "Named by what they are for. All ease out: quick to start, slow to settle. Hover, \
+            "Named by what they are for. All ease out, quick to start and slow to settle, but \
+             draining, which starts slowly too. Hover, \
              pressing a button and arrow keys are instant, and with Reduce Motion on so is \
              everything else. The samples here play either way.",
         )
@@ -108,6 +111,28 @@ fn palette(cx: &App) -> AnyElement {
                 .child(value(hex(color), t).w(px(96.)))
                 .child(job(&format!("colors.{name}")))
         }))
+        .into_any_element()
+}
+
+/// The onboarding picture's colours, left to right.
+fn sunset(cx: &App) -> AnyElement {
+    let t = cx.theme();
+    let Sunset { water, boat } = t.sunset;
+    let row = |name: &'static str, colors: Vec<Hsla>| {
+        line(t)
+            .child(token(name, t))
+            .child(
+                div()
+                    .w(px(280.))
+                    .flex()
+                    .gap(t.space.xs)
+                    .children(colors.into_iter().map(|color| swatch(color, t))),
+            )
+            .child(job(&format!("sunset.{name}")))
+    };
+    column(t)
+        .child(row("water", water.into_iter().flatten().collect()))
+        .child(row("boat", boat.to_vec()))
         .into_any_element()
 }
 
@@ -279,6 +304,8 @@ fn type_sizes(cx: &App) -> AnyElement {
         body,
         title,
         display,
+        heading,
+        hero,
     } = t.text;
     let steps = [
         ("caption", caption),
@@ -287,6 +314,8 @@ fn type_sizes(cx: &App) -> AnyElement {
         ("body", body),
         ("title", title),
         ("display", display),
+        ("heading", heading),
+        ("hero", hero),
     ];
     column(t)
         .children(steps.map(|(name, size)| {
@@ -413,8 +442,18 @@ fn edges(cx: &App) -> AnyElement {
 
 fn durations(window: &mut Window, cx: &mut App) -> AnyElement {
     let t = cx.theme().clone();
-    let Motion { enter, slide, fade } = t.motion;
-    let rows = [("enter", enter), ("slide", slide), ("fade", fade)];
+    let Motion {
+        enter,
+        slide,
+        fade,
+        drain,
+    } = t.motion;
+    let rows = [
+        ("enter", enter),
+        ("slide", slide),
+        ("fade", fade),
+        ("drain", drain),
+    ];
     let (track, block) = (px(160.), px(24.));
     column(&t)
         .children(rows.map(|(name, duration)| {
@@ -424,7 +463,14 @@ fn durations(window: &mut Window, cx: &mut App) -> AnyElement {
                 (ElementId::from(name), "at"),
                 if *played.read(cx) { 1. } else { 0. },
                 // Pressing Play is asking to see it.
-                Transition::new(duration).reduced_motion(ReducedMotion::Continue),
+                {
+                    let play = Transition::new(duration).reduced_motion(ReducedMotion::Continue);
+                    if name == "drain" {
+                        play.ease(ease_in_out)
+                    } else {
+                        play
+                    }
+                },
                 window,
                 cx,
             );

@@ -9,7 +9,8 @@ use gpui_kit::{
 };
 
 use crate::{
-    ActiveTheme as _, Button, ButtonSize, Direction, Segmented, SnapCycle, Status, Theme, Toggle,
+    ActiveTheme as _, BigKey, Button, ButtonSize, Direction, Sea, Segmented, SnapCycle, Status,
+    Theme, Toggle,
     snap_cycle::{HOLD, PAUSE, SIZES},
     status_dot::Mix,
     theme::{Motion, Palette},
@@ -553,4 +554,126 @@ fn snap_cycle_steps_at_once_with_reduce_motion(cx: &mut TestAppContext) {
         wait(cx, time);
         assert!(near(cx, size), "{size}");
     }
+}
+
+/// Caps Lock, on its way to being known.
+struct Caps {
+    pressed: bool,
+    learned: bool,
+}
+
+impl Render for Caps {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            BigKey::caps_lock("caps")
+                .pressed(self.pressed)
+                .learned(self.learned),
+        )
+    }
+}
+
+fn caps(cx: &mut TestAppContext, still: bool) -> (Entity<Caps>, &mut VisualTestContext) {
+    cx.update(crate::init);
+    cx.update(|cx| cx.set_reduce_motion(still));
+    let (caps, cx) = cx.add_window_view(|_, _| Caps {
+        pressed: false,
+        learned: false,
+    });
+    cx.run_until_parked();
+    (caps, cx)
+}
+
+fn set(caps: &Entity<Caps>, pressed: bool, learned: bool, cx: &mut VisualTestContext) {
+    caps.update(cx, |caps, cx| {
+        (caps.pressed, caps.learned) = (pressed, learned);
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn big_key_goes_down_at_once_and_eases_back(cx: &mut TestAppContext) {
+    let (caps, cx) = caps(cx, false);
+    let slide = motion(cx).slide;
+    let width = |cx: &mut VisualTestContext| cx.debug_bounds("big-key-fill").unwrap().size.width;
+    let rest = width(cx);
+    set(&caps, true, false, cx);
+    let held = width(cx);
+    assert!(held < rest);
+    set(&caps, false, false, cx);
+    wait(cx, slide / 4);
+    let between = width(cx);
+    assert!(held < between && between < rest);
+    wait(cx, slide);
+    assert_eq!(width(cx), rest);
+}
+
+#[gpui_kit::test]
+fn learned_caps_lock_keeps_its_star_in_the_middle(cx: &mut TestAppContext) {
+    let (caps, cx) = caps(cx, false);
+    let fade = motion(cx).fade;
+    let star = |cx: &mut VisualTestContext| cx.debug_bounds("big-key-star").unwrap().center().x;
+    let middle = cx.debug_bounds("big-key-fill").unwrap().center().x;
+    let first = star(cx);
+    assert!(first > middle);
+    set(&caps, false, true, cx);
+    wait(cx, fade / 4);
+    let between = star(cx);
+    assert!(middle < between && between < first);
+    wait(cx, fade);
+    assert!((star(cx) - middle).abs() < px(0.6));
+
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    set(&caps, false, false, cx);
+    assert_eq!(star(cx), first);
+}
+
+struct Pool {
+    depth: Pixels,
+    draining: bool,
+}
+
+impl Render for Pool {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            Sea::new("sea")
+                .depth(self.depth)
+                .floating("½", px(120.))
+                .draining(self.draining),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn sea_draws_only_while_it_moves(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    cx.update(|cx| cx.set_reduce_motion(false));
+    let (pool, cx) = cx.add_window_view(|_, _| Pool {
+        depth: px(130.),
+        draining: false,
+    });
+    cx.run_until_parked();
+    let change = |depth: Pixels, draining, cx: &mut VisualTestContext| {
+        pool.update(cx, |pool, cx| {
+            (pool.depth, pool.draining) = (depth, draining);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    wait(cx, FRAME);
+    assert!(!wait(cx, FRAME), "at first");
+    change(px(300.), false, cx);
+    let frame = Duration::from_millis(16);
+    let frames = (0..1000).take_while(|_| wait(cx, frame)).count();
+    assert!(frames > 30 && frames < 300, "{frames}");
+
+    change(px(300.), true, cx);
+    let drain = motion(cx).drain;
+    assert!(wait(cx, drain / 2));
+    wait(cx, drain);
+    assert!(!wait(cx, FRAME), "drained");
+
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    change(px(130.), false, cx);
+    assert!(!wait(cx, FRAME), "with Reduce Motion");
 }

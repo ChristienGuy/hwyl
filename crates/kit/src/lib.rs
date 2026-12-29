@@ -3,6 +3,7 @@
 //! `gpui-base` supplies behaviour (focus, keyboard activation, a11y roles,
 //! motion); every visual decision lives here, read from [`Theme`].
 
+mod big_key;
 mod button;
 #[cfg(test)]
 mod control_tests;
@@ -12,6 +13,7 @@ mod mini_screen;
 #[cfg(test)]
 mod motion_tests;
 mod popover;
+mod sea;
 mod segmented;
 mod shortcut;
 mod snap_cycle;
@@ -26,10 +28,12 @@ mod toggle;
 mod tooltip;
 pub mod window_keys;
 
+pub use big_key::BigKey;
 pub use button::{Button, ButtonSize, Icon};
 pub use keycap::{Key, Keycap};
 pub use mini_screen::{Direction, DisplayMove, MiniScreen, Region};
 pub use popover::Popover;
+pub use sea::Sea;
 pub use segmented::Segmented;
 pub use shortcut::Shortcut;
 pub use snap_cycle::SnapCycle;

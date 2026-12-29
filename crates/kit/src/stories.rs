@@ -42,6 +42,7 @@ pub fn pages() -> Vec<Page> {
             vec![
                 crate::button::stories::page(),
                 crate::keycap::stories::page(),
+                crate::big_key::stories::page(),
                 crate::shortcut::stories::page(),
                 crate::toggle::stories::page(),
                 crate::segmented::stories::page(),
@@ -52,6 +53,7 @@ pub fn pages() -> Vec<Page> {
                 crate::mini_screen::stories::mini_screen(),
                 crate::mini_screen::stories::display_move(),
                 crate::snap_cycle::stories::page(),
+                crate::sea::stories::page(),
             ],
         ),
         ("Examples", vec![settings::page()]),
