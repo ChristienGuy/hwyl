@@ -120,13 +120,16 @@ pub enum Verdict {
     Record(KeyCode),
 }
 
-/// A chord the tap reports.
+/// What the tap reports: chords, and Caps Lock itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chord {
     /// Hyper + a bound key: run its action.
     Run(KeyCode),
     /// Hyper + any key while recording: the shortcut being recorded.
     Record(KeyCode),
+    /// Caps Lock went down, or came up. One that comes up while the tap is
+    /// stopped isn't reported.
+    Held(bool),
 }
 
 /// Set of macOS virtual key codes (all < 128).
@@ -224,6 +227,11 @@ impl State {
     /// just passes through plain.
     pub fn reset(&mut self) {
         *self = State::default();
+    }
+
+    /// What to report about Caps Lock on the way to `next`.
+    fn held_change(self, next: State) -> Option<Chord> {
+        (self.held != next.held).then_some(Chord::Held(next.held))
     }
 }
 
@@ -477,6 +485,20 @@ struct Ctx {
     port: OnceCell<CFRetained<CFMachPort>>,
 }
 
+impl Ctx {
+    fn change(&self, next: State) {
+        let before = self.state.replace(next);
+        if let Some(held) = before.held_change(next) {
+            self.report(held);
+        }
+    }
+
+    fn report(&self, chord: Chord) {
+        // A panicking callback must not unwind into CoreGraphics.
+        let _ = catch_unwind(AssertUnwindSafe(|| (self.on_chord)(chord)));
+    }
+}
+
 fn run_tap(
     bindings: ChordKeys,
     on_chord: Box<dyn Fn(Chord) + Send>,
@@ -554,7 +576,7 @@ unsafe extern "C-unwind" fn tap_callback(
             CGEvent::tap_enable(port, true);
         }
         // KeyUps (F18's included) may have been missed while disabled.
-        ctx.state.borrow_mut().reset();
+        ctx.change(State::default());
         return pass;
     }
     let kind = match ty {
@@ -581,7 +603,7 @@ unsafe extern "C-unwind" fn tap_callback(
     };
 
     let (next, verdict) = decide_chords(state, key_event, ctx.bindings.get());
-    *ctx.state.borrow_mut() = next;
+    ctx.change(next);
 
     match verdict {
         Verdict::Pass => pass,
@@ -595,8 +617,7 @@ unsafe extern "C-unwind" fn tap_callback(
                 Verdict::Record(_) => Chord::Record(key),
                 _ => Chord::Run(key),
             };
-            // A panicking callback must not unwind into CoreGraphics.
-            let _ = catch_unwind(AssertUnwindSafe(|| (ctx.on_chord)(chord)));
+            ctx.report(chord);
             null_mut()
         }
     }
@@ -696,6 +717,28 @@ mod tests {
 
     fn held() -> State {
         decide(State::default(), down(KVK_F18), all()).0
+    }
+
+    #[test]
+    fn caps_lock_is_reported_when_it_goes_down_and_up() {
+        let mut state = State::default();
+        let mut told = Vec::new();
+        for event in [
+            down(KVK_F18),
+            repeat(KVK_F18),
+            down(KeyCode::LEFT.0),
+            up(KeyCode::LEFT.0),
+            up(KVK_F18),
+            down(KVK_A),
+            // Its keyUp is missed, which the next key gives away.
+            down(KVK_F18),
+            down_f18_up(KVK_A),
+        ] {
+            let (next, _) = decide(state, event, all());
+            told.extend(state.held_change(next));
+            state = next;
+        }
+        assert_eq!(told, [true, false, true, false].map(Chord::Held));
     }
 
     #[test]

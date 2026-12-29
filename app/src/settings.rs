@@ -2,7 +2,8 @@
 //! settings behind a button.
 //!
 //! One instance: the tray's "Settings…" calls [`open`], which focuses the
-//! window if it's already open.
+//! window if it's already open. The first time, `onboarding` has the window,
+//! and turns into these settings.
 
 mod app;
 mod recorder;
@@ -19,15 +20,16 @@ mod snapshot;
 pub use snapshot::command as snapshot_command;
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Global, TitlebarOptions, WeakEntity,
-    WindowBounds, WindowOptions, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, Pixels, Render, Size,
+    TitlebarOptions, WeakEntity, Window, WindowBounds, WindowOptions, size,
 };
 use platform::keys::KeyCode;
 
-pub use status::update_in_sight;
-pub use view::Settings;
+pub use shortcuts::key;
+pub use status::{InputMonitoringAsked, quit_and_reopen, update_in_sight};
+pub use view::{Settings, WIDTH, drag_handle, height};
 
-/// The open settings window, if any. Closed windows fail `update`, so a stale
+/// The open window, if any, and the settings in it. Closed windows fail `update`, so a stale
 /// handle is detected rather than cleared.
 #[derive(Default)]
 struct SettingsWindow {
@@ -41,6 +43,23 @@ impl Global for SettingsWindow {}
 
 /// Open the settings window, or focus it if already open.
 pub fn open(cx: &mut App) {
+    let size = size(WIDTH, Settings::opening_height(cx));
+    open_window(size, cx, build);
+}
+
+/// The settings view, for a window of its own or one that turns into it.
+pub fn build(window: &mut Window, cx: &mut App) -> Entity<Settings> {
+    let view = cx.new(|cx| Settings::new(window, cx));
+    cx.default_global::<SettingsWindow>().view = Some(view.downgrade());
+    view
+}
+
+/// Open the app's one window with this in it, unless it is open: then focus it.
+pub fn open_window<V: Render>(
+    size: Size<Pixels>,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) {
     // Hwyl is an accessory app: bring it forward so the window isn't behind others.
     cx.activate(true);
 
@@ -56,7 +75,6 @@ pub fn open(cx: &mut App) {
         return;
     }
 
-    let size = size(view::WIDTH, Settings::opening_height(cx));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
         // Transparent titlebar: the background runs to the top edge and the
@@ -74,25 +92,22 @@ pub fn open(cx: &mut App) {
     };
 
     cx.global_mut::<SettingsWindow>().opening = true;
-    let opened = gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| Settings::new(window, cx))
-    });
+    let opened = gpui_kit::open_window(options, cx, build);
     cx.spawn(async move |cx| {
         let result = opened.await;
         cx.update(|cx| {
             let state = cx.global_mut::<SettingsWindow>();
             state.opening = false;
             match result {
-                Ok((handle, view)) => {
+                Ok((handle, _)) => {
                     state.handle = Some(handle);
-                    state.view = Some(view.downgrade());
                     #[cfg(feature = "snapshot")]
                     if snapshot::probe_requested() {
                         snapshot::probe();
                         cx.quit();
                     }
                 }
-                Err(err) => log::error!("settings window failed to open: {err:#}"),
+                Err(err) => log::error!("the window failed to open: {err:#}"),
             }
         });
     })

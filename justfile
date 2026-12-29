@@ -116,11 +116,11 @@ stories-check:
 stories-accept:
     cargo run -q -p storybook --features snapshot -- --accept
 
-# Compare every state of the settings window with its baseline PNG (diffs go to target/settings)
+# Compare every state of the settings window and onboarding with its baseline PNG (diffs go to target/settings)
 settings-check:
     cargo run -q -p hwyl --features snapshot -- --settings-check
 
-# Keep the current renders of the settings window as the new baselines
+# Keep the current renders of the settings window and onboarding as the new baselines
 settings-accept:
     cargo run -q -p hwyl --features snapshot -- --settings-accept
 

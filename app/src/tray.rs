@@ -129,7 +129,10 @@ fn follow_updates(f: fn(&mut App), cx: &mut App) {
 fn handle(event: MenuEvent, cx: &mut App) {
     match event.id().as_ref() {
         ID_UPDATE => updates::update(cx),
-        ID_SETTINGS => crate::settings::open(cx),
+        ID_SETTINGS => {
+            crate::settings::open(cx);
+            crate::onboarding::skip(cx);
+        }
         ID_PAUSE => {
             // Always another answer, which calls `sync`.
             readiness::set_paused(!readiness::now(cx).paused, cx);

@@ -26,6 +26,9 @@ pub enum Fraction {
 }
 
 impl Fraction {
+    /// Every size, in the order pressing again gives them.
+    pub const ALL: [Fraction; 3] = [Fraction::Half, Fraction::Third, Fraction::TwoThirds];
+
     /// The next size when the same snap is pressed again: ½ → ⅓ → ⅔ → ½.
     pub fn next(self) -> Fraction {
         match self {

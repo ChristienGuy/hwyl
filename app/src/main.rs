@@ -9,6 +9,7 @@
 //! - `catalog`: every action's name, label, drawing and default key
 //! - `settings`: settings window (HELM-10)
 //! - `setup`: permissions being set up, across a relaunch (HELM-51)
+//! - `onboarding`: the first window, which teaches the shortcuts (HELM-77)
 //! - `updates`: whether a newer release is out (HELM-52), and installing it (HELM-59)
 
 mod actions;
@@ -18,6 +19,7 @@ mod config;
 #[cfg(test)]
 mod guide;
 mod hyper;
+mod onboarding;
 mod readiness;
 mod settings;
 mod setup;
@@ -25,6 +27,8 @@ mod tray;
 mod updates;
 
 use gpui_kit::{ActivationPolicy, App};
+
+use readiness::{Launch, Off};
 
 fn main() {
     if std::env::args().any(|a| a == hyper::RESTORE_CAPS_FLAG) {
@@ -59,14 +63,31 @@ fn main() {
         readiness::init(cx, on_chord);
         actions::run_cli(cx);
         updates::init(cx);
-        // Settings says what to do, then that shortcuts are on.
-        let needs_setup = readiness::now(cx).needs_setup(setup::in_progress());
-        if needs_setup {
-            setup::begin();
-        }
-        if needs_setup || std::env::args().any(|a| a == "--open-settings") {
-            settings::open(cx);
-        }
+        let asked = |flag: &str| std::env::args().any(|a| a == flag);
+        let launch = match readiness::now(cx).at_launch(setup::in_progress(), setup::onboarded()) {
+            _ if asked("--onboarding") => Launch::Onboarding,
+            Launch::Quiet if asked("--open-settings") => Launch::Settings,
+            launch => launch,
+        };
+        show(launch, cx);
         log::info!("hwyl {} running", env!("CARGO_PKG_VERSION"));
     });
+}
+
+fn show(launch: Launch, cx: &mut App) {
+    let ready = readiness::now(cx);
+    if launch != Launch::Quiet && !ready.missing.is_empty() && ready.off != Some(Off::Disabled) {
+        // Until someone has seen that shortcuts are on.
+        setup::begin();
+    }
+    match launch {
+        Launch::Quiet if ready.off.is_none() => {
+            // It works already, so there is nothing to teach, nor will there
+            // be if a permission is taken away.
+            setup::finish_onboarding();
+        }
+        Launch::Quiet => {}
+        Launch::Settings => settings::open(cx),
+        Launch::Onboarding => onboarding::open(cx),
+    }
 }

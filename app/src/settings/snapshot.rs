@@ -1,5 +1,5 @@
-//! Pictures of the settings window (`--features snapshot`): a list of states,
-//! each drawn with no window on screen and compared with its PNGs in
+//! Pictures of the settings window, and of onboarding, which it starts as
+//! (`--features snapshot`): a list of states, each drawn with no window on screen and compared with its PNGs in
 //! `app/screenshots/`.
 //!
 //! ```sh
@@ -318,7 +318,12 @@ pub fn command() -> Option<Result<()>> {
         }
         _ => return None,
     };
-    Some(shots().and_then(|shots| run(&BASELINES, &shots)))
+    let all = || {
+        let mut all = shots()?;
+        all.extend(crate::onboarding::shots()?);
+        run(&BASELINES, &all)
+    };
+    Some(all())
 }
 
 /// `--login-item-probe`: register then unregister the login item, logging

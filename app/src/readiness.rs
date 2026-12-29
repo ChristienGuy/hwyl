@@ -93,11 +93,28 @@ impl Readiness {
         !self.missing.is_empty() || self.off == Some(Off::Stuck)
     }
 
-    /// Whether a launch should open settings: a permission is missing, or was
-    /// until the last launch (`in_progress`).
-    pub fn needs_setup(&self, in_progress: bool) -> bool {
-        self.off != Some(Off::Disabled) && (!self.missing.is_empty() || in_progress)
+    /// What a launch shows. `in_progress`: a permission was missing until the
+    /// last launch. `onboarded`: onboarding has been finished or skipped.
+    pub fn at_launch(&self, in_progress: bool, onboarded: bool) -> Launch {
+        let needs_setup = !self.missing.is_empty() || in_progress;
+        if self.off == Some(Off::Disabled) || !needs_setup {
+            Launch::Quiet
+        } else if onboarded {
+            Launch::Settings
+        } else {
+            Launch::Onboarding
+        }
     }
+}
+
+/// What a launch shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Launch {
+    /// Nothing but the menu bar item.
+    Quiet,
+    /// Which permission is missing, or that shortcuts are on again.
+    Settings,
+    Onboarding,
 }
 
 /// Apart from [`Source`], so that only a new answer tells observers.
@@ -289,8 +306,8 @@ mod tests {
     }
 
     #[test]
-    fn launch_opens_settings_until_setup_is_finished() {
-        let needed = |off, granted: bool, in_progress| {
+    fn launch_opens_onboarding_once_and_settings_from_then_on() {
+        let shown = |off, granted: bool, in_progress, onboarded| {
             let missing = if granted {
                 Vec::new()
             } else {
@@ -302,17 +319,22 @@ mod tests {
                 paused,
                 off,
             }
-            .needs_setup(in_progress)
+            .at_launch(in_progress, onboarded)
         };
-        assert!(needed(Some(Off::Missing), false, false));
-        assert!(needed(Some(Off::Missing), false, true));
-        // Reopened by macOS after the last grant.
-        assert!(needed(None, true, true));
-        assert!(!needed(None, true, false));
-        // The tap failed for another reason.
-        assert!(!needed(Some(Off::NotStarted), true, false));
-        for granted in [false, true] {
-            assert!(!needed(Some(Off::Disabled), granted, true));
+        for (onboarded, wanted) in [(false, Launch::Onboarding), (true, Launch::Settings)] {
+            assert_eq!(shown(Some(Off::Missing), false, false, onboarded), wanted);
+            assert_eq!(shown(Some(Off::Missing), false, true, onboarded), wanted);
+            // Reopened by macOS after the last grant.
+            assert_eq!(shown(None, true, true, onboarded), wanted);
+            // As on every Mac that had Hwyl before there was onboarding.
+            assert_eq!(shown(None, true, false, onboarded), Launch::Quiet);
+            // The tap failed for another reason.
+            let failed = shown(Some(Off::NotStarted), true, false, onboarded);
+            assert_eq!(failed, Launch::Quiet);
+            for granted in [false, true] {
+                let disabled = shown(Some(Off::Disabled), granted, true, onboarded);
+                assert_eq!(disabled, Launch::Quiet);
+            }
         }
     }
 }
