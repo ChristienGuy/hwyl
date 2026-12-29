@@ -90,7 +90,7 @@ Named by what happens, not by speed. All ease out.
 ## Motion rules
 
 - Hover, pressing a button and arrow keys show at once. They repeat, and waiting for them feels slow.
-- Something moves when it changed place or state, never for decoration. Things repeated down a list stay still.
+- Something moves when it changed place or state, never for decoration. Things repeated down a list stay still, unless pointed at: a snap's drawing then shows its sizes, once.
 - Moving parts never push their neighbours.
 - With Reduce Motion on, components land at once. `gpui_kit::base::transition` does this.
 - An animation can be interrupted: it carries on from where it is.
@@ -108,7 +108,7 @@ The menu bar's boat is drawn separately, in the same proportions: the far side o
 
 ## Toasts
 
-For something that just happened where the eye wasn't, with a way to take it back: "Moved ✦ ← from Left half · Undo". One line, at the bottom of the window, gone after six seconds; the pointer on it, or focus on its action, holds it. One at a time: a new one replaces it.
+For something that just happened where the eye wasn't, with a way to take it back: "Moved ✦ ← from Left half · Undo". One line, at the bottom of the window, over the last row, gone after six seconds; the pointer on it, or focus on its action, holds it. One at a time: a new one replaces it.
 
 Not for state that stays true. That is marked on the thing itself, so it is still there after the toast goes: an unbound shortcut's dashed "Record", a changed one's Reset.
 
@@ -117,6 +117,9 @@ Not for state that stays true. That is marked on the thing itself, so it is stil
 Reopen one with a new reason, not by taste.
 
 - **Settings layout: open rows in groups, no containers** (HELM-14). Lost: cards and tiles (heavy), a drawn keyboard (everything twice), columns (two reading paths), a tinted fill (too faint in light), one card (subheadings carry all the grouping).
+- **Settings window: one-line header, small drawings, as tall as its content** (HELM-76). The traffic lights line up with the drawings and share a line with the name. It grows when a permission is missing, which is rare. Lost: lights in a strip of their own (two header rows, lined up with nothing), drawings in a column outside the rows (kicked out of their section), a line under the header (one more in a quiet window), a fixed height (empty at the bottom nearly always).
+- **A snap's other sizes: a dot where the window's edge lands for each** (HELM-76). It steps through them on hover or keyboard focus. Settings only reminds: explaining is for onboarding. Lost: "Press again for ⅓, ⅔" on each row or once above them (words for something learned once), more small drawings, the sizes as text or as presses of the key (busy), dots spread evenly (say there is more, not what), all three sizes shaded in one drawing (hides which comes first), a stack of drawings, dots on the keycap (too small).
+- **What Hyper is: first in the app settings' pop-over** (HELM-76). Its keycap's tooltip says so too. Lost: "Hyper = Caps Lock" above the list (always there, for something learned once).
 - **Hyper shown on every row** (HELM-14). Lost: said once above the list, which breaks when a shortcut doesn't use Hyper.
 - **Keycaps one size, one glyph, full name in a tooltip** (HELM-17). Lost: caps as wide as their words.
 - **Tooltips belong to their element: above it, on hover and keyboard focus** (HELM-33). Lost: GPUI's own, which opens at the pointer and never for the keyboard.

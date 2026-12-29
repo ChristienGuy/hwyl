@@ -5,7 +5,7 @@ use gpui_kit::{
     Context, Div, InteractiveElement as _, ParentElement as _, Pixels, Role, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Popover, Theme, Toggle};
+use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Keycap, Popover, Theme, Toggle};
 use platform::login_item;
 
 use super::Settings;
@@ -90,7 +90,17 @@ impl Settings {
             .when(self.app_open, |p| p.children(self.app_rows(approve, t, cx)))
     }
 
-    fn app_rows(&self, approve: bool, t: &Theme, cx: &Context<Self>) -> [Div; 4] {
+    fn app_rows(&self, approve: bool, t: &Theme, cx: &Context<Self>) -> [Div; 5] {
+        // What the ✦ on every shortcut is.
+        let hyper = div()
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .h(ROW)
+            .child(Keycap::hyper("hyper"))
+            .child(div().flex_1().child("Hyper"))
+            .child(muted("Caps Lock", t));
+
         let available = self.login.available;
         let note = match (approve, available) {
             (true, _) => Some("Needs approval"),
@@ -159,7 +169,13 @@ impl Settings {
             )
             .children(update.map(|offer| update_button("update-now", offer)));
         let line = |row: Div| row.border_t_1().border_color(t.colors.border);
-        [login, line(updates), line(automatic), line(version)]
+        [
+            hyper,
+            line(login),
+            line(updates),
+            line(automatic),
+            line(version),
+        ]
     }
 }
 

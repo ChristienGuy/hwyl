@@ -8,7 +8,7 @@ The name is Welsh for fun. It also means a ship's sail, hence the paper boat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="app/screenshots/settings-granted-dark.png">
-  <img src="app/screenshots/settings-granted-light.png" width="600" alt="Hwyl's Settings window, listing each shortcut with a drawing of what it does">
+  <img src="app/screenshots/settings-granted-light.png" width="480" alt="Hwyl's Settings window, listing each shortcut with a drawing of what it does">
 </picture>
 
 ## What's Hyper?

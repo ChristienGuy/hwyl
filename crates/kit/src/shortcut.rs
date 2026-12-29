@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, prelude::FluentBuilder as _, px,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, IntoElement, ParentElement, RenderOnce,
+    SharedString, Styled, Window, prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
@@ -30,6 +30,7 @@ pub struct Shortcut {
     id: ElementId,
     recording: bool,
     label: Option<SharedString>,
+    focus: Option<FocusHandle>,
     children: SmallVec<[AnyElement; 2]>,
     on_click: Option<ClickHandler>,
 }
@@ -40,6 +41,7 @@ impl Shortcut {
             id: id.into(),
             recording: false,
             label: None,
+            focus: None,
             children: SmallVec::new(),
             on_click: None,
         }
@@ -55,6 +57,13 @@ impl Shortcut {
     /// keys, so name what the shortcut does.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// A handle the caller keeps, to know when this has focus. Without one it
+    /// keeps its own.
+    pub fn focus_handle(mut self, focus: FocusHandle) -> Self {
+        self.focus = Some(focus);
         self
     }
 
@@ -75,7 +84,10 @@ impl ParentElement for Shortcut {
 
 impl RenderOnce for Shortcut {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = Focus::of(&self.id, window, cx);
+        let focus = match self.focus {
+            Some(handle) => Focus::on(handle, window),
+            None => Focus::of(&self.id, window, cx),
+        };
         let t = cx.theme();
         let c = t.colors;
         let recording = self.recording;

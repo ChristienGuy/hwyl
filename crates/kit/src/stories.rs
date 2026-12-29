@@ -51,6 +51,7 @@ pub fn pages() -> Vec<Page> {
                 crate::toast::stories::page(),
                 crate::mini_screen::stories::mini_screen(),
                 crate::mini_screen::stories::display_move(),
+                crate::snap_cycle::stories::page(),
             ],
         ),
         ("Examples", vec![settings::page()]),

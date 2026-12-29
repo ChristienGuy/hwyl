@@ -6,7 +6,10 @@ use gpui_kit::{
     Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
-use crate::{Button, ButtonSize, Icon, Key, Keycap, Popover, Segmented, Shortcut, Toast, Toggle};
+use crate::{
+    Button, ButtonSize, Direction, Icon, Key, Keycap, Popover, Segmented, Shortcut, SnapCycle,
+    Toast, Toggle,
+};
 
 type Build = fn() -> AnyElement;
 
@@ -102,6 +105,19 @@ fn keycap_is_read_by_its_full_name(cx: &mut TestAppContext) {
     let cx = stage(cx, || Keycap::new("x", Key::LEFT).into_any_element());
     let tree = accessibility_tree(cx);
     assert!(tree.contains(r#""value": "Left Arrow""#), "{tree}");
+}
+
+/// The dots don't say it, so screen readers are told.
+#[gpui_kit::test]
+fn snap_cycle_says_to_press_again(cx: &mut TestAppContext) {
+    let cx = stage(cx, || {
+        SnapCycle::new("x", Direction::Left).into_any_element()
+    });
+    let tree = accessibility_tree(cx);
+    assert!(
+        tree.contains(r#""value": "Press again for ⅓, ⅔""#),
+        "{tree}"
+    );
 }
 
 /// Unbound: the dashed cap says so to screen readers too.

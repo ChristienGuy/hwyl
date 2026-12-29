@@ -2,8 +2,8 @@
 //! ([`DisplayMove`], two overlapping screens), drawn in the settings rows.
 
 use gpui_kit::{
-    AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, Size,
-    Styled, Window, div, prelude::FluentBuilder as _, px, size,
+    AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement,
+    Pixels, RenderOnce, Size, Styled, Window, div, prelude::FluentBuilder as _, px, size,
 };
 use smallvec::SmallVec;
 
@@ -43,17 +43,17 @@ impl Region {
 pub(crate) const SCREEN: f32 = 0.6;
 pub(crate) const WINDOW: f32 = 0.9;
 
-/// The display-move arrow, sized as a keycap's arrow: part of the drawing, not text.
-const ARROW: Pixels = px(13.);
+/// The display-move arrow, sized to its screen: part of the drawing, not text.
+const ARROW: Pixels = px(9.);
 
 /// Default drawing size: a settings-row illustration slot.
-const ROW_SIZE: Size<Pixels> = Size {
-    width: px(56.),
-    height: px(36.),
+pub(crate) const ROW_SIZE: Size<Pixels> = Size {
+    width: px(40.),
+    height: px(26.),
 };
 
 /// Corner and inset treatment, scaled from the screen's height. Ratios come
-/// from the 36pt row screen (10 / 6 / 4); floors keep tiny screens legible and
+/// from a 36pt screen (10 / 6 / 4); floors keep tiny screens legible and
 /// caps keep big ones from turning into pills.
 #[derive(Clone, Copy)]
 struct Look {
@@ -72,14 +72,27 @@ impl Look {
     }
 }
 
+/// Across a screen this size, where [`Region`]s are measured from and how far.
+pub(crate) struct Inner {
+    pub x: Pixels,
+    pub width: Pixels,
+}
+
+pub(crate) fn inner(screen: Size<Pixels>) -> Inner {
+    let inset = px(Look::for_height(screen.height.into()).inset);
+    Inner {
+        x: inset,
+        width: screen.width - inset * 2.,
+    }
+}
+
 /// One display outline. Optionally a filled window `region`, a dashed `ghost`
-/// (a previous frame, or the next size a repeat press gives), and children
-/// centred on top.
+/// (a previous frame), and children centred on top.
 ///
 /// ```ignore
 /// MiniScreen::new().accent(c.gold)
 ///     .region(Region::new(0., 0., 0.5, 1.))
-///     .ghost(Region::new(0., 0., 2. / 3., 1.))
+///     .ghost(Region::FULL)
 /// ```
 #[derive(IntoElement)]
 pub struct MiniScreen {
@@ -98,7 +111,7 @@ impl Default for MiniScreen {
 }
 
 impl MiniScreen {
-    /// A 56×36 empty screen.
+    /// A 40×26 empty screen.
     pub fn new() -> Self {
         Self {
             size: ROW_SIZE,
@@ -127,7 +140,7 @@ impl MiniScreen {
         self
     }
 
-    /// A dashed outline: where the window was, or where it can go next.
+    /// A dashed outline: where the window was.
     pub fn ghost(mut self, region: Region) -> Self {
         self.ghost = Some(region);
         self
@@ -179,7 +192,11 @@ impl RenderOnce for MiniScreen {
             })
             .bg(c.surface_raised.opacity(SCREEN))
             .when_some(self.region, |d, r| {
-                d.child(place(r).bg(accent.opacity(WINDOW)))
+                d.child(
+                    place(r)
+                        .debug_selector(|| "mini-screen-region".into())
+                        .bg(accent.opacity(WINDOW)),
+                )
             })
             .when_some(self.ghost, |d, r| {
                 d.child(
@@ -205,7 +222,8 @@ impl RenderOnce for MiniScreen {
     }
 }
 
-/// Which way a [`DisplayMove`] goes.
+/// Which way a [`DisplayMove`](crate::DisplayMove) goes, or the side a
+/// [`SnapCycle`](crate::SnapCycle) snaps to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Left,
@@ -235,9 +253,9 @@ impl RenderOnce for DisplayMove {
         // Behind the front screen, so it hides the back one, and the arrow's
         // colour, so it reads on the fill.
         let backdrop = t.colors.background;
-        // 38×25 screens in the 56×36 slot, offset 18 across and 7 down, the
-        // pair centred vertically.
-        let (sw, sh, dx, dy, top) = (38., 25., 18., 7., 2.);
+        // 27×18 screens in the 40×26 slot, offset 13 across and 5 down, the
+        // pair centred vertically to the nearest point.
+        let (sw, sh, dx, dy, top) = (27., 18., 13., 5., 2.);
         let right = self.direction == Direction::Right;
         let (back_x, front_x) = if right { (0., dx) } else { (dx, 0.) };
         let screen = size(px(sw), px(sh));

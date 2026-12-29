@@ -112,6 +112,11 @@ impl Focus {
             .use_keyed_state((id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
+        Self::on(handle, window)
+    }
+
+    /// The same, with a handle the caller keeps.
+    pub fn on(handle: FocusHandle, window: &Window) -> Self {
         let visible = handle.is_focused(window) && window.last_input_was_keyboard();
         #[cfg(feature = "stories")]
         let visible = visible || is_forced(State::Focus);

@@ -20,7 +20,7 @@ pub use snapshot::command as snapshot_command;
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Global, TitlebarOptions, WeakEntity,
-    WindowBounds, WindowOptions, px, size,
+    WindowBounds, WindowOptions, size,
 };
 use platform::keys::KeyCode;
 
@@ -56,12 +56,9 @@ pub fn open(cx: &mut App) {
         return;
     }
 
+    let size = size(view::WIDTH, Settings::opening_height(cx));
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(720.), px(740.)),
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
         // Transparent titlebar: the background runs to the top edge and the
         // header strip moves the window. Title stays for Mission Control and
         // the Window menu; AppKit hides it.
