@@ -102,6 +102,13 @@ const TILT: SpringConfig = spring(8., 0.26);
 /// The tilt's speed for each point the box moves at once, and at most.
 const SLOSH: f32 = 1.8;
 const SLOSH_MAX: f32 = 560.;
+/// In a drag, the boat's speed for each point the window moves.
+const TRAIL: f32 = 1.;
+/// No drag counts as faster, in points a second: it sets how far the boat
+/// trails and the water tilts.
+const DRAG_MAX: f32 = 1500.;
+/// The longest a frame counts for: the one before a drag may be long ago.
+const DRAG_FRAME: f32 = 1. / 30.;
 /// The last of a drag may be drawn just after the mouse button comes up.
 const LET_GO: Duration = Duration::from_millis(100);
 
@@ -113,7 +120,8 @@ const fn spring(speed: f32, damping: f32) -> SpringConfig {
 
 /// Water that fills its box up to a depth, with the paper boat on it. It
 /// belongs to the window: when that jumps to another place or size, the water
-/// and the boat catch up. When it is [`carried`](Sea::carried), they go along.
+/// and the boat catch up. When it is [`carried`](Sea::carried), they trail
+/// a little.
 ///
 /// `Sea::new("sea").depth(px(130.)).boat(0.5)`
 #[derive(IntoElement)]
@@ -164,8 +172,8 @@ impl Sea {
         self
     }
 
-    /// Someone is dragging the window: it moves a little every frame, and
-    /// what is in it keeps its place there.
+    /// Someone is dragging the window: it moves a little every frame. The
+    /// water sloshes, and the boat trails softly instead of being left behind.
     pub fn carried(mut self, carried: bool) -> Self {
         self.carried = carried;
         self
@@ -247,10 +255,16 @@ impl Water {
         let carried = self
             .carried
             .is_some_and(|at| now.saturating_duration_since(at) < LET_GO);
-        if !carried {
+        let moved = (goal.left + goal.width / 2.) - (before.left + before.width / 2.);
+        if carried {
+            // A push each, never a new place, so neither jumps.
+            let furthest = DRAG_MAX * time.min(DRAG_FRAME);
+            let moved = moved.clamp(-furthest, furthest);
+            self.boat.velocity -= moved * TRAIL;
+            self.tilt.velocity -= moved * SLOSH;
+        } else {
             // The boat keeps its place on the screen, and the water piles up behind.
             self.boat.position += before.left - goal.left;
-            let moved = (goal.left + goal.width / 2.) - (before.left + before.width / 2.);
             self.tilt.velocity -= (moved * SLOSH).clamp(-SLOSH_MAX, SLOSH_MAX);
         }
         // One left outside comes in from just past the edge.
@@ -533,33 +547,65 @@ mod tests {
         assert_eq!(water.boat.position, HALF.boat);
     }
 
-    #[test]
-    fn carried_the_boat_and_the_water_go_along() {
-        let start = Instant::now();
-        let mut water = Water::new(HALF, start);
-        let mut now = start;
+    /// Dragged at this many points a second for a second, in uneven steps as
+    /// a real one is, then let go. The boat and the tilt in each frame.
+    fn drag(speed: f32) -> Vec<(f32, f32)> {
+        let mut now = Instant::now();
+        let mut water = Water::new(HALF, now);
         let mut left = 0.;
-        let mut drag = |water: &mut Water, carried, by| {
+        let mut frames = Vec::new();
+        for frame in 0..400 {
             now += FRAME;
-            left += by;
+            let carried = frame < 60;
+            // Up to a frame after the button came up.
+            if frame <= 60 {
+                left += speed * FRAME.as_secs_f32() * [0.2, 1.8][frame % 2];
+            }
             let goal = Goal {
                 left,
                 carried,
                 ..HALF
             };
             water.follow(goal, None, false, now);
-            (water.boat.position, water.tilt.position)
+            frames.push((water.boat.position, water.tilt.position));
+        }
+        frames
+    }
+
+    #[test]
+    fn carried_the_water_sloshes_and_the_boat_trails_without_a_jump() {
+        for speed in [300., -1200., 9000.] {
+            let frames = drag(speed);
+            let (boats, tilts): (Vec<f32>, Vec<f32>) = frames.into_iter().unzip();
+            let furthest = |of: &[f32], rest: f32| {
+                let far = |a: &f32, b: &f32| (a - rest).abs().total_cmp(&(b - rest).abs());
+                of.iter().copied().max_by(far).unwrap() - rest
+            };
+            // Both to the side it came from, within reason.
+            let (boat, tilt) = (furthest(&boats, HALF.boat), furthest(&tilts, 0.));
+            assert!(boat * speed < 0. && boat.abs() > 5., "{speed}: {boat}");
+            assert!(tilt * speed < 0. && tilt.abs() > 5., "{speed}: {tilt}");
+            assert!(boat.abs() < 60. && tilt.abs() < 80., "{boat} {tilt}");
+            for pair in boats.windows(2) {
+                assert!((pair[1] - pair[0]).abs() < 6., "{speed}: {pair:?}");
+            }
+            assert_eq!(boats.last(), Some(&HALF.boat));
+            assert_eq!(tilts.last(), Some(&0.));
+        }
+    }
+
+    #[test]
+    fn a_jump_after_a_drag_leaves_the_boat_behind_again() {
+        let now = Instant::now();
+        let carried = Goal {
+            carried: true,
+            ..HALF
         };
-        for by in [3., 60., -200., 0., 45.] {
-            assert_eq!(drag(&mut water, true, by), (HALF.boat, 0.));
-        }
-        // Drawn once the button is up.
-        assert_eq!(drag(&mut water, false, 12.), (HALF.boat, 0.));
-        // Later the window jumps by itself, and the boat is left behind.
-        for _ in 0..10 {
-            drag(&mut water, false, 0.);
-        }
-        assert_eq!(drag(&mut water, false, 100.).0, HALF.boat - 100.);
+        let mut water = Water::new(carried, now);
+        let later = now + LET_GO;
+        water.follow(HALF, None, false, later);
+        water.follow(Goal { left: 100., ..HALF }, None, false, later);
+        assert_eq!(water.boat.position, HALF.boat - 100.);
     }
 
     #[test]
