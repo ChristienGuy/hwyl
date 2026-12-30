@@ -103,13 +103,13 @@ const TILT: SpringConfig = spring(8., 0.26);
 const SLOSH: f32 = 1.8;
 const SLOSH_MAX: f32 = 560.;
 /// In a drag, the boat's and the tilt's speed for each point the window moves.
-const TRAIL: f32 = 1.7;
-const DRAG_SLOSH: f32 = 2.6;
-/// No drag counts as faster, in points a second: it sets how far the boat
-/// trails and the water tilts, which at the edges is about as deep as it gets.
-const DRAG_MAX: f32 = 1500.;
-/// The longest a frame counts for: the one before a drag may be long ago.
-const DRAG_FRAME: f32 = 1. / 30.;
+const TRAIL: f32 = 2.2;
+const DRAG_SLOSH: f32 = 3.5;
+/// Where a drag stops pushing them further, and the fastest it makes them.
+/// Not by how fast the window goes: macOS tells of its moves unevenly. At the
+/// edges the tilt is then about as deep as the water gets.
+const TRAIL_LIMIT: (f32, f32) = (85., 1000.);
+const TILT_LIMIT: (f32, f32) = (95., 900.);
 /// The last of a drag may be drawn just after the mouse button comes up.
 const LET_GO: Duration = Duration::from_millis(100);
 
@@ -216,6 +216,20 @@ fn at_rest(position: f32) -> SpringState {
     }
 }
 
+/// Speeds it up `by` so much, less the further it already is from `rest` that
+/// way: `limit` is how far, and how fast it may go.
+fn push(spring: &mut SpringState, rest: f32, by: f32, limit: (f32, f32)) {
+    if by == 0. {
+        return;
+    }
+    let (far, fast) = limit;
+    let way = by.signum();
+    let out = (spring.position - rest) * way;
+    let room = 1. - (out / far).clamp(0., 1.).powi(2);
+    let speed = spring.velocity * way + by.abs() * room;
+    spring.velocity = speed.min(fast * room) * way;
+}
+
 /// How `motion.drain` goes: slow at both ends.
 pub(crate) fn ease_in_out(t: f32) -> f32 {
     if t < 0.5 {
@@ -259,10 +273,8 @@ impl Water {
         let moved = (goal.left + goal.width / 2.) - (before.left + before.width / 2.);
         if carried {
             // A push each, never a new place, so neither jumps.
-            let furthest = DRAG_MAX * time.min(DRAG_FRAME);
-            let moved = moved.clamp(-furthest, furthest);
-            self.boat.velocity -= moved * TRAIL;
-            self.tilt.velocity -= moved * DRAG_SLOSH;
+            push(&mut self.boat, goal.boat, -moved * TRAIL, TRAIL_LIMIT);
+            push(&mut self.tilt, 0., -moved * DRAG_SLOSH, TILT_LIMIT);
         } else {
             // The boat keeps its place on the screen, and the water piles up behind.
             self.boat.position += before.left - goal.left;
@@ -548,50 +560,51 @@ mod tests {
         assert_eq!(water.boat.position, HALF.boat);
     }
 
-    /// Dragged at this many points a second for a second, in uneven steps as
-    /// a real one is, then let go. The boat and the tilt in each frame.
-    fn drag(speed: f32) -> Vec<(f32, f32)> {
+    /// Dragged at this many points a second for a second, then let go. Drawn
+    /// every `frame`, but the window's move only told every `told` of them.
+    /// How far the boat and the tilt go, and the boat's longest step.
+    fn drag(speed: f32, frame: Duration, told: usize) -> (f32, f32, f32) {
         let mut now = Instant::now();
         let mut water = Water::new(HALF, now);
-        let mut left = 0.;
-        let mut frames = Vec::new();
-        for frame in 0..400 {
-            now += FRAME;
-            let carried = frame < 60;
-            // Up to a frame after the button came up.
-            if frame <= 60 {
-                left += speed * FRAME.as_secs_f32() * [0.2, 1.8][frame % 2];
+        let step = speed * frame.as_secs_f32() * told as f32;
+        let frames = (1. / frame.as_secs_f32()) as usize;
+        let further = |far: f32, new: f32| if new.abs() > far.abs() { new } else { far };
+        let (mut left, mut boat, mut tilt, mut longest) = (0., 0., 0., 0_f32);
+        for n in 1..=frames * 6 {
+            now += frame;
+            if n <= frames && n % told == 0 {
+                left += step;
             }
             let goal = Goal {
                 left,
-                carried,
+                carried: n <= frames,
                 ..HALF
             };
+            let before = water.boat.position;
             water.follow(goal, None, false, now);
-            frames.push((water.boat.position, water.tilt.position));
+            longest = longest.max((water.boat.position - before).abs());
+            boat = further(boat, water.boat.position - HALF.boat);
+            tilt = further(tilt, water.tilt.position);
         }
-        frames
+        assert_eq!((water.boat.position, water.tilt.position), (HALF.boat, 0.));
+        (boat, tilt, longest)
     }
 
     #[test]
-    fn carried_the_water_sloshes_and_the_boat_trails_without_a_jump() {
-        for speed in [300., -1200., 9000.] {
-            let frames = drag(speed);
-            let (boats, tilts): (Vec<f32>, Vec<f32>) = frames.into_iter().unzip();
-            let furthest = |of: &[f32], rest: f32| {
-                let far = |a: &f32, b: &f32| (a - rest).abs().total_cmp(&(b - rest).abs());
-                of.iter().copied().max_by(far).unwrap() - rest
-            };
-            // Both to the side it came from, within reason.
-            let (boat, tilt) = (furthest(&boats, HALF.boat), furthest(&tilts, 0.));
-            assert!(boat * speed < 0. && boat.abs() > 5., "{speed}: {boat}");
-            assert!(tilt * speed < 0. && tilt.abs() > 5., "{speed}: {tilt}");
-            assert!(boat.abs() < 80. && tilt.abs() < 95., "{boat} {tilt}");
-            for pair in boats.windows(2) {
-                assert!((pair[1] - pair[0]).abs() < 8., "{speed}: {pair:?}");
+    fn a_drag_sloshes_and_the_boat_trails_however_macos_tells_of_it() {
+        for frame in [FRAME, FRAME / 2] {
+            for told in [1, 2, 6, 12] {
+                for speed in [300., -1200., 9000.] {
+                    let (boat, tilt, longest) = drag(speed, frame, told);
+                    let case = format!("{speed}, {frame:?} by {told}: {boat} {tilt} {longest}");
+                    let least = if speed == 300. { 10. } else { 30. };
+                    // To the side it came from, within reason.
+                    assert!(boat * speed < 0. && tilt * speed < 0., "{case}");
+                    assert!(boat.abs() > least && boat.abs() < 85., "{case}");
+                    assert!(tilt.abs() > least && tilt.abs() < 110., "{case}");
+                    assert!(longest < 20., "{case}");
+                }
             }
-            assert_eq!(boats.last(), Some(&HALF.boat));
-            assert_eq!(tilts.last(), Some(&0.));
         }
     }
 
