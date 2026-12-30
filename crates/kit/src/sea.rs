@@ -104,14 +104,14 @@ const SLOSH: f32 = 1.8;
 const SLOSH_MAX: f32 = 560.;
 /// In a drag, the boat's and the tilt's speed for each point the window moves.
 const TRAIL: f32 = 4.5;
-const DRAG_SLOSH: f32 = 2.3;
+const DRAG_SLOSH: f32 = 1.2;
 /// macOS tells of a dragged window's moves some nine times a second. Each is
 /// spread over about this many seconds, or it would be felt as a kick.
 const SPREAD: f32 = 0.12;
 /// Where a drag stops pushing them further, and the fastest it makes them. The
 /// boat stops at the window's edge too.
 const TRAIL_LIMIT: (f32, f32) = (120., 1000.);
-const TILT_LIMIT: (f32, f32) = (65., 600.);
+const TILT_LIMIT: (f32, f32) = (32., 300.);
 /// The last of a drag may be drawn just after the mouse button comes up.
 const LET_GO: Duration = Duration::from_millis(100);
 
@@ -622,11 +622,11 @@ mod tests {
                 for speed in [300., -1200., 9000.] {
                     let (boat, tilt, longest) = drag(speed, frame, told);
                     let case = format!("{speed}, {frame:?} by {told}: {boat} {tilt} {longest}");
-                    let least = if speed == 300. { 10. } else { 30. };
+                    let least = if speed == 300. { 5. } else { 15. };
                     // To the side it came from, within reason.
                     assert!(boat * speed < 0. && tilt * speed < 0., "{case}");
                     assert!(boat.abs() > least && boat.abs() < 125., "{case}");
-                    assert!(tilt.abs() > least && tilt.abs() < 75., "{case}");
+                    assert!(tilt.abs() > least && tilt.abs() < 40., "{case}");
                     assert!(longest < 20., "{case}");
                 }
             }
