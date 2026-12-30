@@ -16,7 +16,7 @@ use platform::hyper::Chord;
 use platform::permissions::{self, Accessibility};
 
 use crate::hyper::{self, POLL};
-use crate::settings;
+use crate::onboarding;
 
 /// A permission Hyper and snapping can't work without.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,8 +203,8 @@ pub fn check(cx: &mut App) {
     publish(paused, missing, cx);
 }
 
-/// Pause gives Caps Lock back at once. Resuming opens settings if a permission
-/// is missing.
+/// Pause gives Caps Lock back at once. Resuming opens settings, or onboarding
+/// until it is over, if a permission is missing.
 pub fn set_paused(paused: bool, cx: &mut App) {
     log::info!("{}", if paused { "paused" } else { "resumed" });
     if paused {
@@ -219,7 +219,7 @@ pub fn set_paused(paused: bool, cx: &mut App) {
     resume(cx);
     if now(cx).off == Some(Off::Missing) {
         // Later: the click may have come from that window.
-        cx.defer(settings::open);
+        cx.defer(onboarding::open_or_settings);
     }
 }
 

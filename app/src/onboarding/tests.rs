@@ -199,16 +199,34 @@ fn skipped_with_a_permission_missing_settings_says_so(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_menus_settings_goes_straight_there(cx: &mut TestAppContext) {
+fn the_menus_settings_comes_back_to_it_until_it_is_over(cx: &mut TestAppContext) {
     let (_mac, mut window) = ready(cx);
-    cx.update(|cx| {
-        settings::open(cx);
-        skip(cx);
-    });
+    snap(Side::Left, Fraction::Half, &mut window);
+    window.deactivate_window();
+    cx.update(open_or_settings);
     pass(SECOND * 2, &mut window);
-    assert!(is_settings(&mut window));
-    assert!(setup::onboarded());
+    // The same one, where it was.
+    assert!(says("Press ← again", &mut window));
+    assert!(!setup::onboarded());
     assert_eq!(cx.windows().len(), 1);
+
+    close(&mut window);
+    assert_eq!(cx.windows().len(), 0);
+    cx.update(open_or_settings);
+    cx.run_until_parked();
+    let mut window = VisualTestContext::from_window(cx.windows()[0], cx);
+    window.simulate_accessibility_activation();
+    assert!(says("Hold Caps Lock, press ←", &mut window));
+
+    go_through(&mut window);
+    press("enter", &mut window);
+    pass(SECOND * 2, &mut window);
+    close(&mut window);
+    cx.update(open_or_settings);
+    cx.run_until_parked();
+    let mut window = VisualTestContext::from_window(cx.windows()[0], cx);
+    window.simulate_accessibility_activation();
+    assert!(is_settings(&mut window));
 }
 
 fn close(cx: &mut VisualTestContext) {
@@ -217,10 +235,13 @@ fn close(cx: &mut VisualTestContext) {
 }
 
 #[gpui_kit::test]
-fn closing_it_is_enough_once_everything_is_on(cx: &mut TestAppContext) {
-    let (_mac, mut cx) = ready(cx);
-    close(&mut cx);
-    assert!(setup::onboarded() && !setup::in_progress());
+fn closing_it_with_everything_on_shows_it_again(cx: &mut TestAppContext) {
+    let (_mac, mut window) = ready(cx);
+    close(&mut window);
+    assert!(!setup::onboarded() && setup::in_progress());
+    let launch =
+        cx.update(|cx| readiness::now(cx).at_launch(setup::in_progress(), setup::onboarded()));
+    assert_eq!(launch, Launch::Onboarding);
 }
 
 #[gpui_kit::test]

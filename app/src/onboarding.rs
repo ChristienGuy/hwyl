@@ -2,7 +2,8 @@
 //! real keys until they have seen every size on both sides. It asks for the
 //! permissions first, and turns into the settings window at the end.
 //!
-//! Shown until it has been finished or skipped once (see [`crate::setup`]).
+//! Shown until it has been finished or skipped once (see [`crate::setup`]):
+//! closed before that, it is what the next launch and "Settings…" show.
 //! From then on a missing permission is the settings window's to tell.
 
 mod progress;
@@ -19,10 +20,11 @@ mod tests;
 pub use snapshot::shots;
 
 use geometry::{Action, SnapState};
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, Global, WeakEntity, size};
+use gpui_kit::{ActivationPolicy, AnyWindowHandle, App, AppContext as _, Global, WeakEntity, size};
 use kit::ActiveTheme as _;
 
-use crate::settings;
+use crate::readiness::{self, Launch};
+use crate::{settings, setup};
 use view::Onboarding;
 
 /// The view while it is open, also once it has turned into settings.
@@ -34,6 +36,8 @@ impl Global for Open {}
 
 /// Show it, in the settings window's place. Focuses either if it is open.
 pub fn open(cx: &mut App) {
+    // In ⌘Tab and the Dock, to find it again after System Settings.
+    cx.set_activation_policy(ActivationPolicy::Regular);
     // As settings will be, so that the window needn't change size.
     let size = size(settings::WIDTH, settings::height(None, cx.theme()));
     settings::open_window(size, cx, |window, cx| {
@@ -42,13 +46,21 @@ pub fn open(cx: &mut App) {
             window: window.window_handle(),
             view: view.downgrade(),
         });
+        cx.observe_release(&view, |_, cx| {
+            cx.set_activation_policy(ActivationPolicy::Accessory);
+        })
+        .detach();
         view
     });
 }
 
-/// "Settings…" in the menu means settings: straight there.
-pub fn skip(cx: &mut App) {
-    with_open(cx, |view, window, cx| view.leave(window, cx));
+/// What "Settings…" in the menu shows: this until it is over, then settings.
+pub fn open_or_settings(cx: &mut App) {
+    let ready = readiness::now(cx);
+    match ready.at_launch(setup::in_progress(), setup::onboarded()) {
+        Launch::Onboarding => open(cx),
+        Launch::Quiet | Launch::Settings => settings::open(cx),
+    }
 }
 
 /// Caps Lock went down or came up.

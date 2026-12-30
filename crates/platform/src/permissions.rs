@@ -27,6 +27,15 @@ unsafe extern "C" {
     fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
 }
 
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOHIDCheckAccess(request: u32) -> u32;
+}
+
+/// `kIOHIDRequestTypeListenEvent` and `kIOHIDAccessTypeUnknown` (`IOHIDLib.h`).
+const LISTEN_EVENT: u32 = 1;
+const ACCESS_UNKNOWN: u32 = 2;
+
 // In libSystem, which everything links.
 unsafe extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -143,6 +152,13 @@ pub fn input_monitoring_granted() -> bool {
     CGPreflightListenEventAccess()
 }
 
+/// Whether nobody has answered about Input Monitoring yet. Once they have,
+/// asking shows nothing. Never prompts.
+pub fn input_monitoring_undecided() -> bool {
+    // SAFETY: takes and returns plain numbers.
+    unsafe { IOHIDCheckAccess(LISTEN_EVENT) == ACCESS_UNKNOWN }
+}
+
 /// Ask for Input Monitoring; shows the system prompt the first time.
 /// Returns whether it's granted now.
 pub fn request_input_monitoring() -> bool {
@@ -254,6 +270,9 @@ mod tests {
             System::new().tells_all_from_some()
         );
         println!("access: {:?}", accessibility());
+        let undecided = input_monitoring_undecided();
+        println!("input monitoring undecided: {undecided}");
+        assert!(!(undecided && input_monitoring_granted()));
     }
 
     #[test]

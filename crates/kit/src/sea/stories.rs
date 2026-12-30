@@ -17,15 +17,20 @@ pub(crate) fn page() -> Page {
     )
     .not_for("progress", "words that say what to do next")
     .moves(
-        "It finds a new depth with one bob, the boat glides to a new place, and moving the \
-         window makes both slosh: springs, so no token times them. Running out takes `drain`. \
+        "It finds a new depth with one bob, the boat glides to a new place, and a window that \
+         jumps makes both slosh: springs, so no token times them. In one that is dragged the \
+         boat only trails a little, if you say so with `carried`. Running out takes `drain`. \
          At rest nothing moves. With Reduce Motion on, all of it lands at once.",
     )
     .child(Story::new(
         "At rest",
         example! { |window, cx|
             div().w(px(480.)).h(px(260.)).border_1().border_color(cx.theme().colors.border)
-                .child(Sea::new("sea").depth(px(130.)).boat(0.57)),
+                .child(
+                    Sea::new("sea").depth(px(130.)).boat(0.57)
+                        // True while someone drags the window.
+                        .carried(false),
+                ),
         },
     ))
     .child(Story::new(

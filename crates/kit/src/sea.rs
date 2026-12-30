@@ -2,7 +2,7 @@
 //! large thing afloat.
 
 use std::f32::consts::TAU;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     App, Bounds, ElementId, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -102,6 +102,18 @@ const TILT: SpringConfig = spring(8., 0.26);
 /// The tilt's speed for each point the box moves at once, and at most.
 const SLOSH: f32 = 1.8;
 const SLOSH_MAX: f32 = 560.;
+/// In a drag, the boat's and the tilt's speed for each point the window moves.
+const TRAIL: f32 = 4.5;
+const DRAG_SLOSH: f32 = 1.2;
+/// macOS tells of a dragged window's moves some nine times a second. Each is
+/// spread over about this many seconds, or it would be felt as a kick.
+const SPREAD: f32 = 0.12;
+/// Where a drag stops pushing them further, and the fastest it makes them. The
+/// boat stops at the window's edge too.
+const TRAIL_LIMIT: (f32, f32) = (120., 1000.);
+const TILT_LIMIT: (f32, f32) = (32., 300.);
+/// The last of a drag may be drawn just after the mouse button comes up.
+const LET_GO: Duration = Duration::from_millis(100);
 
 /// By how fast it swings, in radians a second, and how soon that dies down: at
 /// 1 it doesn't swing at all.
@@ -111,7 +123,8 @@ const fn spring(speed: f32, damping: f32) -> SpringConfig {
 
 /// Water that fills its box up to a depth, with the paper boat on it. It
 /// belongs to the window: when that jumps to another place or size, the water
-/// and the boat catch up.
+/// and the boat catch up. When it is [`carried`](Sea::carried), they trail
+/// a little.
 ///
 /// `Sea::new("sea").depth(px(130.)).boat(0.5)`
 #[derive(IntoElement)]
@@ -121,6 +134,7 @@ pub struct Sea {
     boat: f32,
     floating: Option<(SharedString, Pixels)>,
     draining: bool,
+    carried: bool,
 }
 
 impl Sea {
@@ -131,6 +145,7 @@ impl Sea {
             boat: 0.5,
             floating: None,
             draining: false,
+            carried: false,
         }
     }
 
@@ -159,6 +174,13 @@ impl Sea {
         self.draining = draining;
         self
     }
+
+    /// Someone is dragging the window: it moves a little every frame. The
+    /// water sloshes, and the boat trails softly instead of being left behind.
+    pub fn carried(mut self, carried: bool) -> Self {
+        self.carried = carried;
+        self
+    }
 }
 
 /// Where the box is on the screen, and what should be in it.
@@ -170,6 +192,8 @@ struct Goal {
     level: f32,
     /// From the box's left edge.
     boat: f32,
+    /// See [`Sea::carried`].
+    carried: bool,
 }
 
 /// The water as it moves.
@@ -183,6 +207,10 @@ struct Water {
     at: Instant,
     /// The level it drains from, and since when.
     draining: Option<(f32, Instant)>,
+    /// When it was last carried.
+    carried: Option<Instant>,
+    /// How far it was dragged that boat and tilt haven't felt yet.
+    pull: f32,
 }
 
 fn at_rest(position: f32) -> SpringState {
@@ -190,6 +218,20 @@ fn at_rest(position: f32) -> SpringState {
         position,
         velocity: 0.,
     }
+}
+
+/// Speeds it up `by` so much, less the further it already is from `rest` that
+/// way: `limit` is how far, and how fast it may go.
+fn push(spring: &mut SpringState, rest: f32, by: f32, limit: (f32, f32)) {
+    if by == 0. {
+        return;
+    }
+    let (far, fast) = limit;
+    let way = by.signum();
+    let out = (spring.position - rest) * way;
+    let room = 1. - (out / far).clamp(0., 1.).powi(2);
+    let speed = spring.velocity * way + by.abs() * room;
+    spring.velocity = speed.min(fast * room) * way;
 }
 
 /// How `motion.drain` goes: slow at both ends.
@@ -211,6 +253,8 @@ impl Water {
             tilt: at_rest(0.),
             at: now,
             draining: None,
+            carried: goal.carried.then_some(now),
+            pull: 0.,
         }
     }
 
@@ -225,10 +269,22 @@ impl Water {
         self.boat = BOAT_GLIDE.step(self.boat, before.boat, time);
         self.tilt = TILT.step(self.tilt, 0., time);
 
-        // The boat keeps its place on the screen, and the water piles up behind.
-        self.boat.position += before.left - goal.left;
+        if goal.carried {
+            self.carried = Some(now);
+        }
+        let carried = self
+            .carried
+            .is_some_and(|at| now.saturating_duration_since(at) < LET_GO);
+        self.feel_pull(time);
         let moved = (goal.left + goal.width / 2.) - (before.left + before.width / 2.);
-        self.tilt.velocity -= (moved * SLOSH).clamp(-SLOSH_MAX, SLOSH_MAX);
+        if carried {
+            self.pull += moved;
+        } else if before != goal {
+            self.pull = 0.;
+            // The boat keeps its place on the screen, and the water piles up behind.
+            self.boat.position += before.left - goal.left;
+            self.tilt.velocity -= (moved * SLOSH).clamp(-SLOSH_MAX, SLOSH_MAX);
+        }
         // One left outside comes in from just past the edge.
         self.boat.position = self.boat.position.clamp(-BOAT.0, goal.width + BOAT.0);
 
@@ -249,15 +305,38 @@ impl Water {
             }
             None => {
                 self.draining = None;
-                let settled = LEVEL.is_settled(self.level, goal.level, 0.2)
+                let settled = self.pull == 0.
+                    && LEVEL.is_settled(self.level, goal.level, 0.2)
                     && BOAT_GLIDE.is_settled(self.boat, goal.boat, 0.2)
                     && TILT.is_settled(self.tilt, 0., 0.2);
                 if settled {
-                    *self = Self::new(goal, now);
+                    *self = Self {
+                        carried: self.carried,
+                        ..Self::new(goal, now)
+                    };
                 }
                 !settled
             }
         }
+    }
+
+    /// The next `time` seconds' share of a drag: a push each to the boat and
+    /// the tilt, never a new place, so neither jumps.
+    fn feel_pull(&mut self, time: f32) {
+        let mut part = self.pull * (1. - (-time / SPREAD).exp());
+        if self.pull.abs() < 0.5 {
+            part = self.pull;
+        }
+        self.pull -= part;
+        let edge = if part > 0. {
+            self.goal.boat
+        } else {
+            self.goal.width - self.goal.boat
+        };
+        let (far, fast) = TRAIL_LIMIT;
+        let far = far.min(edge - BOAT.0 * BOAT_SCALE / 2.).max(1.);
+        push(&mut self.boat, self.goal.boat, -part * TRAIL, (far, fast));
+        push(&mut self.tilt, 0., -part * DRAG_SLOSH, TILT_LIMIT);
     }
 
     /// As it is now, to draw in a box this tall.
@@ -374,7 +453,7 @@ impl RenderOnce for Sea {
         let water = window.use_keyed_state((self.id.clone(), "water"), cx, |_, _| None::<Water>);
         let t = cx.theme().clone();
         let drain = self.draining.then_some(t.motion.drain.as_secs_f32());
-        let (depth, across) = (f32::from(self.depth), self.boat);
+        let (depth, across, carried) = (f32::from(self.depth), self.boat, self.carried);
         let floating = self.floating.clone();
         let sea = canvas(
             move |bounds: Bounds<Pixels>, window, cx| {
@@ -386,6 +465,7 @@ impl RenderOnce for Sea {
                     width,
                     level: depth,
                     boat: width * across,
+                    carried,
                 };
                 let (surface, moving) = water.update(cx, |water, _| {
                     let water = water.get_or_insert_with(|| Water::new(goal, now));
@@ -437,6 +517,7 @@ mod tests {
         width: 720.,
         level: 260.,
         boat: 570.,
+        carried: false,
     };
     /// Then a third.
     const THIRD: Goal = Goal {
@@ -444,6 +525,7 @@ mod tests {
         width: 480.,
         level: 390.,
         boat: 380.,
+        carried: false,
     };
     const FRAME: Duration = Duration::from_millis(16);
 
@@ -501,6 +583,88 @@ mod tests {
         assert!(water.tilt.position < 0.);
         settle(&mut water, nudged, now + FRAME);
         assert_eq!(water.boat.position, HALF.boat);
+    }
+
+    /// Dragged at this many points a second for a second, then let go. Drawn
+    /// every `frame`, but the window's move only told every `told` of them.
+    /// How far the boat and the tilt go, and the boat's longest step.
+    fn drag(speed: f32, frame: Duration, told: usize) -> (f32, f32, f32) {
+        let mut now = Instant::now();
+        let mut water = Water::new(HALF, now);
+        let step = speed * frame.as_secs_f32() * told as f32;
+        let frames = (1. / frame.as_secs_f32()) as usize;
+        let further = |far: f32, new: f32| if new.abs() > far.abs() { new } else { far };
+        let (mut left, mut boat, mut tilt, mut longest) = (0., 0., 0., 0_f32);
+        for n in 1..=frames * 6 {
+            now += frame;
+            if n <= frames && n % told == 0 {
+                left += step;
+            }
+            let goal = Goal {
+                left,
+                carried: n <= frames,
+                ..HALF
+            };
+            let before = water.boat.position;
+            water.follow(goal, None, false, now);
+            longest = longest.max((water.boat.position - before).abs());
+            boat = further(boat, water.boat.position - HALF.boat);
+            tilt = further(tilt, water.tilt.position);
+        }
+        assert_eq!((water.boat.position, water.tilt.position), (HALF.boat, 0.));
+        (boat, tilt, longest)
+    }
+
+    #[test]
+    fn a_drag_sloshes_and_the_boat_trails_however_macos_tells_of_it() {
+        for frame in [FRAME, FRAME / 2] {
+            for told in [1, 2, 6, 12] {
+                for speed in [300., -1200., 9000.] {
+                    let (boat, tilt, longest) = drag(speed, frame, told);
+                    let case = format!("{speed}, {frame:?} by {told}: {boat} {tilt} {longest}");
+                    let least = if speed == 300. { 5. } else { 15. };
+                    // To the side it came from, within reason.
+                    assert!(boat * speed < 0. && tilt * speed < 0., "{case}");
+                    assert!(boat.abs() > least && boat.abs() < 125., "{case}");
+                    assert!(tilt.abs() > least && tilt.abs() < 40., "{case}");
+                    assert!(longest < 20., "{case}");
+                }
+            }
+        }
+    }
+
+    /// Near the left edge, as beside the permissions.
+    #[test]
+    fn a_drag_leaves_the_boat_in_the_window() {
+        let start = Instant::now();
+        let mut goal = Goal {
+            boat: 87.,
+            width: 580.,
+            carried: true,
+            ..HALF
+        };
+        let mut water = Water::new(goal, start);
+        for n in 1..=120 {
+            if n % 6 == 0 {
+                goal.left += 400.;
+            }
+            water.follow(goal, None, false, start + FRAME * n);
+            assert!(water.boat.position > 15., "{}", water.boat.position);
+        }
+    }
+
+    #[test]
+    fn a_jump_after_a_drag_leaves_the_boat_behind_again() {
+        let now = Instant::now();
+        let carried = Goal {
+            carried: true,
+            ..HALF
+        };
+        let mut water = Water::new(carried, now);
+        let later = now + LET_GO;
+        water.follow(HALF, None, false, later);
+        water.follow(Goal { left: 100., ..HALF }, None, false, later);
+        assert_eq!(water.boat.position, HALF.boat - 100.);
     }
 
     #[test]
