@@ -109,6 +109,48 @@ impl Palette {
     }
 }
 
+/// The water and the paper boat, in the app icon's colours. A picture, so none
+/// of these carries meaning.
+#[derive(Clone, Copy, Debug)]
+pub struct Sunset {
+    /// Back to front, each from its left end to its right.
+    pub water: [[Hsla; 2]; 3],
+    /// Sail in light and in shade, then hull.
+    pub boat: [Hsla; 4],
+}
+
+impl Sunset {
+    pub fn light() -> Self {
+        Self::new(
+            [
+                [0xfff0e4, 0xffe8e6],
+                [0xffe5d3, 0xffd9da],
+                [0xffd8c0, 0xfcc8d2],
+            ],
+            [0xff9a76, 0xf0728a, 0xffb497, 0xf78d8d],
+        )
+    }
+
+    pub fn dark() -> Self {
+        Self::new(
+            [
+                [0x2a1826, 0x33192f],
+                [0x3a1c30, 0x45203c],
+                [0x4e2436, 0x5a2549],
+            ],
+            [0xffd9b8, 0xff9a76, 0xfff3e8, 0xffc9ad],
+        )
+    }
+
+    fn new(water: [[u32; 2]; 3], boat: [u32; 4]) -> Self {
+        let color = |hex| rgb(hex).into();
+        Self {
+            water: water.map(|ends| ends.map(color)),
+            boat: boat.map(color),
+        }
+    }
+}
+
 /// Font families.
 #[derive(Clone, Debug)]
 pub struct Fonts {
@@ -137,6 +179,8 @@ pub struct TextSizes {
     pub body: Pixels,
     pub title: Pixels,
     pub display: Pixels,
+    pub heading: Pixels,
+    pub hero: Pixels,
 }
 
 impl Default for TextSizes {
@@ -148,6 +192,8 @@ impl Default for TextSizes {
             body: px(14.),
             title: px(16.),
             display: px(18.),
+            heading: px(24.),
+            hero: px(34.),
         }
     }
 }
@@ -196,12 +242,14 @@ impl Default for Radii {
     }
 }
 
-/// How long things take. All of them ease out.
+/// How long things take. All of them ease out, but `drain`, which eases both
+/// ways.
 #[derive(Clone, Copy, Debug)]
 pub struct Motion {
     pub enter: Duration,
     pub slide: Duration,
     pub fade: Duration,
+    pub drain: Duration,
 }
 
 impl Default for Motion {
@@ -210,6 +258,7 @@ impl Default for Motion {
             enter: Duration::from_millis(125),
             slide: Duration::from_millis(150),
             fade: Duration::from_millis(200),
+            drain: Duration::from_secs(1),
         }
     }
 }
@@ -219,6 +268,7 @@ impl Default for Motion {
 pub struct Theme {
     pub mode: Mode,
     pub colors: Palette,
+    pub sunset: Sunset,
     pub fonts: Fonts,
     pub text: TextSizes,
     pub space: Spacing,
@@ -235,6 +285,10 @@ impl Theme {
             colors: match mode {
                 Mode::Light => Palette::light(),
                 Mode::Dark => Palette::dark(),
+            },
+            sunset: match mode {
+                Mode::Light => Sunset::light(),
+                Mode::Dark => Sunset::dark(),
             },
             fonts: Fonts::default(),
             text: TextSizes::default(),

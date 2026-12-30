@@ -39,6 +39,11 @@ Accents say what kind of thing something is, the same everywhere: a gold drawing
 - `colors.green`: Working
 - `colors.red`: Not working
 
+The water and the boat in onboarding have colours of their own, from the app icon. They are a picture: nothing else uses them, and none of them means anything.
+
+- `sunset.water`: Three bands, back to front
+- `sunset.boat`: Sail, then hull, each in light and shade
+
 Text needs 4.5:1 against what it sits on, and a shape that carries meaning 3:1, in both themes. The ✦ counts as a shape. A shape may miss only if something beside it says the same, and the Colour page gives that reason. A colour is never the only sign: a status dot has its text.
 
 ### Type
@@ -56,8 +61,10 @@ Sizes, smallest first:
 - `text.body`: Shortcut names and reading text
 - `text.title`: The window's name
 - `text.display`: The ✦ beside it, storybook page titles
+- `text.heading`: What to press, in onboarding
+- `text.hero`: The same, once the window has snapped and is larger
 
-Keycap legends and the mini screen's arrow are sized to their drawing, not from this scale.
+Keycap legends, the mini screen's arrow and what floats in onboarding are sized to their drawing, not from this scale.
 
 ### Spacing
 
@@ -81,11 +88,12 @@ Mini screens set their own, scaled to their size. Buttons and toggles are fully 
 
 ### Motion
 
-Named by what happens, not by speed. All ease out.
+Named by what happens, not by speed. All ease out, but `motion.drain`, which eases both ways: it is one long move, watched from start to end.
 
 - `motion.enter`: A tooltip, toast or pop-over appears
 - `motion.slide`: A toggle or selected fill moves, a button eases back
 - `motion.fade`: A status dot changes colour, a toast goes
+- `motion.drain`: Onboarding runs out, and Settings is there
 
 ## Motion rules
 

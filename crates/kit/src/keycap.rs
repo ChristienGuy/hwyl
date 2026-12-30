@@ -108,13 +108,13 @@ impl Key {
 
 /// How each legend is set: font, size and an optical nudge (y, in points).
 /// Symbols use the UI font.
-struct Setting {
-    mono: bool,
-    size: f32,
-    nudge_y: f32,
+pub(crate) struct Setting {
+    pub mono: bool,
+    pub size: f32,
+    pub nudge_y: f32,
 }
 
-fn setting(key: &Key) -> Setting {
+pub(crate) fn setting(key: &Key) -> Setting {
     let (mono, size, nudge_y) = match key.glyph.as_ref() {
         "←" | "→" | "↑" | "↓" | "↖" | "↘" => (false, 13., 0.),
         // ␣ draws on the baseline; lift it to the middle.
