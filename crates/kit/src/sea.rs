@@ -102,10 +102,11 @@ const TILT: SpringConfig = spring(8., 0.26);
 /// The tilt's speed for each point the box moves at once, and at most.
 const SLOSH: f32 = 1.8;
 const SLOSH_MAX: f32 = 560.;
-/// In a drag, the boat's speed for each point the window moves.
-const TRAIL: f32 = 1.;
+/// In a drag, the boat's and the tilt's speed for each point the window moves.
+const TRAIL: f32 = 1.7;
+const DRAG_SLOSH: f32 = 2.6;
 /// No drag counts as faster, in points a second: it sets how far the boat
-/// trails and the water tilts.
+/// trails and the water tilts, which at the edges is about as deep as it gets.
 const DRAG_MAX: f32 = 1500.;
 /// The longest a frame counts for: the one before a drag may be long ago.
 const DRAG_FRAME: f32 = 1. / 30.;
@@ -261,7 +262,7 @@ impl Water {
             let furthest = DRAG_MAX * time.min(DRAG_FRAME);
             let moved = moved.clamp(-furthest, furthest);
             self.boat.velocity -= moved * TRAIL;
-            self.tilt.velocity -= moved * SLOSH;
+            self.tilt.velocity -= moved * DRAG_SLOSH;
         } else {
             // The boat keeps its place on the screen, and the water piles up behind.
             self.boat.position += before.left - goal.left;
@@ -585,9 +586,9 @@ mod tests {
             let (boat, tilt) = (furthest(&boats, HALF.boat), furthest(&tilts, 0.));
             assert!(boat * speed < 0. && boat.abs() > 5., "{speed}: {boat}");
             assert!(tilt * speed < 0. && tilt.abs() > 5., "{speed}: {tilt}");
-            assert!(boat.abs() < 60. && tilt.abs() < 80., "{boat} {tilt}");
+            assert!(boat.abs() < 80. && tilt.abs() < 95., "{boat} {tilt}");
             for pair in boats.windows(2) {
-                assert!((pair[1] - pair[0]).abs() < 6., "{speed}: {pair:?}");
+                assert!((pair[1] - pair[0]).abs() < 8., "{speed}: {pair:?}");
             }
             assert_eq!(boats.last(), Some(&HALF.boat));
             assert_eq!(tilts.last(), Some(&0.));
