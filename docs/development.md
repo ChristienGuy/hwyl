@@ -18,7 +18,7 @@ open "target/Hwyl.app" --args --onboarding
 
 Two empty files in `~/Library/Application Support/me.chrisguy.hwyl` remember where someone is:
 
-- `onboarded`: they finished or skipped it, or the shortcuts already worked. From then on a missing permission opens Settings instead.
+- `onboarded`: they finished or skipped it, or the shortcuts already worked. Closing the window doesn't count: "Settings…" and the next launch show onboarding again. From then on a missing permission opens Settings instead.
 - `setup-in-progress`: a permission was missing. The next launch opens a window even if everything is on by then, because macOS may restart Hwyl to turn on Input Monitoring.
 
 ## Git hook

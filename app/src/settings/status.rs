@@ -60,24 +60,53 @@ impl Permission {
         }
     }
 
-    /// Ask macOS, which adds the app to the pane's list, and open the pane.
-    /// Both, as macOS doesn't always show its prompt again once refused.
+    /// Have macOS ask, which also adds the app to the pane's list. Its prompt
+    /// has a button to the pane, so open that only when there is no prompt.
     pub fn request(self, cx: &mut App) {
         begin_setup(cx);
-        let pane = match self {
+        match (self, self.way(permissions::input_monitoring_undecided, cx)) {
+            (Permission::InputMonitoring, Way::Prompt) => {
+                permissions::request_input_monitoring();
+            }
+            (Permission::InputMonitoring, Way::Pane) => {
+                cx.open_url(permissions::INPUT_MONITORING_PANE_URL);
+            }
+            (_, Way::Prompt) => permissions::request_accessibility(),
+            (_, Way::Pane) => cx.open_url(permissions::ACCESSIBILITY_PANE_URL),
+        }
+    }
+
+    /// For this press of the button. macOS shows each prompt once per launch,
+    /// and the one for Input Monitoring never again once it isn't `undecided`.
+    fn way(self, undecided: impl FnOnce() -> bool, cx: &mut App) -> Way {
+        let prompt = match self {
             Permission::Accessibility | Permission::AccessibilityForAll => {
-                permissions::request_accessibility();
-                permissions::ACCESSIBILITY_PANE_URL
+                let first = !cx.has_global::<AccessibilityAsked>();
+                cx.set_global(AccessibilityAsked);
+                first
             }
             Permission::InputMonitoring => {
-                permissions::request_input_monitoring();
+                let first = !cx.has_global::<InputMonitoringAsked>();
                 cx.set_global(InputMonitoringAsked);
-                permissions::INPUT_MONITORING_PANE_URL
+                first && undecided()
             }
         };
-        cx.open_url(pane);
+        if prompt { Way::Prompt } else { Way::Pane }
     }
 }
+
+/// Where a permission is asked for: one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// macOS's own.
+    Prompt,
+    /// In System Settings.
+    Pane,
+}
+
+/// Set once this process asked for Accessibility.
+struct AccessibilityAsked;
+impl Global for AccessibilityAsked {}
 
 /// Have the next launch open this window, until shortcuts are seen to be on.
 /// Not for `--no-hyper`, where they never are.
@@ -239,6 +268,29 @@ mod tests {
             paused: off == Some(Off::Paused),
             off,
         }
+    }
+
+    /// The prompt the first time, System Settings after that: never both.
+    #[cfg(feature = "snapshot")]
+    #[gpui_kit::test]
+    fn each_permission_is_asked_for_in_one_place(cx: &mut gpui_kit::TestAppContext) {
+        let way = |permission: Permission, undecided, cx: &mut gpui_kit::TestAppContext| {
+            cx.update(|cx| permission.way(move || undecided, cx))
+        };
+        assert_eq!(way(Permission::Accessibility, true, cx), Way::Prompt);
+        assert_eq!(way(Permission::Accessibility, true, cx), Way::Pane);
+        // The same prompt, so it has been shown.
+        assert_eq!(way(Permission::AccessibilityForAll, true, cx), Way::Pane);
+        assert_eq!(way(Permission::InputMonitoring, true, cx), Way::Prompt);
+        assert_eq!(way(Permission::InputMonitoring, true, cx), Way::Pane);
+    }
+
+    #[cfg(feature = "snapshot")]
+    #[gpui_kit::test]
+    fn refused_input_monitoring_goes_straight_to_its_pane(cx: &mut gpui_kit::TestAppContext) {
+        let way = cx.update(|cx| Permission::InputMonitoring.way(|| false, cx));
+        assert_eq!(way, Way::Pane);
+        assert!(cx.update(|cx| cx.has_global::<InputMonitoringAsked>()));
     }
 
     #[test]

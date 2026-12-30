@@ -7,9 +7,10 @@ use geometry::{Action, Fraction, Side, SnapState};
 use gpui_kit::base::{Transition, transition};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, size,
+    ActivationPolicy, AnyElement, Context, Div, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    px, size,
 };
 use kit::{ActiveTheme as _, BigKey, Button, Sea, Status, StatusDot, Theme};
 use platform::keys::KeyCode;
@@ -92,8 +93,6 @@ pub struct Onboarding {
     settings: Option<Entity<Settings>>,
     /// Nothing but settings is left.
     gone: bool,
-    /// The window goes because the app does.
-    quitting: bool,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
@@ -120,17 +119,6 @@ impl Onboarding {
                 if window.is_window_active() {
                     this.back = cx.has_global::<InputMonitoringAsked>();
                     cx.notify();
-                }
-            }),
-            // macOS quits the app to turn Input Monitoring on: not over yet.
-            cx.on_app_quit(|this, _| {
-                this.quitting = true;
-                async {}
-            }),
-            cx.on_release(|this, cx| {
-                let granted = readiness::now(cx).missing.is_empty();
-                if this.settings.is_none() && !this.quitting && granted {
-                    finish(cx);
                 }
             }),
         ];
@@ -161,7 +149,6 @@ impl Onboarding {
             away: false,
             settings: None,
             gone: false,
-            quitting: false,
             focus,
             _subscriptions: subscriptions,
             _poll: poll,
@@ -292,8 +279,15 @@ impl Onboarding {
                 }
             });
             cx.background_executor().timer(drain).await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.gone = true;
+                // Settings is the menu bar's. The change takes focus away.
+                let front = window.is_window_active();
+                cx.set_activation_policy(ActivationPolicy::Accessory);
+                if front {
+                    cx.activate(true);
+                    window.activate_window();
+                }
                 cx.notify();
             });
         })
@@ -586,7 +580,11 @@ impl Render for Onboarding {
             None => CALM,
         };
         let under = depth + px(afloat.map_or(0., |(_, text)| text * ABOVE_WATER));
-        let sea = Sea::new("sea").depth(depth).boat(boat).draining(leaving);
+        let sea = Sea::new("sea")
+            .depth(depth)
+            .boat(boat)
+            .draining(leaving)
+            .carried(platform::mouse::is_down());
         let sea = match afloat {
             Some((text, size)) => sea.floating(text, px(size)),
             None => sea,

@@ -8,5 +8,6 @@ pub mod hidutil;
 pub mod hyper;
 pub mod keys;
 pub mod login_item;
+pub mod mouse;
 pub mod permissions;
 pub mod updater;
