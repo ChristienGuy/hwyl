@@ -8,6 +8,19 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md). This page has the details you 
 
 Release builds are signed with a Developer ID instead. If you switch between a local build and a release, macOS asks for the permissions again.
 
+## Onboarding
+
+Hwyl teaches its shortcuts once, the first time it opens with a permission missing. To see it again, run `just bundle`, quit Hwyl and open the build with `--onboarding`:
+
+```sh
+open "target/Hwyl.app" --args --onboarding
+```
+
+Two empty files in `~/Library/Application Support/me.chrisguy.hwyl` remember where someone is:
+
+- `onboarded`: they finished or skipped it, or the shortcuts already worked. From then on a missing permission opens Settings instead.
+- `setup-in-progress`: a permission was missing. The next launch opens a window even if everything is on by then, because macOS may restart Hwyl to turn on Input Monitoring.
+
 ## Git hook
 
 `just hooks` installs a check that runs before each push and makes sure every UI component has a story. `gh stack push` only says that the push failed. Run `just kit-check` to see why.

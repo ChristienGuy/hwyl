@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use geometry::Action;
 use gpui_kit::{
     App, Context, Div, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div,
-    point, px, size,
+    ParentElement, Pixels, Point, Render, SharedString, Stateful, Styled, Subscription, Task,
+    Window, div, point, px, size,
 };
 use kit::{ActiveTheme, Theme};
 
@@ -145,6 +145,22 @@ impl Settings {
     }
 }
 
+/// Moves the window. The app owns titlebar drags (`app_owns_titlebar_drag`),
+/// so AppKit won't.
+pub fn drag_handle(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        // Owning the drag also stops AppKit's titlebar double-click
+        // (zoom/minimise per System Settings), so forward it.
+        .on_mouse_down(MouseButton::Left, |ev, window, _| {
+            if ev.click_count == 2 {
+                window.titlebar_double_click()
+            } else {
+                window.start_window_move()
+            }
+        })
+}
+
 pub(super) fn mono(text: impl Into<SharedString>, color: Hsla, t: &Theme) -> Div {
     div()
         .font_family(t.fonts.mono.clone())
@@ -253,22 +269,11 @@ impl Render for Settings {
                 cx.listener(|this, _, _, cx| this.recorder.press(cx)),
             )
             .child(
-                // The header is the window's drag handle. The app owns
-                // titlebar drags (`app_owns_titlebar_drag`), so AppKit won't move it.
-                div()
-                    .id("titlebar")
+                // The header is the window's drag handle.
+                drag_handle("titlebar")
                     // Run the strip to the window's side edges so it drags too.
                     .mx(-t.space.margin)
                     .px(t.space.margin)
-                    // Owning the drag also stops AppKit's titlebar double-click
-                    // (zoom/minimise per System Settings), so forward it.
-                    .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                        if ev.click_count == 2 {
-                            window.titlebar_double_click()
-                        } else {
-                            window.start_window_move()
-                        }
-                    })
                     .child(self.header(&t, cx)),
             )
             .children(notice.map(|strip| strip.mt(STRIP_TOP)))

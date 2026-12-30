@@ -31,6 +31,8 @@ If you don't use Homebrew, grab the `.dmg` from the [Releases page](https://gith
 
 It'll ask for two permissions the first time you open it. They sound a bit scary, so here's what they're for. Accessibility lets Hwyl move other apps' windows. Input Monitoring lets it see that you're holding Caps Lock and which key you press with it. It doesn't save what you type or send it anywhere, and the code's all here if you want to check.
 
+Once they're on, it gets you to try the shortcuts on its own window, so you can see what they do. It only does that once, and you can skip it.
+
 If you've turned both on and Hwyl still says one is off, quit it and open it again.
 
 Also check that no other app is remapping Caps Lock. If one is, turn that off first or they'll fight over it.

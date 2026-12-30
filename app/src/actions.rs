@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::channel::mpsc;
-use geometry::{Action, LastSnap, Rect};
+use geometry::{Action, LastSnap, Rect, SnapState};
 use gpui_kit::{App, AsyncApp, Global};
 use objc2::MainThreadMarker;
 use platform::ax::{self, WindowKey};
@@ -26,7 +26,7 @@ use platform::hyper::Chord;
 
 use crate::config::{self, Config};
 use crate::readiness::{self, Permission};
-use crate::settings;
+use crate::{onboarding, settings};
 
 /// Longest any AX call waits on an unresponsive app.
 const AX_TIMEOUT_SECS: f32 = 0.25;
@@ -59,6 +59,10 @@ pub fn chord_handler(cx: &mut App) -> impl Fn(Chord) + Send + Sync + 'static {
                     cx.update(|cx| settings::record(key, cx));
                     continue;
                 }
+                Chord::Held(down) => {
+                    cx.update(|cx| onboarding::held(down, cx));
+                    continue;
+                }
             };
             match cx.update(|cx| cx.global::<Config>().action_for(key)) {
                 Some(action) => perform(action, cx),
@@ -84,11 +88,27 @@ enum Outcome {
         before: Rect,
         target: Rect,
         after: Rect,
+        /// `None` once back where it was.
+        state: Option<SnapState>,
     },
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What [`perform`] was asked to do.
+    pub static PERFORMED: std::cell::RefCell<Vec<Action>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Runs `action` on the focused window and logs the result.
 pub fn perform(action: Action, cx: &mut AsyncApp) {
+    #[cfg(test)]
+    PERFORMED.with_borrow_mut(|performed| performed.push(action));
+    if cfg!(test) {
+        // It would move a window of whoever runs the tests.
+        return;
+    }
+    let ours = cx.update(|cx| onboarding::in_front(cx));
     let name = config::action_name(action);
     match run(action, cx) {
         Ok(outcome) => match outcome {
@@ -98,12 +118,18 @@ pub fn perform(action: Action, cx: &mut AsyncApp) {
                 before,
                 target,
                 after,
-            } => log::info!(
-                "{name}: {} → {} (target {})",
-                fmt(before),
-                fmt(after),
-                fmt(target)
-            ),
+                state,
+            } => {
+                log::info!(
+                    "{name}: {} → {} (target {})",
+                    fmt(before),
+                    fmt(after),
+                    fmt(target)
+                );
+                if ours {
+                    cx.update(|cx| onboarding::moved(action, state, cx));
+                }
+            }
         },
         Err(err) => log::warn!("{name}: {err}"),
     }
@@ -162,6 +188,7 @@ fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
         before,
         target: plan.target_frame,
         after,
+        state: plan.next_last.map(|last| last.state),
     })
 }
 
