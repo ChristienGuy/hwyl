@@ -4,9 +4,12 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement, Pixels,
-    Styled, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
-use kit::{ActiveTheme, Button, ButtonSize, DisplayMove, Key, Keycap, MiniScreen, Shortcut, Theme};
+use kit::{
+    ActiveTheme, Button, ButtonSize, DisplayMove, Key, Keycap, MiniScreen, Shortcut, SnapCycle,
+    Theme,
+};
 use platform::keys::{KeyCode, Legend};
 
 use super::Settings;
@@ -16,11 +19,17 @@ use crate::catalog::{ACTIONS, ActionInfo, Drawing, Group};
 use crate::config::Config;
 
 /// Row height of a shortcut.
-const ROW_H: Pixels = px(48.);
+const ROW_H: Pixels = px(44.);
 /// Illustration slot at the start of a shortcut row.
-const ILLO_W: Pixels = px(56.);
+const ILLO_W: Pixels = px(40.);
 /// Space between the illustration and the label.
 const ILLO_GAP: Pixels = px(14.);
+/// The line between two rows.
+const HAIRLINE: Pixels = px(1.);
+/// A group's name, and the space under it.
+const NAME_H: Pixels = px(20.);
+const NAME_GAP: Pixels = px(4.);
+const GROUP_GAP: Pixels = px(24.);
 /// The widest a shortcut's keys get (two keycaps, the dashed "Record").
 const SHORTCUT_W: Pixels = px(68.);
 /// The shortcut's inset and edge: pulled into the margin so its keycaps
@@ -55,9 +64,23 @@ pub fn key(key: KeyCode) -> Key {
     }
 }
 
-/// What the action does to a window, drawn on a mini screen.
-fn illustration(info: &ActionInfo, t: &Theme) -> AnyElement {
+/// The height of [`Settings::shortcuts`].
+pub(super) fn height() -> Pixels {
+    let groups = Group::ALL.len() as f32;
+    let rows = ACTIONS.len() as f32;
+    (NAME_H + NAME_GAP) * groups
+        + ROW_H * rows
+        + HAIRLINE * (rows - groups)
+        + GROUP_GAP * (groups - 1.)
+}
+
+/// What the action does to a window, drawn on a mini screen. `playing`: a snap
+/// shows what pressing again does.
+fn illustration(info: &ActionInfo, playing: bool, t: &Theme) -> AnyElement {
     match info.drawing {
+        Drawing::Snap(side) => SnapCycle::new(info.name, side)
+            .playing(playing)
+            .into_any_element(),
         Drawing::Screen { region, ghost } => MiniScreen::new()
             .accent(accent(info.group, t))
             .region(region)
@@ -68,29 +91,35 @@ fn illustration(info: &ActionInfo, t: &Theme) -> AnyElement {
 }
 
 impl Settings {
-    /// Under the label: a hint while recording, or the action's note.
-    fn subline(info: &ActionInfo, row: Row, t: &Theme) -> Option<Div> {
-        let line = || {
+    /// Under the label: a hint while recording.
+    fn subline(row: Row, t: &Theme) -> Option<Div> {
+        (row == Row::Recording { hold_hyper: true }).then(|| {
             div()
                 .text_size(t.text.small)
                 .text_color(t.colors.text_muted)
                 .line_height(px(15.))
                 .flex()
                 .items_center()
-        };
-        if row == (Row::Recording { hold_hyper: true }) {
-            return Some(
-                line()
-                    .gap(px(3.))
-                    .child("Hold")
-                    .child(div().text_color(t.colors.coral).child("✦"))
-                    .child("Caps Lock too"),
-            );
-        }
-        info.note.map(|n| line().child(n))
+                .gap(px(3.))
+                .child("Hold")
+                .child(div().text_color(t.colors.coral).child("✦"))
+                .child("Caps Lock too")
+        })
     }
 
-    fn shortcut_row(&self, ix: usize, info: &'static ActionInfo, cx: &mut Context<Self>) -> Div {
+    /// The pointer is on this row of [`ACTIONS`], or the keyboard on its keys.
+    pub(super) fn pointed_at(&self, ix: usize, window: &Window) -> bool {
+        self.hovered == Some(ACTIONS[ix].action)
+            || self.shortcut_focus[ix].is_focused(window) && window.last_input_was_keyboard()
+    }
+
+    fn shortcut_row(
+        &self,
+        ix: usize,
+        info: &'static ActionInfo,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let t = cx.theme().clone();
         let action = info.action;
         let bound = cx.global::<Config>().key_for(action);
@@ -103,6 +132,7 @@ impl Settings {
         let mut shortcut = Shortcut::new(("shortcut", ix))
             .label(format!("{} shortcut", info.label))
             .recording(recording)
+            .focus_handle(self.shortcut_focus[ix].clone())
             .on_click(move |ev, window, cx| recorder.click(action, ev.is_keyboard(), window, cx));
         shortcut = match (recording, bound) {
             (true, _) => shortcut.child("Press shortcut…"),
@@ -119,7 +149,20 @@ impl Settings {
                 .on_click(move |_, _, cx| recorder.reset(action, cx))
         });
 
+        // Nothing to press again without a key, or while choosing one.
+        let playing = self.pointed_at(ix, window) && bound.is_some() && !recording;
+
         div()
+            .id(("row", ix))
+            .on_hover(cx.listener(move |this, hovered, _, cx| {
+                // The row left may say so after the one entered.
+                if *hovered {
+                    this.hovered = Some(action);
+                } else if this.hovered == Some(action) {
+                    this.hovered = None;
+                }
+                cx.notify();
+            }))
             .h(ROW_H)
             .flex()
             .items_center()
@@ -128,7 +171,7 @@ impl Settings {
                 div()
                     .flex_none()
                     .when(bound.is_none(), |d| d.opacity(UNBOUND_OPACITY))
-                    .child(illustration(info, &t)),
+                    .child(illustration(info, playing, &t)),
             )
             .child(
                 column()
@@ -140,7 +183,7 @@ impl Settings {
                             .line_height(px(18.))
                             .child(info.label),
                     )
-                    .children(Self::subline(info, row, &t)),
+                    .children(Self::subline(row, &t)),
             )
             .children(reset)
             // Keys and "Record" differ by a few points: line up the Resets.
@@ -155,37 +198,27 @@ impl Settings {
             )
     }
 
-    /// Every action, grouped. The first group's label line carries the
-    /// Hyper hint.
-    pub(super) fn shortcuts(&self, cx: &mut Context<Self>) -> Div {
+    /// Every action, grouped.
+    pub(super) fn shortcuts(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme().clone();
-        let hint = || {
-            div()
-                .flex()
-                .gap(px(4.))
-                .child(div().text_color(t.colors.coral).child("✦"))
-                .child("Hyper = Caps Lock")
-        };
-        let mut groups = column().gap(px(26.));
-        for (gx, group) in Group::ALL.into_iter().enumerate() {
+        let mut groups = column()
+            .debug_selector(|| "shortcuts".into())
+            .flex_none()
+            .gap(GROUP_GAP);
+        for group in Group::ALL {
             let mut rows = column();
             let members = ACTIONS.iter().enumerate().filter(|(_, i)| i.group == group);
             for (n, (ix, info)) in members.enumerate() {
                 if n > 0 {
                     // Hairline from where the label text starts.
-                    rows = rows.child(div().h(px(1.)).ml(ILLO_W + ILLO_GAP).bg(t.colors.border));
+                    rows = rows.child(div().h(HAIRLINE).ml(ILLO_W + ILLO_GAP).bg(t.colors.border));
                 }
-                rows = rows.child(self.shortcut_row(ix, info, cx));
+                rows = rows.child(self.shortcut_row(ix, info, window, cx));
             }
             groups = groups.child(
                 column()
-                    .gap(px(4.))
-                    .child(
-                        muted(group.name(), &t)
-                            .flex()
-                            .justify_between()
-                            .when(gx == 0, |d| d.child(hint())),
-                    )
+                    .gap(NAME_GAP)
+                    .child(muted(group.name(), &t).h(NAME_H).line_height(NAME_H))
                     .child(rows),
             );
         }

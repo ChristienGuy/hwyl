@@ -17,16 +17,17 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, anyhow};
 use geometry::Action;
-use gpui_kit::{App, AppContext as _, Pixels, Size, px, size};
-use kit::Mode;
+use gpui_kit::{App, AppContext as _, size};
 use kit::snapshot::{Baselines, RgbaImage, Shot, Windowless};
+use kit::{Mode, Theme};
 use platform::keys::KeyCode;
 use platform::login_item;
 use platform::updater::Pretend;
 
 use super::Settings;
 use super::recorder;
-use super::status::LoginItem;
+use super::status::{InputMonitoringAsked, LoginItem, Strip};
+use super::view;
 use crate::config;
 use crate::readiness::{self, Off, Permission, Readiness};
 use crate::updates;
@@ -36,9 +37,6 @@ const BASELINES: Baselines = Baselines {
     folder: concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots"),
     ours: |name| name.ends_with(".png"),
 };
-
-/// The window's size, as macOS makes the 720x740 asked for in `open`.
-const SIZE: Size<Pixels> = size(px(720.), px(741.));
 
 /// Nothing can be written here, so no state can reach the real config.
 const NO_CONFIG: &str = "/dev/null/config.toml";
@@ -252,19 +250,31 @@ impl State {
     /// The window in this state, in an app of its own.
     fn render(&self, mode: Mode) -> Result<RgbaImage> {
         let config = config::parse(self.config)?;
-        Windowless::new().render_in(mode, SIZE, |window, cx| {
+        let ready = Readiness {
+            missing: self.missing.to_vec(),
+            paused: false,
+            off: self.off,
+        };
+        let strip = Strip::of(&ready, self.setup, self.back);
+        let size = size(view::WIDTH, view::height(strip.as_ref(), &Theme::new(mode)));
+        Windowless::new().render_in(mode, size, |window, cx| {
             // Without motion a picture is the settled state.
             cx.set_reduce_motion(true);
             cx.set_global(config);
-            let ready = Readiness {
-                missing: self.missing.to_vec(),
-                paused: false,
-                off: self.off,
-            };
             readiness::pretend(ready, cx);
             self.updates.pretend(cx);
+            // Known from the start, or the window would change size.
+            if self.back {
+                cx.set_global(InputMonitoringAsked);
+            }
             let view = cx.new(|cx| {
-                Settings::starting_from(self.login, false, PathBuf::from(NO_CONFIG), window, cx)
+                Settings::starting_from(
+                    self.login,
+                    self.setup,
+                    PathBuf::from(NO_CONFIG),
+                    window,
+                    cx,
+                )
             });
             view.update(cx, |view, cx| {
                 // Both also stop the window reading this Mac from here on.

@@ -133,7 +133,7 @@ impl Strip {
     /// `setup`: a permission was missing at some point while this window was
     /// open, or before a relaunch. `back`: someone came back to it after
     /// being asked for Input Monitoring.
-    fn of(ready: &Readiness, setup: bool, back: bool) -> Option<Self> {
+    pub(super) fn of(ready: &Readiness, setup: bool, back: bool) -> Option<Self> {
         let missing = &ready.missing;
         if !missing.is_empty() {
             return Some(Strip::Missing {

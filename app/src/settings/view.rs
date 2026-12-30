@@ -3,31 +3,55 @@
 
 use std::path::PathBuf;
 
+use geometry::Action;
 use gpui_kit::{
-    Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div, point, px,
+    App, Context, Div, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, div,
+    point, px, size,
 };
 use kit::{ActiveTheme, Theme};
 
 use super::app::update_button;
 use super::recorder::Recorder;
-use super::status::{self, InputMonitoringAsked, LoginItem, update_in_sight};
+use super::shortcuts;
+use super::status::{self, InputMonitoringAsked, LoginItem, Strip, update_in_sight};
+use super::strip;
 use super::toasts::Toasts;
+use crate::catalog::ACTIONS;
 use crate::config::{self, Config};
 use crate::readiness;
 use crate::setup;
 use crate::updates;
 
-/// Traffic lights' inset from the window's top-left corner. AppKit sizes its
-/// titlebar container to `button height (16pt) + 2 * y`, centring the lights.
-pub const TRAFFIC_LIGHTS: Point<Pixels> = point(px(16.), px(12.));
+/// Traffic lights' inset from the window's top-left corner: over the drawings
+/// (`space.margin`), and centred in [`HEADER`]. They are 14pt tall.
+pub const TRAFFIC_LIGHTS: Point<Pixels> = point(px(20.), px(20.));
 
-/// Transparent titlebar strip above the header: matches AppKit's container
-/// (`16 + 2 * TRAFFIC_LIGHTS.y`) so the header starts just below the lights.
-const TITLEBAR: Pixels = px(40.);
+/// The one line at the top: traffic lights, name and buttons.
+const HEADER: Pixels = px(54.);
+/// Kept clear for the traffic lights: three, 23pt apart, and a gap.
+const LIGHTS_W: Pixels = px(60. + 16.);
+
+/// The window's width. Its height is [`height`].
+pub const WIDTH: Pixels = px(580.);
 
 /// From the edge of the settings button to its icon.
 const ICON_INSET: Pixels = px(7.);
+
+/// Over the shortcuts, under the header.
+const HEADER_GAP: Pixels = px(6.);
+/// Over and under the strip.
+const STRIP_TOP: Pixels = px(4.);
+const STRIP_BOTTOM: Pixels = px(16.);
+
+/// The window's height with this strip under the header: just its content.
+pub fn height(strip: Option<&Strip>, t: &Theme) -> Pixels {
+    let above = match strip {
+        Some(strip) => STRIP_TOP + strip::height(strip) + STRIP_BOTTOM,
+        None => HEADER_GAP,
+    };
+    HEADER + above + shortcuts::height() + t.space.margin
+}
 
 pub struct Settings {
     pub(super) login: LoginItem,
@@ -42,6 +66,12 @@ pub struct Settings {
     /// Snapshot mode pins `login`.
     pub(super) frozen: bool,
     pub(super) recorder: Recorder,
+    /// The shortcut the pointer is on.
+    pub(super) hovered: Option<Action>,
+    /// Of each row's keys, as in [`ACTIONS`].
+    pub(super) shortcut_focus: [FocusHandle; ACTIONS.len()],
+    /// What [`height`] was when the window last followed it.
+    fitted: Pixels,
     /// The pop-over with the app's own settings.
     pub(super) app_open: bool,
     pub(super) toasts: Toasts,
@@ -52,6 +82,15 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// How tall to open the window: what [`Self::new`] will find to say.
+    pub fn opening_height(cx: &mut App) -> Pixels {
+        readiness::check(cx);
+        let setup = !readiness::now(cx).missing.is_empty() || setup::in_progress();
+        let back = cx.has_global::<InputMonitoringAsked>();
+        let strip = Strip::of(readiness::now(cx), setup, back);
+        height(strip.as_ref(), cx.theme())
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The answer may be a while old, and someone is about to read it.
         readiness::check(cx);
@@ -84,14 +123,19 @@ impl Settings {
         ];
         let toasts = Toasts::new(window, cx);
         let setup = !readiness::now(cx).missing.is_empty() || setup_in_progress;
+        let back = cx.has_global::<InputMonitoringAsked>();
+        let strip = Strip::of(readiness::now(cx), setup, back);
         Self {
             login,
             setup,
             unseen: setup,
-            back: cx.has_global::<InputMonitoringAsked>(),
+            back,
             active: window.is_window_active(),
             frozen: false,
             recorder: Recorder::new(config_path.clone(), toasts.clone(), window, cx),
+            hovered: None,
+            shortcut_focus: std::array::from_fn(|_| cx.focus_handle()),
+            fitted: height(strip.as_ref(), cx.theme()),
             app_open: false,
             toasts,
             config_path,
@@ -122,9 +166,23 @@ pub(super) fn column() -> Div {
 }
 
 impl Settings {
+    /// Makes the window taller or shorter by as much as its content just
+    /// became. By, not to: someone may have resized it.
+    fn fit(&mut self, window: &mut Window, cx: &App) {
+        let height = height(self.strip(cx).as_ref(), cx.theme());
+        let by = height - self.fitted;
+        self.fitted = height;
+        if by != px(0.) && !window.is_fullscreen() {
+            let now = window.viewport_size();
+            window.resize(size(now.width, now.height + by));
+        }
+    }
+
     fn header(&self, t: &Theme, cx: &Context<Self>) -> Div {
         let update = update_in_sight(cx).map(|offer| update_button("update", offer));
         div()
+            .h(HEADER)
+            .pl(LIGHTS_W)
             .flex()
             .justify_between()
             .items_center()
@@ -170,8 +228,15 @@ impl Settings {
 }
 
 impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.fit(window, cx);
         let t = cx.theme().clone();
+        let notice = self.notice(cx);
+        let above = if notice.is_some() {
+            STRIP_BOTTOM
+        } else {
+            HEADER_GAP
+        };
         let c = t.colors;
         div()
             .id("settings")
@@ -180,24 +245,21 @@ impl Render for Settings {
             .text_color(c.text)
             .font_family(t.fonts.ui.clone())
             .px(t.space.margin)
-            .pb(px(28.))
             .flex()
             .flex_col()
-            .gap(px(16.))
             // A press anywhere stops recording; a row's own click follows.
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.recorder.press(cx)),
             )
             .child(
-                // Titlebar strip + header: the window's drag handle. The app owns
+                // The header is the window's drag handle. The app owns
                 // titlebar drags (`app_owns_titlebar_drag`), so AppKit won't move it.
                 div()
                     .id("titlebar")
                     // Run the strip to the window's side edges so it drags too.
                     .mx(-t.space.margin)
                     .px(t.space.margin)
-                    .pt(TITLEBAR)
                     // Owning the drag also stops AppKit's titlebar double-click
                     // (zoom/minimise per System Settings), so forward it.
                     .on_mouse_down(MouseButton::Left, |ev, window, _| {
@@ -209,8 +271,8 @@ impl Render for Settings {
                     })
                     .child(self.header(&t, cx)),
             )
-            .children(self.notice(cx))
-            .child(self.shortcuts(cx))
+            .children(notice.map(|strip| strip.mt(STRIP_TOP)))
+            .child(self.shortcuts(window, cx).mt(above))
     }
 }
 
@@ -220,7 +282,6 @@ pub(super) mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use geometry::Action;
     use gpui_kit::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point};
     use platform::keys::KeyCode;
     use platform::login_item;
@@ -229,7 +290,6 @@ pub(super) mod tests {
 
     use super::super::SettingsWindow;
     use super::super::recorder::Row;
-    use crate::catalog::ACTIONS;
     use crate::hyper::app_tests::running;
     use crate::readiness::app_tests::{Mac, pass};
     use crate::readiness::{Off, Permission, Readiness};
@@ -339,6 +399,76 @@ pub(super) mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.update(|window, _| window.debug_a11y_tree_json())
             .unwrap()
+    }
+
+    #[gpui_kit::test]
+    fn the_window_is_as_tall_as_its_content(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        let both = Readiness {
+            missing: vec![Permission::AccessibilityForAll, Permission::InputMonitoring],
+            ..missing()
+        };
+        let tall = |cx: &mut VisualTestContext| {
+            cx.update(|window, _| window.window_bounds().get_bounds().size.height)
+        };
+        let started = tall(cx);
+        let granted = cx.update(|_, cx| height(None, cx.theme()));
+        for (ready, setup, back) in [
+            (missing(), true, false),
+            // Also offers to quit and reopen.
+            (missing(), true, true),
+            (both, true, false),
+            (STUCK, true, false),
+            (ON, true, false),
+            (ON, false, false),
+        ] {
+            view.update(cx, |view, cx| {
+                readiness::pretend(ready, cx);
+                view.force_setup(setup, back, cx);
+            });
+            read(cx);
+            let content = cx.debug_bounds("shortcuts").unwrap().bottom() + px(20.);
+            let strip = view.read_with(cx, |view, cx| view.strip(cx));
+            let wanted = cx.update(|_, cx| height(strip.as_ref(), cx.theme()));
+            assert_eq!(content, wanted, "{strip:?}");
+            // By as much, whatever size it had.
+            assert_eq!(tall(cx) - started, wanted - granted, "{strip:?}");
+            // The test window doesn't tell GPUI by itself.
+            let now = cx.update(|window, _| window.window_bounds().get_bounds().size);
+            cx.simulate_resize(now);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_row_is_pointed_at_by_pointer_or_keyboard(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx);
+        let pointed_at = |cx: &mut VisualTestContext| -> Vec<Action> {
+            read(cx);
+            let view = view.clone();
+            cx.update(|window, cx| {
+                let view = view.read(cx);
+                let rows = ACTIONS.iter().enumerate();
+                rows.filter(|&(ix, _)| view.pointed_at(ix, window))
+                    .map(|(_, info)| info.action)
+                    .collect()
+            })
+        };
+        assert_eq!(pointed_at(cx), []);
+        for (name, action) in [
+            ("snap-left", Action::SnapLeft),
+            ("snap-right", Action::SnapRight),
+        ] {
+            let row = cx.debug_bounds(name).unwrap().center();
+            cx.simulate_mouse_move(row, None, Modifiers::default());
+            assert_eq!(pointed_at(cx), [action]);
+        }
+        cx.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+        assert_eq!(pointed_at(cx), []);
+        // Past Update and the settings button.
+        for _ in 0..3 {
+            cx.simulate_keystrokes("tab");
+        }
+        assert_eq!(pointed_at(cx), [Action::SnapLeft]);
     }
 
     #[gpui_kit::test]

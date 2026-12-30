@@ -10,19 +10,19 @@ pub(crate) fn mini_screen() -> Page {
     Page::new(
         "MiniScreen",
         "What an action does to a window, drawn on one display: the fill is where the window \
-         goes, the dashes where it was or can go next. Gold for halves and thirds, coral for \
-         whole-window actions.",
+         goes, the dashes where it was. Gold for halves and thirds, coral for whole-window \
+         actions.",
     )
     .not_for("a move to another display", "DisplayMove")
+    .not_for("a snap that goes on to other sizes", "SnapCycle")
     .moves("Nothing moves. It shows the result, and lists hold many of them.")
     .child(Story::new(
         "Actions",
         example! { |window, cx|
-            // Left half; pressing again goes on to thirds.
+            // Left half.
             MiniScreen::new()
                 .accent(cx.theme().colors.gold)
-                .region(Region::new(0., 0., 0.5, 1.))
-                .ghost(Region::new(0., 0., 2. / 3., 1.)),
+                .region(Region::new(0., 0., 0.5, 1.)),
             // Maximise.
             MiniScreen::new().region(Region::FULL),
             // Restore.
@@ -66,7 +66,7 @@ pub(crate) fn mini_screen() -> Page {
                 .region(Region::new(0., 0., 1. / 3., 1.)),
             // Portrait.
             MiniScreen::new()
-                .size(size(px(36.), px(56.)))
+                .size(size(px(26.), px(40.)))
                 .accent(cx.theme().colors.gold)
                 .region(Region::new(0., 0., 1., 0.5)),
         },

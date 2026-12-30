@@ -28,8 +28,9 @@ impl Group {
 /// What an action does to a window, drawn in its settings row.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Drawing {
-    /// One screen: the window's new frame, and a dashed `ghost` (where it
-    /// was, or where it goes next).
+    /// Half of one screen, on that side, and the sizes pressing again gives.
+    Snap(Direction),
+    /// One screen: the window's new frame, and a dashed `ghost`, where it was.
     Screen {
         region: Region,
         ghost: Option<Region>,
@@ -44,18 +45,11 @@ pub struct ActionInfo {
     /// Config-file and CLI name.
     pub name: &'static str,
     pub label: &'static str,
-    /// A second, muted line where the label alone undersells the action.
-    pub note: Option<&'static str>,
     pub group: Group,
     pub drawing: Drawing,
     /// The key it's bound to when the config doesn't say.
     pub default_key: KeyCode,
 }
-
-const HALF: Region = Region::new(0., 0., 0.5, 1.);
-const TWO_THIRDS: Region = Region::new(0., 0., 2. / 3., 1.);
-const RIGHT_HALF: Region = Region::new(0.5, 0., 0.5, 1.);
-const RIGHT_TWO_THIRDS: Region = Region::new(1. / 3., 0., 2. / 3., 1.);
 
 /// Every action, in config/default order.
 pub const ACTIONS: [ActionInfo; 7] = [
@@ -63,31 +57,22 @@ pub const ACTIONS: [ActionInfo; 7] = [
         action: Action::SnapLeft,
         name: "snap-left",
         label: "Left half",
-        note: Some("Press again for ⅓, ⅔"),
         group: Group::Snap,
-        drawing: Drawing::Screen {
-            region: HALF,
-            ghost: Some(TWO_THIRDS),
-        },
+        drawing: Drawing::Snap(Direction::Left),
         default_key: KeyCode::LEFT,
     },
     ActionInfo {
         action: Action::SnapRight,
         name: "snap-right",
         label: "Right half",
-        note: Some("Press again for ⅓, ⅔"),
         group: Group::Snap,
-        drawing: Drawing::Screen {
-            region: RIGHT_HALF,
-            ghost: Some(RIGHT_TWO_THIRDS),
-        },
+        drawing: Drawing::Snap(Direction::Right),
         default_key: KeyCode::RIGHT,
     },
     ActionInfo {
         action: Action::Maximise,
         name: "maximise",
         label: "Maximise",
-        note: None,
         group: Group::Window,
         drawing: Drawing::Screen {
             region: Region::FULL,
@@ -99,7 +84,6 @@ pub const ACTIONS: [ActionInfo; 7] = [
         action: Action::Centre,
         name: "centre",
         label: "Centre",
-        note: None,
         group: Group::Window,
         drawing: Drawing::Screen {
             region: Region::new(0.2, 0.14, 0.6, 0.72),
@@ -111,7 +95,6 @@ pub const ACTIONS: [ActionInfo; 7] = [
         action: Action::Restore,
         name: "restore",
         label: "Restore",
-        note: None,
         group: Group::Window,
         drawing: Drawing::Screen {
             region: Region::new(0.3, 0.22, 0.48, 0.56),
@@ -123,7 +106,6 @@ pub const ACTIONS: [ActionInfo; 7] = [
         action: Action::PrevDisplay,
         name: "prev-display",
         label: "Previous display",
-        note: None,
         group: Group::Display,
         drawing: Drawing::Display(Direction::Left),
         default_key: KeyCode::LEFT_BRACKET,
@@ -132,7 +114,6 @@ pub const ACTIONS: [ActionInfo; 7] = [
         action: Action::NextDisplay,
         name: "next-display",
         label: "Next display",
-        note: None,
         group: Group::Display,
         drawing: Drawing::Display(Direction::Right),
         default_key: KeyCode::RIGHT_BRACKET,
@@ -180,12 +161,5 @@ mod tests {
             assert_eq!(parse(a.name), Some(a.action));
             assert!(a.default_key.info().is_some(), "{}", a.name);
         }
-    }
-
-    #[test]
-    fn right_snaps_mirror_left_ones() {
-        let close = |a: Region, b: Region| (a.x - b.x).abs() < 1e-6 && a.w == b.w;
-        assert!(close(HALF.mirrored(), RIGHT_HALF));
-        assert!(close(TWO_THIRDS.mirrored(), RIGHT_TWO_THIRDS));
     }
 }

@@ -9,7 +9,8 @@ use gpui_kit::{
 };
 
 use crate::{
-    ActiveTheme as _, Button, ButtonSize, Segmented, Status, Theme, Toggle,
+    ActiveTheme as _, Button, ButtonSize, Direction, Segmented, SnapCycle, Status, Theme, Toggle,
+    snap_cycle::{HOLD, PAUSE, SIZES},
     status_dot::Mix,
     theme::{Motion, Palette},
 };
@@ -451,4 +452,105 @@ fn reduce_motion_makes_everything_instant(cx: &mut TestAppContext) {
     highlight(&stage, true, cx);
     wait(cx, FRAME);
     assert_eq!(stage.read_with(cx, |stage, _| stage.tint), 1.);
+}
+
+/// A snap cycle, playing or not.
+struct Row(bool);
+
+impl Render for Row {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .child(SnapCycle::new("cycle", Direction::Right).playing(self.0))
+    }
+}
+
+fn cycle(cx: &mut TestAppContext, still: bool) -> (Entity<Row>, &mut VisualTestContext) {
+    cx.update(crate::init);
+    cx.update(|cx| cx.set_reduce_motion(still));
+    let (row, cx) = cx.add_window_view(|_, _| Row(false));
+    cx.run_until_parked();
+    (row, cx)
+}
+
+fn play(row: &Entity<Row>, on: bool, cx: &mut VisualTestContext) {
+    row.update(cx, |row, cx| {
+        row.0 = on;
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+/// How much of the screen the window has.
+fn share(cx: &mut VisualTestContext) -> f32 {
+    let window = cx.debug_bounds("mini-screen-region").unwrap();
+    window.size.width / px(34.)
+}
+
+fn near(cx: &mut VisualTestContext, size: f32) -> bool {
+    (share(cx) - size).abs() < 0.02
+}
+
+#[gpui_kit::test]
+fn snap_cycle_goes_round_once_and_rests(cx: &mut TestAppContext) {
+    let (row, cx) = cycle(cx, false);
+    let slide = motion(cx).slide;
+    let right = cx.debug_bounds("mini-screen-region").unwrap().right();
+    assert!(near(cx, 1. / 2.));
+    play(&row, true, cx);
+    wait(cx, PAUSE - FRAME);
+    assert!(near(cx, 1. / 2.));
+    wait(cx, FRAME);
+    for (from, to) in [(1. / 2., 1. / 3.), (1. / 3., 2. / 3.), (2. / 3., 1. / 2.)] {
+        wait(cx, slide / 3);
+        let between = share(cx);
+        let (low, high) = if from < to { (from, to) } else { (to, from) };
+        assert!(low < between && between < high, "{from} → {to}: {between}");
+        wait(cx, slide);
+        assert!(near(cx, to), "{from} → {to}");
+        // From the free edge only, with its dot under it.
+        let window = cx.debug_bounds("mini-screen-region").unwrap();
+        assert!((window.right() - right).abs() < px(0.1));
+        let ix = SIZES.iter().position(|size| *size == to).unwrap();
+        let dot = cx
+            .debug_bounds(["snap-dot-0", "snap-dot-1", "snap-dot-2"][ix])
+            .unwrap();
+        assert!((dot.center().x - window.left()).abs() < px(0.6));
+        wait(cx, HOLD - slide - slide / 3);
+    }
+    // Still on the row: no second round.
+    wait(cx, HOLD * 4);
+    assert!(near(cx, 1. / 2.));
+}
+
+#[gpui_kit::test]
+fn snap_cycle_goes_back_when_left(cx: &mut TestAppContext) {
+    let (row, cx) = cycle(cx, false);
+    let slide = motion(cx).slide;
+    play(&row, true, cx);
+    // Past before it began.
+    wait(cx, PAUSE / 2);
+    play(&row, false, cx);
+    wait(cx, PAUSE);
+    assert!(near(cx, 1. / 2.));
+
+    play(&row, true, cx);
+    wait(cx, PAUSE);
+    wait(cx, slide);
+    assert!(near(cx, 1. / 3.));
+    play(&row, false, cx);
+    wait(cx, slide);
+    assert!(near(cx, 1. / 2.));
+    wait(cx, HOLD * 2);
+    assert!(near(cx, 1. / 2.));
+}
+
+#[gpui_kit::test]
+fn snap_cycle_steps_at_once_with_reduce_motion(cx: &mut TestAppContext) {
+    let (row, cx) = cycle(cx, true);
+    play(&row, true, cx);
+    for (time, size) in [(PAUSE, 1. / 3.), (HOLD, 2. / 3.), (HOLD, 1. / 2.)] {
+        wait(cx, time);
+        assert!(near(cx, size), "{size}");
+    }
 }

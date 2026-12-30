@@ -173,7 +173,7 @@ impl Default for Spacing {
             lg: px(16.),
             xl: px(24.),
             xxl: px(32.),
-            margin: px(36.),
+            margin: px(20.),
         }
     }
 }

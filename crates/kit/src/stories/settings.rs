@@ -8,7 +8,7 @@ use gpui_kit::{
 use super::{Page, Story};
 use crate::{
     ActiveTheme as _, Button, ButtonSize, Direction, DisplayMove, Icon, Key, Keycap, MiniScreen,
-    Popover, Region, Status, StatusDot, Theme, Toggle,
+    Popover, Region, SnapCycle, Status, StatusDot, Theme, Toggle,
 };
 
 pub(super) fn page() -> Page {
@@ -49,25 +49,18 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
         );
     let rows = [
         (
-            MiniScreen::new()
-                .accent(t.colors.gold)
-                .region(Region::new(0., 0., 0.5, 1.))
-                .ghost(Region::new(0., 0., 2. / 3., 1.))
-                .into_any_element(),
+            SnapCycle::new("left", Direction::Left).into_any_element(),
             "Left half",
-            Some("Press again for ⅓, ⅔"),
             Key::LEFT,
         ),
         (
             MiniScreen::new().region(Region::FULL).into_any_element(),
             "Maximise",
-            None,
             Key::SPACE,
         ),
         (
             DisplayMove::new(Direction::Right).into_any_element(),
             "Next display",
-            None,
             Key::char(']'),
         ),
     ];
@@ -93,19 +86,13 @@ fn render(window: &mut Window, cx: &mut App) -> AnyElement {
         .children(
             rows.into_iter()
                 .enumerate()
-                .map(|(ix, (drawing, name, note, key))| {
+                .map(|(ix, (drawing, name, key))| {
                     div()
                         .flex()
                         .items_center()
                         .gap(t.space.md)
                         .child(drawing)
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(t.text.body)
-                                .child(name)
-                                .children(note.map(|note| muted(note, t))),
-                        )
+                        .child(div().flex_1().text_size(t.text.body).child(name))
                         .child(
                             div()
                                 .flex()

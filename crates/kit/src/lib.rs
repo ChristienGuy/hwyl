@@ -14,6 +14,7 @@ mod motion_tests;
 mod popover;
 mod segmented;
 mod shortcut;
+mod snap_cycle;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
 mod status_dot;
@@ -31,6 +32,7 @@ pub use mini_screen::{Direction, DisplayMove, MiniScreen, Region};
 pub use popover::Popover;
 pub use segmented::Segmented;
 pub use shortcut::Shortcut;
+pub use snap_cycle::SnapCycle;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
 pub use toast::{Toast, dismiss_toast, show_toast, show_toast_then};

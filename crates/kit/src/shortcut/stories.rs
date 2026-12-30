@@ -51,6 +51,24 @@ pub(crate) fn page() -> Page {
                 .child(Keycap::record("record")),
         },
     ))
+    .child(Story::new(
+        "Own focus handle",
+        example! { |window, cx|
+            {
+                // Something else in the row can answer to the shortcut's focus.
+                let focus = window.use_state(cx, |_, cx| cx.focus_handle()).read(cx).clone();
+                let focused = focus.is_focused(window) && window.last_input_was_keyboard();
+                div().flex().items_center().gap(px(8.))
+                    .child(if focused { "Focused" } else { "Tab to it" })
+                    .child(
+                        Shortcut::new("focus")
+                            .label("Left half shortcut")
+                            .focus_handle(focus)
+                            .child(Keycap::hyper("focus-hyper")),
+                    )
+            },
+        },
+    ))
     .child(
         States::new(&[State::Default, State::Hover, State::Focus])
             .row("Keys", |_| {

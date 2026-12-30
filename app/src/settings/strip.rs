@@ -11,27 +11,45 @@ use kit::{ActiveTheme, Button, Keycap, Status, StatusDot, Theme};
 use super::Settings;
 use super::shortcuts::key;
 use super::status::{Strip, quit_and_reopen};
-use super::view::column;
+use super::view::{column, muted};
 use crate::catalog::ACTIONS;
 use crate::config::Config;
 use crate::readiness::Permission;
 
-/// Row height in the strip.
-const STRIP_ROW: Pixels = px(40.);
+/// Height of a row that says what is wrong, on two lines.
+const TROUBLE_ROW: Pixels = px(46.);
+/// Around those rows, and the box's edge.
+const TROUBLE_PAD: Pixels = px(3.);
+const TROUBLE_EDGE: Pixels = px(1.);
+/// Height of the line that says shortcuts are on.
+const READY_ROW: Pixels = px(40.);
+/// What comes before the key to try.
+const TRY: &str = "hold Caps Lock and press";
 /// A status dot's width, for a row without one.
 const DOT: Pixels = px(13.);
 
-/// "**What** — why", on one line and read out as one: GPUI keeps plain text
-/// from screen readers.
+/// The height of [`Settings::notice`].
+pub(super) fn height(strip: &Strip) -> Pixels {
+    let trouble = |rows: usize| TROUBLE_ROW * rows as f32 + (TROUBLE_PAD + TROUBLE_EDGE) * 2.;
+    match strip {
+        Strip::Missing {
+            permissions,
+            reopen,
+        } => trouble(permissions.len() + usize::from(*reopen)),
+        Strip::Failed => trouble(1),
+        Strip::Ready => READY_ROW,
+    }
+}
+
+/// What a screen reader finds as "what — why": GPUI keeps plain text from it.
 fn sentence(
     id: impl Into<ElementId>,
     what: &'static str,
     why: Option<&'static str>,
     t: &Theme,
 ) -> Stateful<Div> {
-    let why = why.map(|why| format!("— {why}"));
-    let read = match &why {
-        Some(why) => format!("{what} {why}"),
+    let read = match why {
+        Some(why) => format!("{what} — {why}"),
         None => what.to_owned(),
     };
     div()
@@ -39,12 +57,17 @@ fn sentence(
         .role(Role::Label)
         // Like a keycap: macOS reads a label's value.
         .aria_value(read)
-        .flex()
-        .items_baseline()
-        .gap(t.space.xs)
         .text_size(t.text.label)
         .child(div().font_weight(FontWeight::MEDIUM).child(what))
-        .children(why.map(|why| div().text_color(t.colors.text_muted).child(why)))
+}
+
+/// `why` as a line of its own: "Needed to see Caps Lock".
+fn capitalised(why: &str) -> String {
+    let mut chars = why.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// The strip's box: something is wrong.
@@ -52,11 +75,11 @@ fn trouble(t: &Theme) -> Div {
     let red = t.colors.red;
     column()
         .flex_none()
-        .py(px(3.))
+        .py(TROUBLE_PAD)
         .pl(t.space.md)
         .pr(px(9.))
         .rounded(t.radius.lg)
-        .border_1()
+        .border(TROUBLE_EDGE)
         .border_color(red.opacity(0.28))
         .bg(red.opacity(if t.mode.is_dark() { 0.10 } else { 0.06 }))
 }
@@ -73,12 +96,18 @@ fn trouble_row(
         .flex()
         .items_center()
         .gap(t.space.md)
-        .h(STRIP_ROW)
+        .h(TROUBLE_ROW)
         .child(match status {
             Some(status) => StatusDot::new((id, 0usize), status).into_any_element(),
             None => div().w(DOT).into_any_element(),
         })
-        .child(sentence(id, what, Some(why), t).flex_1().min_w_0())
+        .child(
+            sentence(id, what, Some(why), t)
+                .flex_1()
+                .min_w_0()
+                .line_height(px(17.))
+                .child(muted(capitalised(why), t).line_height(px(15.))),
+        )
         .child(button)
 }
 
@@ -142,14 +171,18 @@ fn ready(config: &Config, t: &Theme) -> Div {
         .flex_none()
         .items_center()
         .gap(t.space.sm)
-        .h(STRIP_ROW)
+        .h(READY_ROW)
         .child(StatusDot::new("ready-dot", Status::Ok))
-        .child(sentence(
-            "ready",
-            "Shortcuts are on",
-            first.map(|_| "hold Caps Lock and press"),
-            t,
-        ))
+        .child(
+            sentence("ready", "Shortcuts are on", first.map(|_| TRY), t)
+                .flex()
+                .gap(t.space.xs)
+                .children(first.map(|_| {
+                    div()
+                        .text_color(t.colors.text_muted)
+                        .child(format!("— {TRY}"))
+                })),
+        )
         .children(first.map(|bound| Keycap::new("try", key(bound))))
 }
 
