@@ -411,7 +411,7 @@ pub mod app_tests {
                 let mut answers = hear.take();
                 answers.push(now(cx).clone());
                 hear.set(answers);
-            })
+            });
         });
         heard
     }

@@ -201,7 +201,7 @@ impl RenderOnce for Segmented {
                                     clicked.update(cx, |fill, _| {
                                         fill.clicked = pointer.then_some(i);
                                     });
-                                    f(i, w, cx)
+                                    f(i, w, cx);
                                 })
                             })
                             .px(px(9.))

@@ -7,3 +7,12 @@
 - Changing the settings window or onboarding: run `just settings-check`. Look at each new picture before `just settings-accept`.
 - Commands are in `justfile`, building in `CONTRIBUTING.md`, signing, icons, config and updates in `docs/development.md`, releases in `docs/releasing.md`.
 - `README.md`, `CONTRIBUTING.md` and `SECURITY.md` are in the maintainer's voice: first person, casual, full sentences. Leave rare cases out of them; they go in `docs/`.
+
+## Rust
+
+- `cargo test --workspace` runs every Rust test: none behind a feature. A fake that the pictures need too is `#[cfg(any(test, feature = "snapshot"))]`.
+- Two fields that must agree are one field, or an enum.
+- Outside tests: `expect("why it can't fail")`, never `unwrap`. A lint that is wrong here: `#[expect(lint, reason = "…")]`.
+- Errors: an enum in `platform`, `anyhow` in `app`. Add a variant only if someone matches on it.
+- A test checks behaviour. It never restates a constant or a table.
+- Removing a feature: also remove what only it used, in every crate and `Cargo.toml`.

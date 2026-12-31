@@ -89,16 +89,16 @@ impl Layer {
         // Every change of focus into, out of or within the host.
         let _focus_watch = [
             cx.on_focus_in(&focus, window, |this, window, cx| {
-                this.sync_focus(window, cx)
+                this.sync_focus(window, cx);
             }),
             cx.on_focus_out(&focus, window, |this, _, window, cx| {
-                this.sync_focus(window, cx)
+                this.sync_focus(window, cx);
             }),
             cx.on_focus(&focus, window, |this, window, cx| {
-                this.sync_focus(window, cx)
+                this.sync_focus(window, cx);
             }),
             cx.on_blur(&focus, window, |this, window, cx| {
-                this.sync_focus(window, cx)
+                this.sync_focus(window, cx);
             }),
         ];
         Self {

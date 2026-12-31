@@ -10,6 +10,12 @@
 //! just stories-accept           # keep the new renders
 //! ```
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command-line tool"
+)]
+
 mod shell;
 mod snapshots;
 

@@ -417,7 +417,7 @@ impl HyperTap {
                     thread_enabled,
                     thread_beats,
                     tx,
-                )
+                );
             })
             .map_err(|_| Error::ThreadDied)?;
         match rx.recv() {
@@ -466,7 +466,7 @@ impl HyperTap {
             self.stop.store(true, Ordering::SeqCst);
             self.run_loop.0.stop();
             if !join_within(thread, &self.ended, STOP_TIMEOUT) {
-                eprintln!("hwyl: the key tap's thread is stuck; leaving it behind");
+                log::error!("the key tap's thread is stuck; leaving it behind");
             }
         }
     }
@@ -525,7 +525,7 @@ fn run_tap(
             CGEventTapOptions::Default,
             mask,
             Some(tap_callback),
-            &*ctx as *const Ctx as *mut c_void,
+            &raw const *ctx as *mut c_void,
         )
     };
     let Some(port) = port else {

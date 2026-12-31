@@ -66,8 +66,7 @@ fn capitalised(why: &str) -> String {
     let mut chars = why.chars();
     chars
         .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
+        .map_or_default(|first| first.to_uppercase().chain(chars).collect())
 }
 
 /// The strip's box: something is wrong.

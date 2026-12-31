@@ -496,10 +496,7 @@ fn path_ends(path: &syn::Path) -> Option<(String, String)> {
 }
 
 fn last(path: &syn::Path) -> String {
-    path.segments
-        .last()
-        .map(|s| s.ident.to_string())
-        .unwrap_or_default()
+    path.segments.last().map_or_default(|s| s.ident.to_string())
 }
 
 fn type_name(ty: &Type) -> Option<String> {

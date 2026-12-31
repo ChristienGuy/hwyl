@@ -44,7 +44,7 @@ fn show(cx: &mut VisualTestContext, text: &'static str) {
     cx.update(|window, cx| {
         show_toast(window, cx, move || {
             Toast::new(text).child(div().debug_selector(move || text.into()).child(text))
-        })
+        });
     });
     cx.run_until_parked();
 }
@@ -165,7 +165,7 @@ fn its_action_runs_and_closes_it(cx: &mut TestAppContext) {
             Toast::new("moved")
                 .child("Moved")
                 .action("Undo", |_, _| UNDONE.set(UNDONE.get() + 1))
-        })
+        });
     });
     wait(cx, Duration::from_millis(1));
     let button = cx.debug_bounds("button-fill").expect("an action");
@@ -187,7 +187,7 @@ fn says_when_it_has_gone_but_not_when_replaced(cx: &mut TestAppContext) {
                 cx,
                 || Toast::new("moved").child("Moved").action("Undo", |_, _| {}),
                 move |_| gone.set(gone.get() + 1),
-            )
+            );
         });
         wait(cx, Duration::from_millis(1));
     };
@@ -214,7 +214,7 @@ fn focus_on_its_action_holds_it_open(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         show_toast(window, cx, || {
             Toast::new("moved").child("Moved").action("Undo", |_, _| {})
-        })
+        });
     });
     wait(cx, Duration::from_secs(1));
     // Tab reaches the action.
@@ -267,7 +267,7 @@ fn the_next_one_is_not_held_by_the_last(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         show_toast(window, cx, || {
             Toast::new("moved").child("Moved").action("Undo", |_, _| {})
-        })
+        });
     });
     wait(cx, Duration::from_secs(1));
     cx.update(|window, cx| window.focus_next(cx));
@@ -291,7 +291,7 @@ fn clicks_as_it_fades(cx: &mut TestAppContext, leave: fn(&mut VisualTestContext)
             Toast::new("failed")
                 .child("Update failed")
                 .action("Download", move |_, _| clicks.set(clicks.get() + 1))
-        })
+        });
     });
     wait(cx, Duration::from_secs(1));
     let button = cx.debug_bounds("button-fill").expect("an action").center();

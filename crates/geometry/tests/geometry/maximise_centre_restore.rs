@@ -1,6 +1,4 @@
-mod common;
-
-use common::*;
+use crate::common::*;
 use geometry::{Action::*, Rect, SnapState, plan};
 
 #[test]

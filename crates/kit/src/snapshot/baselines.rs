@@ -1,5 +1,7 @@
 //! Pictures compared pixel for pixel with committed PNGs.
 
+#![expect(clippy::print_stdout, reason = "`--check` and `--accept` answer here")]
+
 use std::{
     collections::BTreeSet,
     fs,

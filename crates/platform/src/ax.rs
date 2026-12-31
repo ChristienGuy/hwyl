@@ -137,7 +137,7 @@ pub fn focused_window() -> Result<Window, Error> {
     })?;
     let mut pid = 0;
     // SAFETY: live element, valid out pointer.
-    let code = unsafe { AXUIElementGetPid(&app, &mut pid) };
+    let code = unsafe { AXUIElementGetPid(&app, &raw mut pid) };
     check("AXUIElementGetPid", code)?;
     Ok(Window { element, app, pid })
 }
@@ -146,7 +146,7 @@ impl Window {
     pub fn key(&self) -> WindowKey {
         let mut wid = 0u32;
         // SAFETY: live element, valid out pointer.
-        let code = unsafe { _AXUIElementGetWindow(&self.element, &mut wid) };
+        let code = unsafe { _AXUIElementGetWindow(&self.element, &raw mut wid) };
         let id = if code == K_AX_ERROR_SUCCESS && wid != 0 {
             u64::from(wid)
         } else {
@@ -273,7 +273,7 @@ fn copy_attr(element: &CFType, attr: &'static str) -> Result<CFRetained<CFType>,
     let name = CFString::from_static_str(attr);
     let mut out: *const CFType = null();
     // SAFETY: live element, valid out pointer.
-    let code = unsafe { AXUIElementCopyAttributeValue(element, &name, &mut out) };
+    let code = unsafe { AXUIElementCopyAttributeValue(element, &name, &raw mut out) };
     if code != K_AX_ERROR_SUCCESS {
         return Err(code);
     }
