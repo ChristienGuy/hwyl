@@ -31,7 +31,7 @@ fn main() {
     // Pictures instead of the app.
     #[cfg(feature = "snapshot")]
     #[expect(clippy::print_stderr, reason = "a command's answer")]
-    if let Some(done) = pictures::command() {
+    if let Some(done) = pictures::command(&[settings::shots, onboarding::shots]) {
         if let Err(err) = done {
             eprintln!("{err:#}");
             std::process::exit(1);
