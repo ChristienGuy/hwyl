@@ -31,6 +31,7 @@ futures = "0.3"
 anyhow = "1"
 log = "0.4"
 env_logger = "0.11"
+syn = { version = "2", features = ["full", "visit"] }
 
 # `just lint` makes each an error.
 [workspace.lints.rust]
@@ -38,6 +39,10 @@ non_ascii_idents = "warn"
 trivial_numeric_casts = "warn"
 unused_lifetimes = "warn"
 unused_qualifications = "warn"
+
+[workspace.lints.rustdoc]
+# Read here, with `--document-private-items`: nothing is published.
+private_intra_doc_links = "allow"
 
 [workspace.lints.clippy]
 allow_attributes = "warn"

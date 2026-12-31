@@ -1,7 +1,7 @@
 //! Pure window-layout maths for Hwyl: no macOS dependencies.
 //!
 //! Given an [`Action`], a window's frame, the connected [`Display`]s and what
-//! Hwyl remembers about the window ([`LastSnap`]), [`plan`] returns where the
+//! Hwyl remembers about the window ([`LastSnap`]), [`plan()`] returns where the
 //! window should go.
 //!
 //! # Coordinates
@@ -13,7 +13,7 @@
 //!   a display above main might have `frame.y == -1080`.
 //! - A [`Rect`]'s `x`/`y` is its top-left corner.
 //!
-//! Frames returned by [`plan`] are whole points: each edge is rounded, not
+//! Frames returned by [`plan()`] are whole points: each edge is rounded, not
 //! each size, so neighbouring snaps share an edge with no 1pt seam.
 
 #![warn(missing_docs)]

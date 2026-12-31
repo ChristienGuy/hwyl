@@ -1,22 +1,11 @@
-//! Pictures of the settings window, and of onboarding, which it starts as
-//! (`--features snapshot`): a list of states, each drawn with no window on screen and compared with its PNGs in
-//! `app/screenshots/`.
-//!
-//! ```sh
-//! just settings-check    # every state against its pictures
-//! just settings-accept   # keep the new renders
-//! ```
-//!
-//! A state says everything its picture shows, and is drawn in an app of its
-//! own, so nothing is left over from another. Nothing is read from this Mac but
-//! its fonts and keyboard layout.
+//! The settings window's pictures, a list of states: see `pictures.rs`.
 
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result};
 use geometry::Action;
 use gpui_kit::{App, AppContext as _, size};
-use kit::snapshot::{Baselines, RgbaImage, Shot, Windowless};
+use kit::snapshot::{RgbaImage, Shot, Windowless};
 use kit::{Mode, Theme};
 use platform::keys::KeyCode;
 use platform::login_item;
@@ -29,12 +18,6 @@ use super::view;
 use crate::config;
 use crate::readiness::{self, Off, Permission, Readiness};
 use crate::updates;
-
-const BASELINES: Baselines = Baselines {
-    name: "settings",
-    folder: concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots"),
-    ours: |name| name.ends_with(".png"),
-};
 
 /// Nothing can be written here, so no state can reach the real config.
 const NO_CONFIG: &str = "/dev/null/config.toml";
@@ -290,7 +273,7 @@ impl State {
 }
 
 /// Every state's pictures, by file name.
-fn shots() -> Result<Vec<Shot>> {
+pub fn shots() -> Result<Vec<Shot>> {
     let mut shots = Vec::new();
     for state in states() {
         for &(suffix, mode) in state.modes {
@@ -300,25 +283,4 @@ fn shots() -> Result<Vec<Shot>> {
         }
     }
     Ok(shots)
-}
-
-/// Runs `--settings-check` or `--settings-accept`, if asked to. The app itself
-/// must not start then.
-pub fn command() -> Option<Result<()>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let run = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--settings-check"] => Baselines::check,
-        ["--settings-accept"] => Baselines::accept,
-        ref args if args.contains(&"--settings-check") || args.contains(&"--settings-accept") => {
-            let why = "--settings-check and --settings-accept take no other arguments";
-            return Some(Err(anyhow!(why)));
-        }
-        _ => return None,
-    };
-    let all = || {
-        let mut all = shots()?;
-        all.extend(crate::onboarding::shots()?);
-        run(&BASELINES, &all)
-    };
-    Some(all())
 }

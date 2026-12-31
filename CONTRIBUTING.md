@@ -21,7 +21,7 @@ Quit your normal copy of Hwyl first, or the two of them will fight over Caps Loc
 
 ## Before you open a PR
 
-Run `just test` and `just lint`. GitHub runs them too.
+Run `just test` and `just lint`. GitHub runs them too. Linting needs a few more tools: `brew install cargo-shear shellcheck actionlint`.
 
 If you've changed how something looks, read [DESIGN.md](DESIGN.md) first. It has the reasons things look the way they do, and the ideas that didn't make it. Then run `just settings-check` and `just stories-check` to compare your changes with the saved screenshots. GitHub doesn't run those two.
 

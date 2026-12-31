@@ -4,8 +4,8 @@
 //! tests, storybook and `just bundle`.
 //! It is loaded when the app runs, so nothing here needs it to build.
 //!
-//! What to do when is the pure `State`; `Driver` is Sparkle's side of it. Every check goes
-//! through Sparkle's silent path: it asks `State::found` whether to go on, downloads, checks the
+//! What to do when is the pure [`State`]; `Driver` is Sparkle's side of it. Every check goes
+//! through Sparkle's silent path: it asks [`State::found`] whether to go on, downloads, checks the
 //! signatures, unpacks, and hands over a block that quits, replaces and reopens the app.
 //!
 //! The app quits as from its menu: Sparkle sends the quit Apple event and waits for as long as

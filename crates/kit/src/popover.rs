@@ -31,7 +31,7 @@ type ChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 /// goes back to the button when it closes. It takes the button's name for
 /// screen readers. The window's root view must be a `gpui_kit::base::Root`.
 ///
-/// ```ignore
+/// ```text
 /// Popover::new("app", Button::icon("app-button", "App settings").child(Icon::sliders()))
 ///     .open(open)
 ///     .on_open_change(|open, _, cx| …)

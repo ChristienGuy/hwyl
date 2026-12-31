@@ -8,6 +8,8 @@ mod config;
 mod guide;
 mod hyper;
 mod onboarding;
+#[cfg(feature = "snapshot")]
+mod pictures;
 mod readiness;
 mod settings;
 mod setup;
@@ -26,10 +28,10 @@ fn main() {
         env_logger::Env::default().default_filter_or("hwyl=info,platform=info,kit=info"),
     )
     .init();
-    // Pictures of the settings window instead of the app.
+    // Pictures instead of the app.
     #[cfg(feature = "snapshot")]
     #[expect(clippy::print_stderr, reason = "a command's answer")]
-    if let Some(done) = settings::snapshot_command() {
+    if let Some(done) = pictures::command() {
         if let Err(err) = done {
             eprintln!("{err:#}");
             std::process::exit(1);

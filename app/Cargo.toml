@@ -30,6 +30,11 @@ serde_json = "1"
 # Test windows with simulated input.
 gpui-kit = { workspace = true, features = ["test-support"] }
 
+# They read the source, to check how it hangs together.
+proc-macro2 = "1"
+quote = "1"
+syn.workspace = true
+
 [features]
 # Pictures of the settings window and onboarding: `just settings-check`.
 snapshot = ["gpui-kit/test-support", "kit/snapshot"]

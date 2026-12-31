@@ -38,7 +38,7 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
           rustup component add clippy rustfmt
-          brew install just
+          brew install just cargo-shear shellcheck actionlint
           rustc --version > rust-version
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

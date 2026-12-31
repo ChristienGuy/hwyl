@@ -222,7 +222,7 @@ impl RenderOnce for MiniScreen {
     }
 }
 
-/// Which way a [`DisplayMove`](crate::DisplayMove) goes, or the side a
+/// Which way a [`DisplayMove`] goes, or the side a
 /// [`SnapCycle`](crate::SnapCycle) snaps to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
