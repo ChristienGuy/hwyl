@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use geometry::Fraction;
 use gpui_kit::base::{Transition, transition};
 use gpui_kit::{
     App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, RenderOnce,
@@ -17,9 +18,8 @@ use crate::{
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
 
-/// How much of the screen each press gives, in order. The next one is the
-/// first again.
-pub(crate) const SIZES: [f32; 3] = [1. / 2., 1. / 3., 2. / 3.];
+/// What the first press gives.
+const FIRST: Fraction = Fraction::ALL[0];
 
 const DOT: Pixels = px(4.);
 /// From the screen to the dots.
@@ -61,29 +61,31 @@ impl SnapCycle {
     }
 }
 
-#[derive(Default)]
 struct Round {
     playing: bool,
-    /// Into [`SIZES`].
-    step: usize,
+    shown: Fraction,
     _steps: Option<Task<()>>,
 }
 
-/// Which of [`SIZES`] to show.
-fn step(id: ElementId, playing: bool, window: &mut Window, cx: &mut App) -> usize {
-    let round = window.use_keyed_state((id, "round"), cx, |_, _| Round::default());
+/// Which size to show.
+fn shown(id: ElementId, playing: bool, window: &mut Window, cx: &mut App) -> Fraction {
+    let round = window.use_keyed_state((id, "round"), cx, |_, _| Round {
+        playing: false,
+        shown: FIRST,
+        _steps: None,
+    });
     round.update(cx, |round, cx| {
         if round.playing != playing {
             round.playing = playing;
-            round.step = 0;
+            round.shown = FIRST;
             round._steps = playing.then(|| {
                 cx.spawn(async move |this, cx| {
                     let mut wait = PAUSE;
-                    for step in [1, 2, 0] {
+                    for _ in Fraction::ALL {
                         cx.background_executor().timer(wait).await;
                         wait = HOLD;
                         let shown = this.update(cx, |round, cx| {
-                            round.step = step;
+                            round.shown = round.shown.next();
                             cx.notify();
                         });
                         if shown.is_err() {
@@ -93,7 +95,7 @@ fn step(id: ElementId, playing: bool, window: &mut Window, cx: &mut App) -> usiz
                 })
             });
         }
-        round.step
+        round.shown
     })
 }
 
@@ -116,11 +118,11 @@ fn edge(side: Direction, size: f32) -> f32 {
 
 impl RenderOnce for SnapCycle {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let step = step(self.id.clone(), self.playing, window, cx);
+        let shown = shown(self.id.clone(), self.playing, window, cx);
         let slide = Transition::new(cx.theme().motion.slide);
         let size: f32 = transition(
             ElementId::from((self.id.clone(), "size")),
-            SIZES[step],
+            shown.value() as f32,
             slide,
             window,
             cx,
@@ -128,23 +130,28 @@ impl RenderOnce for SnapCycle {
         let c = cx.theme().colors;
         let side = self.side;
         let across = inner(ROW_SIZE);
+        let [_, again @ ..] = Fraction::ALL.map(|size| size.to_string());
         div()
             .id(self.id)
             .role(Role::Label)
             // Like a keycap: macOS reads a label's value.
-            .aria_value("Press again for ⅓, ⅔")
+            .aria_value(format!("Press again for {}", again.join(", ")))
             .relative()
             .flex_none()
             .child(MiniScreen::new().accent(c.gold).region(region(side, size)))
-            .children(SIZES.iter().enumerate().map(|(ix, &size)| {
+            .children(Fraction::ALL.into_iter().enumerate().map(|(ix, size)| {
                 div()
                     .debug_selector(move || format!("snap-dot-{ix}"))
                     .absolute()
                     .top(ROW_SIZE.height + DOT_GAP)
-                    .left(across.x + across.width * edge(side, size) - DOT / 2.)
+                    .left(across.x + across.width * edge(side, size.value() as f32) - DOT / 2.)
                     .size(DOT)
                     .rounded_full()
-                    .bg(if ix == step { c.gold } else { c.border_strong })
+                    .bg(if size == shown {
+                        c.gold
+                    } else {
+                        c.border_strong
+                    })
             }))
     }
 }

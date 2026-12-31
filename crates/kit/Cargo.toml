@@ -10,6 +10,7 @@ description = "Hwyl's own copy-in GPUI components on gpui-base."
 workspace = true
 
 [dependencies]
+geometry.workspace = true
 log.workspace = true
 gpui-kit.workspace = true
 smallvec = "1"

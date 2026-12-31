@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::{Display, Rect, display_for};
 
 /// How far (in points) each edge of a window may drift from the frame Hwyl
@@ -45,6 +47,17 @@ impl Fraction {
             Fraction::Third => 1.0 / 3.0,
             Fraction::TwoThirds => 2.0 / 3.0,
         }
+    }
+}
+
+/// As people read it: `½`.
+impl fmt::Display for Fraction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Fraction::Half => "½",
+            Fraction::Third => "⅓",
+            Fraction::TwoThirds => "⅔",
+        })
     }
 }
 
