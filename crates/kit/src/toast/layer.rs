@@ -31,6 +31,7 @@ type Gone = Box<dyn FnOnce(&mut App)>;
 
 struct Shown {
     build: Rc<dyn Fn() -> Toast>,
+    /// Until it was called.
     gone: Option<Gone>,
     /// Tells one toast's motion from the one it replaced.
     serial: usize,
@@ -110,16 +111,11 @@ impl Layer {
         }
     }
 
-    pub fn show(
-        &mut self,
-        build: Rc<dyn Fn() -> Toast>,
-        gone: Option<Gone>,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn show(&mut self, build: Rc<dyn Fn() -> Toast>, gone: Gone, cx: &mut Context<Self>) {
         self.serial += 1;
         self.shown = Some(Shown {
             build,
-            gone,
+            gone: Some(gone),
             serial: self.serial,
             // The pointer may be where the old one was; the next move says.
             hovered: false,

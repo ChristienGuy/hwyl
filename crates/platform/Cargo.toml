@@ -27,7 +27,6 @@ objc2-foundation = { workspace = true, features = [
     "NSString",
     "NSTimer",
     "NSURLRequest",
-    "NSValue",
 ] }
 objc2-app-kit = { workspace = true, features = ["NSScreen", "NSGraphics", "NSWorkspace", "NSRunningApplication"] }
 objc2-core-foundation = { workspace = true, features = [

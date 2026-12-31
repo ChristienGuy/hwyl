@@ -1,12 +1,12 @@
 use crate::common::*;
-use geometry::{Action::*, Display, DisplayId, Fraction, LastSnap, Rect, Side, SnapState, plan};
+use geometry::{Action::*, Display, Fraction, LastSnap, Rect, Side, SnapState, plan};
 
 #[test]
 fn first_snap_left_is_half_and_remembers_pre_snap_frame() {
     let ds = three_displays();
     let p = plan(SnapLeft, free_window(), &ds, None, 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 960.0, 1055.0));
-    assert_eq!(p.display, MAIN);
+    assert_eq!(display_of(&p), main_display());
     assert_eq!(
         p.next_last,
         Some(LastSnap {
@@ -144,7 +144,7 @@ fn snaps_on_negative_origin_display() {
         plans[1].target_frame,
         Rect::new(-1440.0, -200.0, 480.0, 900.0)
     );
-    assert_eq!(plans[0].display, LEFT);
+    assert_eq!(display_of(&plans[0]), left_display());
     let plans = run(&[SnapRight, SnapRight], w, &ds, 0.0);
     assert_eq!(
         plans[1].target_frame,
@@ -164,7 +164,6 @@ fn snap_with_gap_insets_outer_edges_and_halves_interior_gap() {
 
 fn odd_display() -> Display {
     Display {
-        id: DisplayId(9),
         frame: Rect::new(0.0, 0.0, 1001.0, 801.0),
         visible_frame: Rect::new(0.0, 0.0, 1001.0, 801.0),
     }

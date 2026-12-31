@@ -69,11 +69,6 @@ impl Rect {
             && (self.right() - other.right()).abs() <= tolerance
             && (self.bottom() - other.bottom()).abs() <= tolerance
     }
-
-    /// The rect shrunk by `d` on every side.
-    pub fn inset(&self, d: f64) -> Rect {
-        Rect::new(self.x + d, self.y + d, self.w - 2.0 * d, self.h - 2.0 * d)
-    }
 }
 
 fn round_half_up(v: f64) -> f64 {

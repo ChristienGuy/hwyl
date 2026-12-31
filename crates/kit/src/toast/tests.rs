@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::layer::{BOTTOM, LIFETIME, RISE};
-use super::{Toast, dismiss_toast, show_toast, show_toast_then};
+use super::{Toast, dismiss_toast, show_toast};
 use crate::ActiveTheme as _;
 
 struct Stage;
@@ -42,9 +42,12 @@ fn wait(cx: &mut VisualTestContext, time: Duration) {
 
 fn show(cx: &mut VisualTestContext, text: &'static str) {
     cx.update(|window, cx| {
-        show_toast(window, cx, move || {
-            Toast::new(text).child(div().debug_selector(move || text.into()).child(text))
-        });
+        show_toast(
+            window,
+            cx,
+            move || Toast::new(text).child(div().debug_selector(move || text.into()).child(text)),
+            |_| {},
+        );
     });
     cx.run_until_parked();
 }
@@ -161,11 +164,16 @@ fn its_action_runs_and_closes_it(cx: &mut TestAppContext) {
     }
     let cx = stage(cx, true);
     cx.update(|window, cx| {
-        show_toast(window, cx, || {
-            Toast::new("moved")
-                .child("Moved")
-                .action("Undo", |_, _| UNDONE.set(UNDONE.get() + 1))
-        });
+        show_toast(
+            window,
+            cx,
+            || {
+                Toast::new("moved")
+                    .child("Moved")
+                    .action("Undo", |_, _| UNDONE.set(UNDONE.get() + 1))
+            },
+            |_| {},
+        );
     });
     wait(cx, Duration::from_millis(1));
     let button = cx.debug_bounds("button-fill").expect("an action");
@@ -182,7 +190,7 @@ fn says_when_it_has_gone_but_not_when_replaced(cx: &mut TestAppContext) {
     let show_counted = |cx: &mut VisualTestContext| {
         let gone = gone.clone();
         cx.update(|window, cx| {
-            show_toast_then(
+            show_toast(
                 window,
                 cx,
                 || Toast::new("moved").child("Moved").action("Undo", |_, _| {}),
@@ -212,9 +220,12 @@ fn focus_on_its_action_holds_it_open(cx: &mut TestAppContext) {
     let cx = stage(cx, false);
     let fade = fade(cx);
     cx.update(|window, cx| {
-        show_toast(window, cx, || {
-            Toast::new("moved").child("Moved").action("Undo", |_, _| {})
-        });
+        show_toast(
+            window,
+            cx,
+            || Toast::new("moved").child("Moved").action("Undo", |_, _| {}),
+            |_| {},
+        );
     });
     wait(cx, Duration::from_secs(1));
     // Tab reaches the action.
@@ -265,9 +276,12 @@ fn the_next_one_is_not_held_by_the_last(cx: &mut TestAppContext) {
     wait(cx, LIFETIME + fade);
     assert!(toast(cx).is_none(), "second held");
     cx.update(|window, cx| {
-        show_toast(window, cx, || {
-            Toast::new("moved").child("Moved").action("Undo", |_, _| {})
-        });
+        show_toast(
+            window,
+            cx,
+            || Toast::new("moved").child("Moved").action("Undo", |_, _| {}),
+            |_| {},
+        );
     });
     wait(cx, Duration::from_secs(1));
     cx.update(|window, cx| window.focus_next(cx));
@@ -286,12 +300,17 @@ fn clicks_as_it_fades(cx: &mut TestAppContext, leave: fn(&mut VisualTestContext)
     let clicks = Rc::new(Cell::new(0));
     let counted = clicks.clone();
     cx.update(|window, cx| {
-        show_toast(window, cx, move || {
-            let clicks = counted.clone();
-            Toast::new("failed")
-                .child("Update failed")
-                .action("Download", move |_, _| clicks.set(clicks.get() + 1))
-        });
+        show_toast(
+            window,
+            cx,
+            move || {
+                let clicks = counted.clone();
+                Toast::new("failed")
+                    .child("Update failed")
+                    .action("Download", move |_, _| clicks.set(clicks.get() + 1))
+            },
+            |_| {},
+        );
     });
     wait(cx, Duration::from_secs(1));
     let button = cx.debug_bounds("button-fill").expect("an action").center();

@@ -69,7 +69,7 @@ pub use crate::keys::KeyCode;
 pub const KVK_F18: u16 = 0x4F;
 
 /// `CGEventFlags` modifier bits Hyper adds.
-pub mod flags {
+mod flags {
     pub const SHIFT: u64 = 0x2_0000;
     pub const CONTROL: u64 = 0x4_0000;
     pub const ALTERNATE: u64 = 0x8_0000;
@@ -100,7 +100,7 @@ pub struct KeyEvent {
 
 impl KeyEvent {
     /// Whether [`decide`] reads [`KeyEvent::f18_down`] for this event in `state`.
-    pub fn needs_f18_state(&self, state: &State) -> bool {
+    fn needs_f18_state(&self, state: &State) -> bool {
         state.held && self.kind == EventKind::KeyDown && self.keycode != KVK_F18
     }
 }
@@ -236,7 +236,7 @@ impl State {
 }
 
 /// Pure tap logic: next state and what to do with `event`.
-pub fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdict) {
+fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdict) {
     let mut next = state;
     let kc = event.keycode;
     let with_hyper = Verdict::SetFlags(event.flags | flags::HYPER);

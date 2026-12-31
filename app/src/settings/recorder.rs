@@ -1,4 +1,4 @@
-//! Recording a shortcut (HELM-19): what each click and key does while a row
+//! Recording a shortcut: what each click and key does while a row
 //! records, and everything that follows from it: the file, the tap, the toast
 //! and the row's tint.
 //!
@@ -21,7 +21,7 @@ use platform::keys::KeyCode;
 use super::shortcuts::key;
 use super::toasts::{Toasts, not_saved};
 use crate::catalog;
-use crate::config::{self, Change, Config, default_key};
+use crate::config::{self, Change, Config};
 use crate::hyper::Recording;
 use crate::readiness::{self, Off};
 
@@ -93,7 +93,7 @@ impl Recorder {
     pub fn reset(&self, action: Action, cx: &mut App) {
         self.0.update(cx, |this, cx| {
             this.stop(cx);
-            this.assign(action, default_key(action), cx);
+            this.assign(action, catalog::info(action).default_key, cx);
         });
     }
 
@@ -554,7 +554,7 @@ mod tests {
         }
 
         fn row(&mut self, action: &str) -> Row {
-            let action = config::parse_action(action).unwrap();
+            let action = catalog::parse(action).unwrap();
             let recorder = self.recorder();
             self.cx.update(|_, cx| recorder.row(action, cx))
         }
@@ -563,7 +563,7 @@ mod tests {
         fn key(&mut self, action: &str) -> Option<KeyCode> {
             let config = self.cx.update(|_, cx| cx.global::<Config>().clone());
             assert_eq!(config::load(&self.file).unwrap(), config);
-            config.key_for(config::parse_action(action).unwrap())
+            config.key_for(catalog::parse(action).unwrap())
         }
 
         fn unsaved(&self) -> bool {

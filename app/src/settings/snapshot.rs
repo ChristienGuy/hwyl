@@ -10,8 +10,6 @@
 //! A state says everything its picture shows, and is drawn in an app of its
 //! own, so nothing is left over from another. Nothing is read from this Mac but
 //! its fonts and keyboard layout.
-//!
-//! Also `--login-item-probe`.
 
 use std::path::PathBuf;
 
@@ -324,27 +322,4 @@ pub fn command() -> Option<Result<()>> {
         run(&BASELINES, &all)
     };
     Some(all())
-}
-
-/// `--login-item-probe`: register then unregister the login item, logging
-/// each status, then quit. Run from the signed bundle only.
-pub fn probe_requested() -> bool {
-    std::env::args().any(|a| a == "--login-item-probe")
-}
-
-pub fn probe() {
-    let before = login_item::status();
-    log::info!("[probe] status before: {before:?}");
-    if before.is_on() {
-        // Don't unregister a login item someone set up for real.
-        log::warn!("[probe] already registered; leaving it alone");
-        return;
-    }
-    log::info!("[probe] register: {:?}", login_item::register());
-    log::info!("[probe] status after register: {:?}", login_item::status());
-    log::info!("[probe] unregister: {:?}", login_item::unregister());
-    log::info!(
-        "[probe] status after unregister: {:?}",
-        login_item::status()
-    );
 }

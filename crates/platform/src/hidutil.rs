@@ -11,34 +11,34 @@ use std::fmt;
 use std::process::Command;
 
 /// HID usage page 7 (keyboard), usage 0x39: Caps Lock.
-pub const CAPS_LOCK_USAGE: u64 = 0x7_0000_0039;
+const CAPS_LOCK_USAGE: u64 = 0x7_0000_0039;
 /// HID usage page 7 (keyboard), usage 0x6D: F18.
-pub const F18_USAGE: u64 = 0x7_0000_006D;
+const F18_USAGE: u64 = 0x7_0000_006D;
 
 const HIDUTIL: &str = "/usr/bin/hidutil";
 
 /// One `UserKeyMapping` entry: HID usage `src` sends `dst`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Mapping {
-    pub src: u64,
-    pub dst: u64,
+struct Mapping {
+    src: u64,
+    dst: u64,
 }
 
 /// Hwyl's entry: Caps Lock → F18.
-pub const CAPS_TO_F18: Mapping = Mapping {
+const CAPS_TO_F18: Mapping = Mapping {
     src: CAPS_LOCK_USAGE,
     dst: F18_USAGE,
 };
 
 /// One HID service's `UserKeyMapping`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
+struct Row {
     /// RegistryID; `None` for the bare value older systems print.
-    pub id: Option<u64>,
+    id: Option<u64>,
     /// hidutil printed `(null)`: the service holds no value. Some (sensors,
     /// trackpads) stay that way after a global `--set`.
-    pub null: bool,
-    pub mappings: Vec<Mapping>,
+    null: bool,
+    mappings: Vec<Mapping>,
 }
 
 /// Parse `hidutil property --get UserKeyMapping` output.
@@ -48,7 +48,7 @@ pub struct Row {
 /// `{ HIDKeyboardModifierMappingDst = …; HIDKeyboardModifierMappingSrc = …; }`
 /// spread over several lines. Older systems print a bare value: one row with
 /// no id.
-pub fn parse_rows(output: &str) -> Vec<Row> {
+fn parse_rows(output: &str) -> Vec<Row> {
     let mut rows: Vec<(Option<u64>, String)> = Vec::new();
     for line in output.lines() {
         let mut tokens = line.split_whitespace();
@@ -132,7 +132,7 @@ const MATCH_KEYS: [&str; 5] = [
 /// Parse `hidutil list --ndjson` into RegistryID → `--matching` JSON for that
 /// service, e.g. `{"VendorID":0,"ProductID":0,"LocationID":111,…}`. Device
 /// lines and services without `IORegistryEntryID` are skipped.
-pub fn parse_services(ndjson: &str) -> HashMap<u64, String> {
+fn parse_services(ndjson: &str) -> HashMap<u64, String> {
     ndjson
         .lines()
         .filter(|line| line.contains(r#""type":"service""#))
@@ -159,14 +159,14 @@ fn json_number(line: &str, key: &str) -> Option<u64> {
 /// One `hidutil property --set`: on every service (`matching: None`) or on
 /// those the `--matching` JSON selects.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Write {
-    pub matching: Option<String>,
-    pub mappings: Vec<Mapping>,
+struct Write {
+    matching: Option<String>,
+    mappings: Vec<Mapping>,
 }
 
 /// The mappings most services have, `(null)` counting as none; first seen
 /// wins a tie. A global write sets this.
-pub fn base(rows: &[Row]) -> Vec<Mapping> {
+fn base(rows: &[Row]) -> Vec<Mapping> {
     let mut counts: Vec<(&[Mapping], usize)> = Vec::new();
     for row in rows {
         match counts.iter_mut().find(|(l, _)| *l == &row.mappings[..]) {
@@ -190,7 +190,7 @@ fn outliers<'a>(rows: &'a [Row], base: &'a [Mapping]) -> impl Iterator<Item = &'
 
 /// Whether [`plan`] needs `services`: some service has its own mappings,
 /// e.g. a per-device remap set with `--matching`.
-pub fn needs_services(rows: &[Row]) -> bool {
+fn needs_services(rows: &[Row]) -> bool {
     outliers(rows, &base(rows)).next().is_some()
 }
 
@@ -203,7 +203,7 @@ pub fn needs_services(rows: &[Row]) -> bool {
 /// (hidutil can't tell them apart) gets `edit` of their merged entries.
 /// Services missing from `services` (unplugged since the read) are left
 /// alone. `(null)` services only get the global write.
-pub fn plan(
+fn plan(
     rows: &[Row],
     services: &HashMap<u64, String>,
     edit: impl Fn(&[Mapping]) -> Vec<Mapping>,
@@ -268,7 +268,7 @@ pub fn plan(
 
 /// `current` plus Caps Lock → F18. Any other Caps Lock mapping is dropped:
 /// two entries for one key would leave which one wins up to hidutil.
-pub fn with_caps(current: &[Mapping]) -> Vec<Mapping> {
+fn with_caps(current: &[Mapping]) -> Vec<Mapping> {
     let mut out: Vec<Mapping> = current
         .iter()
         .copied()
@@ -279,7 +279,7 @@ pub fn with_caps(current: &[Mapping]) -> Vec<Mapping> {
 }
 
 /// `current` without Caps Lock → F18; everything else kept.
-pub fn without_caps(current: &[Mapping]) -> Vec<Mapping> {
+fn without_caps(current: &[Mapping]) -> Vec<Mapping> {
     current
         .iter()
         .copied()
@@ -289,7 +289,7 @@ pub fn without_caps(current: &[Mapping]) -> Vec<Mapping> {
 
 /// `{"UserKeyMapping":[…]}` for `hidutil property --set`. Decimal usages:
 /// hidutil's parser accepts them unambiguously, unlike hex.
-pub fn set_json(mappings: &[Mapping]) -> String {
+fn set_json(mappings: &[Mapping]) -> String {
     let entries: Vec<String> = mappings
         .iter()
         .map(|m| {
@@ -303,7 +303,7 @@ pub fn set_json(mappings: &[Mapping]) -> String {
 }
 
 /// Program and arguments for `hidutil property [--matching <m>] --set <json>`.
-pub fn command_args(write: &Write) -> (&'static str, Vec<String>) {
+fn command_args(write: &Write) -> (&'static str, Vec<String>) {
     let mut args = vec!["property".to_owned()];
     if let Some(matching) = &write.matching {
         args.extend(["--matching".to_owned(), matching.clone()]);
@@ -313,7 +313,7 @@ pub fn command_args(write: &Write) -> (&'static str, Vec<String>) {
 }
 
 /// Program and arguments for `hidutil property --get UserKeyMapping`.
-pub fn get_command_args() -> (&'static str, Vec<String>) {
+fn get_command_args() -> (&'static str, Vec<String>) {
     (
         HIDUTIL,
         vec!["property".into(), "--get".into(), "UserKeyMapping".into()],
@@ -321,7 +321,7 @@ pub fn get_command_args() -> (&'static str, Vec<String>) {
 }
 
 /// Program and arguments for `hidutil list --ndjson`.
-pub fn list_command_args() -> (&'static str, Vec<String>) {
+fn list_command_args() -> (&'static str, Vec<String>) {
     (HIDUTIL, vec!["list".into(), "--ndjson".into()])
 }
 

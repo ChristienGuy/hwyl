@@ -101,7 +101,7 @@ impl Driver {
         match self.turns.next(failed) {
             Some(Step::Show(build)) => {
                 let this = cx.weak_entity();
-                kit::show_toast_then(
+                kit::show_toast(
                     window,
                     cx,
                     move || build(),

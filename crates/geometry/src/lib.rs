@@ -22,9 +22,6 @@ mod display;
 mod plan;
 mod rect;
 
-pub use display::{Display, DisplayId, display_for};
-pub use plan::{
-    Action, Fraction, LastSnap, Plan, SAME_FRAME_TOLERANCE, Side, SnapState, display_row, plan,
-    reanchor,
-};
+pub use display::{Display, display_for};
+pub use plan::{Action, Fraction, LastSnap, Plan, Side, SnapState, plan, reanchor};
 pub use rect::Rect;

@@ -50,13 +50,13 @@ pub fn status() -> Status {
 }
 
 /// Register Hwyl to launch at login.
-pub fn register() -> Result<(), String> {
+fn register() -> Result<(), String> {
     // SAFETY: valid service object; error is returned, not thrown.
     unsafe { service().registerAndReturnError() }.map_err(|e| e.to_string())
 }
 
 /// Stop launching Hwyl at login.
-pub fn unregister() -> Result<(), String> {
+fn unregister() -> Result<(), String> {
     // SAFETY: valid service object; error is returned, not thrown.
     unsafe { service().unregisterAndReturnError() }.map_err(|e| e.to_string())
 }

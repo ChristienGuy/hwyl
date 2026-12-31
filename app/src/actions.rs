@@ -1,4 +1,4 @@
-//! Action loop (HELM-7): Hyper chord → bound action → AX window move.
+//! Action loop: Hyper chord → bound action → AX window move.
 //!
 //! Chords arrive on the tap thread and are forwarded over a channel to a GPUI
 //! foreground task; all AX calls run on the main thread, each capped by a
@@ -19,12 +19,12 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use geometry::{Action, LastSnap, Rect, SnapState};
 use gpui_kit::{App, AsyncApp, Global};
-use objc2::MainThreadMarker;
 use platform::ax::{self, WindowKey};
 use platform::displays;
 use platform::hyper::Chord;
 
-use crate::config::{self, Config};
+use crate::catalog;
+use crate::config::Config;
 use crate::readiness::{self, Permission};
 use crate::{onboarding, settings};
 
@@ -109,7 +109,7 @@ pub fn perform(action: Action, cx: &mut AsyncApp) {
         return;
     }
     let ours = cx.update(|cx| onboarding::in_front(cx));
-    let name = config::action_name(action);
+    let name = catalog::info(action).name;
     match run(action, cx) {
         Ok(outcome) => match outcome {
             Outcome::Paused => log::debug!("{name}: paused"),
@@ -139,11 +139,10 @@ fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
     if cx.update(|cx| readiness::now(cx).paused) {
         return Ok(Outcome::Paused);
     }
-    let mtm = MainThreadMarker::new().expect("actions run on the main thread");
     let window = ax::focused_window()?;
     let key = window.key();
     let before = window.frame()?;
-    let displays = displays::displays(mtm);
+    let displays = displays::displays();
     let (gap, last) = cx.update(|cx| {
         (
             cx.global::<Config>().gap,
@@ -203,7 +202,7 @@ pub fn parse_cli(args: &[String]) -> Option<Result<Vec<Action>, String>> {
     Some(
         list.split(',')
             .map(|name| {
-                config::parse_action(name.trim()).ok_or_else(|| format!("unknown action `{name}`"))
+                catalog::parse(name.trim()).ok_or_else(|| format!("unknown action `{name}`"))
             })
             .collect(),
     )

@@ -1,9 +1,9 @@
-use crate::{Display, DisplayId, Rect, display_for};
+use crate::{Display, Rect, display_for};
 
 /// How far (in points) each edge of a window may drift from the frame Hwyl
 /// set and still count as "untouched since Hwyl moved it". Absorbs AX
 /// rounding and apps that clamp their size to a step or minimum.
-pub const SAME_FRAME_TOLERANCE: f64 = 2.0;
+const SAME_FRAME_TOLERANCE: f64 = 2.0;
 
 /// Which edge of the display a snap is anchored to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -103,8 +103,6 @@ pub struct LastSnap {
 pub struct Plan {
     /// Frame to apply to the window, in whole points.
     pub target_frame: Rect,
-    /// Display the target frame is on.
-    pub display: DisplayId,
     /// What to remember for the window's next action (`None` after
     /// `Restore`, which ends the sequence).
     pub next_last: Option<LastSnap>,
@@ -114,7 +112,7 @@ pub struct Plan {
 ///
 /// `last` is what the previous [`Plan::next_last`] said for this window, if
 /// anything. It only counts while the window still sits at `last.frame`
-/// (within [`SAME_FRAME_TOLERANCE`]); otherwise the user has moved it and a
+/// (within 2 points); otherwise the user has moved it and a
 /// new sequence starts. `gap` is the inset in points from the visible frame's
 /// edges and between adjacent snapped windows.
 ///
@@ -146,7 +144,7 @@ pub fn plan(
         }
         Action::Maximise => (SnapState::Maximised, display),
         Action::Centre => (SnapState::Centred, display),
-        Action::Restore => return restore(current?, display, displays),
+        Action::Restore => return Some(restore(current?, display, displays)),
         Action::PrevDisplay | Action::NextDisplay => {
             let target = neighbour(display, displays, action == Action::NextDisplay)?;
             // A window still in Hwyl's layout keeps that layout on the new
@@ -165,7 +163,6 @@ pub fn plan(
     );
     Some(Plan {
         target_frame,
-        display: target.id,
         next_last: Some(LastSnap {
             frame: target_frame,
             restore_frame,
@@ -199,7 +196,7 @@ pub fn reanchor(state: SnapState, target: Rect, actual: Rect) -> Rect {
 
 /// Displays in the left→right row display moves walk: ordered by `frame.x`,
 /// then `frame.y`.
-pub fn display_row(displays: &[Display]) -> Vec<&Display> {
+fn display_row(displays: &[Display]) -> Vec<&Display> {
     let mut row: Vec<&Display> = displays.iter().collect();
     row.sort_by(|a, b| {
         a.frame
@@ -210,10 +207,10 @@ pub fn display_row(displays: &[Display]) -> Vec<&Display> {
     row
 }
 
-/// The display beside `from` in [`display_row`], or `None` past either end.
+/// The display beside `from`, one of `displays`, in [`display_row`], or `None` past either end.
 fn neighbour<'a>(from: &Display, displays: &'a [Display], next: bool) -> Option<&'a Display> {
     let row = display_row(displays);
-    let i = row.iter().position(|d| d.id == from.id)?;
+    let i = row.iter().position(|&d| std::ptr::eq(d, from))?;
     let j = if next {
         i.checked_add(1)?
     } else {
@@ -237,20 +234,19 @@ fn proportional(window: Rect, from: &Rect, to: &Rect) -> Rect {
 /// `last.restore_frame` on the display it overlaps. If that display is gone
 /// (the frame overlaps none), the saved size is centred on `current`, the
 /// window's display now, instead of sending the window off-screen.
-fn restore(last: &LastSnap, current: &Display, displays: &[Display]) -> Option<Plan> {
+fn restore(last: &LastSnap, current: &Display, displays: &[Display]) -> Plan {
     let saved = last.restore_frame;
     let on_screen = displays.iter().any(|d| d.frame.overlap_area(&saved) > 0.0);
-    let (target_frame, display) = if on_screen {
-        (saved, display_for(saved, displays)?)
+    let target_frame = if on_screen {
+        saved
     } else {
         let v = &current.visible_frame;
-        (layout(SnapState::Centred, saved, v, v, 0.0), current)
+        layout(SnapState::Centred, saved, v, v, 0.0)
     };
-    Some(Plan {
+    Plan {
         target_frame,
-        display: display.id,
         next_last: None,
-    })
+    }
 }
 
 /// The frame for `state` within visible frame `v`. `window` (currently within

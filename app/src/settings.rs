@@ -1,4 +1,4 @@
-//! Settings window (HELM-10): shortcuts and permissions, with the app's own
+//! Settings window: shortcuts and permissions, with the app's own
 //! settings behind a button.
 //!
 //! One instance: the tray's "Settings…" calls [`open`], which focuses the
@@ -101,11 +101,6 @@ pub fn open_window<V: Render>(
             match result {
                 Ok((handle, _)) => {
                     state.handle = Some(handle);
-                    #[cfg(feature = "snapshot")]
-                    if snapshot::probe_requested() {
-                        snapshot::probe();
-                        cx.quit();
-                    }
                 }
                 Err(err) => log::error!("the window failed to open: {err:#}"),
             }

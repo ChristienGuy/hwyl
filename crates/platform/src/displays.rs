@@ -4,41 +4,32 @@
 //! with the menu bar, `NSScreen.screens[0]`) with y growing up; AX puts it at
 //! the primary display's top-left with y growing down. [`appkit_to_ax`] flips.
 
-use geometry::{Display, DisplayId, Rect};
+use geometry::{Display, Rect};
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
-use objc2_foundation::{NSNumber, NSRect, NSString};
+use objc2_foundation::NSRect;
 
 /// An AppKit rect (bottom-left origin, y up) as `(x, y, w, h)`.
-pub type AppKitRect = (f64, f64, f64, f64);
+type AppKitRect = (f64, f64, f64, f64);
 
 /// Converts an AppKit rect to AX space, given the primary display's height.
-pub fn appkit_to_ax((x, y, w, h): AppKitRect, primary_height: f64) -> Rect {
+fn appkit_to_ax((x, y, w, h): AppKitRect, primary_height: f64) -> Rect {
     Rect::new(x, primary_height - (y + h), w, h)
 }
 
-/// All connected displays, primary first, in AX coordinates.
-pub fn displays(mtm: MainThreadMarker) -> Vec<Display> {
+/// All connected displays, primary first, in AX coordinates. Main thread only.
+pub fn displays() -> Vec<Display> {
+    let mtm = MainThreadMarker::new().expect("only the main thread may ask for screens");
     let screens = NSScreen::screens(mtm);
     let Some(primary) = screens.firstObject() else {
         return Vec::new();
     };
     let primary_height = primary.frame().size.height;
-    let key = NSString::from_str("NSScreenNumber");
     screens
         .iter()
-        .enumerate()
-        .map(|(i, screen)| {
-            let id = screen
-                .deviceDescription()
-                .objectForKey(&key)
-                .and_then(|n| n.downcast::<NSNumber>().ok())
-                .map_or(i as u32, |n| n.unsignedIntValue());
-            Display {
-                id: DisplayId(id),
-                frame: appkit_to_ax(tuple(screen.frame()), primary_height),
-                visible_frame: appkit_to_ax(tuple(screen.visibleFrame()), primary_height),
-            }
+        .map(|screen| Display {
+            frame: appkit_to_ax(tuple(screen.frame()), primary_height),
+            visible_frame: appkit_to_ax(tuple(screen.visibleFrame()), primary_height),
         })
         .collect()
 }
