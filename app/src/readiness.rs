@@ -15,42 +15,8 @@ use gpui_kit::{App, Context, Global, Subscription};
 use platform::hyper::Chord;
 use platform::permissions::{self, Accessibility};
 
-use crate::hyper::{self, POLL};
-
-/// A permission Hyper and snapping can't work without.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Permission {
-    Accessibility,
-    /// Not allowed for all apps. Perhaps for some: macOS doesn't say.
-    AccessibilityForAll,
-    InputMonitoring,
-}
-
-/// What macOS says about the permissions right now. Can't be copied, and Hyper
-/// uses it up: a tap can't start or stay on one kept from before.
-pub struct Reading(Vec<Permission>);
-
-impl Reading {
-    /// Which permissions Hwyl needs, in the order to ask for them.
-    fn of(accessibility: Accessibility, input_monitoring: bool) -> Self {
-        let accessibility = match accessibility {
-            Accessibility::Off => Some(Permission::Accessibility),
-            Accessibility::Partial => Some(Permission::AccessibilityForAll),
-            Accessibility::AllApps => None,
-        };
-        let input_monitoring = (!input_monitoring).then_some(Permission::InputMonitoring);
-        Self(accessibility.into_iter().chain(input_monitoring).collect())
-    }
-
-    pub fn missing(&self) -> &[Permission] {
-        &self.0
-    }
-
-    #[cfg(test)]
-    pub fn fake(missing: &[Permission]) -> Self {
-        Self(missing.to_vec())
-    }
-}
+use crate::hyper::{self, Hyper, POLL};
+use crate::permission::{Permission, Reading};
 
 /// Why shortcuts don't run, so Caps Lock is a plain Caps Lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,23 +66,81 @@ impl Readiness {
     }
 }
 
-/// Apart from [`Source`], so that only a new answer tells observers.
+/// Apart from [`Engine`], so that only a new answer tells observers.
 struct Answer(Readiness);
 impl Global for Answer {}
 
 type Read = Box<dyn Fn() -> (Accessibility, bool)>;
 
-/// Where readings come from: macOS, or a test.
-struct Source {
+/// Hyper, kept in step with the permissions and Pause. Nothing else drives it.
+struct Engine {
+    /// `None` with `--no-hyper`.
+    hyper: Option<Hyper>,
+    /// From macOS, or a test.
     read: Read,
+    /// When the permissions were last read, and what was missing then.
     last: Instant,
+    missing: Vec<Permission>,
+    paused: bool,
 }
-impl Global for Source {}
+impl Global for Engine {}
+
+impl Engine {
+    fn read(&mut self, now: Instant) -> Reading {
+        self.last = now;
+        let (accessibility, input_monitoring) = (self.read)();
+        let reading = Reading::of(accessibility, input_monitoring);
+        self.missing = reading.missing().to_vec();
+        reading
+    }
+
+    /// Without a permission Hyper stops, and gives Caps Lock back.
+    fn check(&mut self, now: Instant) {
+        let reading = self.read(now);
+        if let Some(hyper) = &mut self.hyper {
+            hyper.check(self.paused, reading, now);
+        }
+    }
+
+    /// Gives Caps Lock back at once.
+    fn pause(&mut self, now: Instant) {
+        self.paused = true;
+        if let Some(hyper) = &mut self.hyper {
+            hyper.pause(now);
+        }
+    }
+
+    fn resume(&mut self, now: Instant) {
+        self.paused = false;
+        let reading = self.read(now);
+        if let Some(hyper) = &mut self.hyper
+            && let Err(err) = hyper.resume(reading, now)
+        {
+            log::warn!("hyper not started: {err}");
+        }
+    }
+
+    fn answer(&self, now: Instant) -> Readiness {
+        let off = match &self.hyper {
+            None => Some(Off::Disabled),
+            Some(_) if self.paused => Some(Off::Paused),
+            Some(_) if !self.missing.is_empty() => Some(Off::Missing),
+            Some(hyper) if hyper.is_live() => None,
+            Some(hyper) if hyper.is_stuck(now) => Some(Off::Stuck),
+            Some(_) => Some(Off::NotStarted),
+        };
+        Readiness {
+            missing: self.missing.clone(),
+            paused: self.paused,
+            off,
+        }
+    }
+}
 
 /// Start Hyper if it's permitted, and keep it and the answer in step with
 /// permissions for as long as the app runs. `on_chord` runs on the tap thread.
 pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
-    hyper::init(cx, on_chord);
+    let hyper = hyper::system(cx, on_chord);
     // Neither prompts: settings says why first, then asks on a click.
     let read = || {
         (
@@ -124,15 +148,21 @@ pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
             permissions::input_monitoring_granted(),
         )
     };
-    start(Box::new(read), cx);
+    start(hyper, Box::new(read), cx);
 }
 
-/// After Hyper is set up.
-fn start(read: Read, cx: &mut App) {
-    let last = cx.background_executor().now();
-    cx.set_global(Source { read, last });
-    resume(cx);
-    if hyper::get(cx).is_none() {
+fn start(hyper: Option<Hyper>, read: Read, cx: &mut App) {
+    let enabled = hyper.is_some();
+    cx.set_global(Engine {
+        hyper,
+        read,
+        last: cx.background_executor().now(),
+        missing: Vec::new(),
+        paused: false,
+    });
+    give_back_on_quit(cx);
+    drive(cx, Engine::resume);
+    if !enabled {
         // Nothing to keep in step: the settings window's checks will do.
         return;
     }
@@ -155,82 +185,55 @@ fn start(read: Read, cx: &mut App) {
     .detach();
 }
 
+/// GPUI never drops globals on quit, so `Drop for Hyper` won't run: give Caps
+/// Lock back explicitly. macOS says it's quitting for all of these: menu Quit,
+/// ⌘Q, logout, `osascript ... quit`, and Sparkle's quit to install an update.
+fn give_back_on_quit(cx: &App) {
+    cx.on_app_quit(|cx| {
+        if let Some(hyper) = &mut cx.global_mut::<Engine>().hyper {
+            hyper.pause(Instant::now());
+        }
+        async {}
+    })
+    .detach();
+}
+
 /// Until the permissions have gone unread for [`POLL`].
 fn until_due(cx: &App) -> Duration {
-    let last = cx.global::<Source>().last;
+    let last = cx.global::<Engine>().last;
     POLL.saturating_sub(cx.background_executor().now() - last)
 }
 
-fn read(cx: &mut App) -> Reading {
-    let now = cx.background_executor().now();
-    let source = cx.global_mut::<Source>();
-    source.last = now;
-    let (accessibility, input_monitoring) = (source.read)();
-    Reading::of(accessibility, input_monitoring)
-}
-
-/// Read the permissions now. Hyper first: without one it stops, and gives Caps
-/// Lock back.
-pub fn check(cx: &mut App) {
-    if !cx.has_global::<Source>() {
+/// Does `f`, then tells everyone the answer if it is news.
+fn drive(cx: &mut App, f: impl FnOnce(&mut Engine, Instant)) {
+    if !cx.has_global::<Engine>() {
         // A picture or a test of something else.
         return;
     }
-    let reading = read(cx);
-    let missing = reading.missing().to_vec();
-    let paused = now(cx).paused;
     let at = cx.background_executor().now();
-    if let Some(hyper) = hyper::get_mut(cx) {
-        hyper.check(paused, reading, at);
+    f(cx.global_mut(), at);
+    let answer = cx.global::<Engine>().answer(cx.background_executor().now());
+    if *now(cx) != answer {
+        cx.set_global(Answer(answer));
     }
-    publish(paused, missing, cx);
+}
+
+/// Read the permissions now. Hyper hears of them first.
+pub fn check(cx: &mut App) {
+    drive(cx, Engine::check);
 }
 
 /// Pause gives Caps Lock back at once.
 pub fn set_paused(paused: bool, cx: &mut App) {
     log::info!("{}", if paused { "paused" } else { "resumed" });
-    if paused {
-        let at = cx.background_executor().now();
-        if let Some(hyper) = hyper::get_mut(cx) {
-            hyper.pause(at);
-        }
-        let missing = now(cx).missing.clone();
-        publish(true, missing, cx);
-        return;
-    }
-    resume(cx);
-}
-
-fn resume(cx: &mut App) {
-    let reading = read(cx);
-    let missing = reading.missing().to_vec();
-    let at = cx.background_executor().now();
-    if let Some(hyper) = hyper::get_mut(cx)
-        && let Err(err) = hyper.resume(reading, at)
-    {
-        log::warn!("hyper not started: {err}");
-    }
-    publish(false, missing, cx);
-}
-
-/// What is now true, to everyone if it is news.
-fn publish(paused: bool, missing: Vec<Permission>, cx: &mut App) {
-    let off = match hyper::get(cx) {
-        None => Some(Off::Disabled),
-        Some(_) if paused => Some(Off::Paused),
-        Some(_) if !missing.is_empty() => Some(Off::Missing),
-        Some(hyper) if hyper.is_live() => None,
-        Some(hyper) if hyper.is_stuck(cx.background_executor().now()) => Some(Off::Stuck),
-        Some(_) => Some(Off::NotStarted),
-    };
-    let answer = Readiness {
-        missing,
-        paused,
-        off,
-    };
-    if *now(cx) != answer {
-        cx.set_global(Answer(answer));
-    }
+    drive(
+        cx,
+        if paused {
+            Engine::pause
+        } else {
+            Engine::resume
+        },
+    );
 }
 
 /// The answer as of the last read.
@@ -259,33 +262,7 @@ pub fn pretend(answer: Readiness, cx: &mut App) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_lists_accessibility_first_and_partial_apart() {
-        use Permission::{AccessibilityForAll, InputMonitoring};
-        let missing = |accessibility, input| Reading::of(accessibility, input).missing().to_vec();
-        assert_eq!(missing(Accessibility::AllApps, true), []);
-        assert_eq!(missing(Accessibility::AllApps, false), [InputMonitoring]);
-        assert_eq!(
-            missing(Accessibility::Off, true),
-            [Permission::Accessibility]
-        );
-        assert_eq!(
-            missing(Accessibility::Off, false),
-            [Permission::Accessibility, InputMonitoring]
-        );
-        assert_eq!(missing(Accessibility::Partial, true), [AccessibilityForAll]);
-        assert_eq!(
-            missing(Accessibility::Partial, false),
-            [AccessibilityForAll, InputMonitoring]
-        );
-    }
-}
-
-#[cfg(test)]
-pub mod app_tests {
+pub mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -293,7 +270,7 @@ pub mod app_tests {
 
     use super::*;
     use crate::config::Config;
-    use crate::hyper::app_tests::{Fake, set_up};
+    use crate::hyper::tests::{Fake, set_up};
 
     /// A Mac to run on: its permissions, and its keyboard.
     pub struct Mac {
@@ -317,10 +294,8 @@ pub mod app_tests {
             };
             cx.update(|cx| {
                 cx.set_global(Config::default());
-                if hyper {
-                    set_up(mac.keyboard.clone(), cx);
-                }
-                start(Box::new(read), cx);
+                let hyper = hyper.then(|| set_up(mac.keyboard.clone(), cx));
+                start(hyper, Box::new(read), cx);
             });
             mac
         }
@@ -419,6 +394,14 @@ pub mod app_tests {
         assert_eq!(mac.keyboard.did(), [""; 0]);
     }
 
+    /// What GPUI does when macOS says the app is quitting, whoever asked.
+    #[gpui_kit::test]
+    fn quitting_gives_caps_lock_back(cx: &mut TestAppContext) {
+        let mac = Mac::running(cx);
+        cx.update(|cx| cx.shutdown());
+        assert_eq!(mac.keyboard.did(), ["stop", "restore"]);
+    }
+
     /// The answer still says that nothing is missing.
     #[gpui_kit::test]
     fn resuming_goes_by_macos_and_not_by_the_answer(cx: &mut TestAppContext) {
@@ -462,14 +445,14 @@ pub mod app_tests {
         let (count, executor) = (reads.clone(), cx.executor());
         cx.update(|cx| {
             cx.set_global(Config::default());
-            set_up(Fake::default(), cx);
+            let hyper = set_up(Fake::default(), cx);
             let read = move || {
                 count.set(count.get() + 1);
                 assert!(count.get() < 100, "read again at once");
                 executor.advance_clock(POLL * 2);
                 (Accessibility::AllApps, true)
             };
-            start(Box::new(read), cx);
+            start(Some(hyper), Box::new(read), cx);
         });
         cx.run_until_parked();
         let before = reads.get();

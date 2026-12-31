@@ -18,7 +18,8 @@ use platform::keys::KeyCode;
 use super::progress::{Ask, Progress};
 use crate::actions;
 use crate::config::Config;
-use crate::readiness::{self, Off, Permission};
+use crate::permission::Permission;
+use crate::readiness::{self, Off};
 use crate::settings::{self, Settings};
 use crate::setup;
 

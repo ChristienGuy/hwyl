@@ -8,6 +8,7 @@ mod config;
 mod guide;
 mod hyper;
 mod onboarding;
+mod permission;
 #[cfg(feature = "snapshot")]
 mod pictures;
 mod readiness;

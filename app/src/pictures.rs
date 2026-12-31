@@ -14,7 +14,8 @@ use gpui_kit::{App, AppContext as _, Entity, Pixels, Render, Size, Window};
 use kit::Mode;
 use kit::snapshot::{Baselines, RgbaImage, Shot, Windowless};
 
-use crate::readiness::{self, Off, Permission, Readiness};
+use crate::permission::Permission;
+use crate::readiness::{self, Off, Readiness};
 use crate::{config, setup};
 
 const BASELINES: Baselines = Baselines {

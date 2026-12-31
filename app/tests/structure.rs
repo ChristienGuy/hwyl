@@ -17,10 +17,6 @@ const CYCLES: &[(&[&str], &str)] = &[
         &["actions", "onboarding"],
         "onboarding is told of each key and move, and puts its own window back like any other",
     ),
-    (
-        &["hyper", "readiness"],
-        "the poll in `hyper` starts what `readiness` says may run, and tells it how that went",
-    ),
 ];
 
 /// The crates that others are built on.
