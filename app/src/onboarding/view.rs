@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use geometry::{Action, Fraction, Side, SnapState};
+use geometry::{Action, Side, SnapState};
 use gpui_kit::base::{Transition, transition};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -316,14 +316,6 @@ fn snap(side: Side) -> Action {
     }
 }
 
-fn fraction(size: Fraction) -> &'static str {
-    match size {
-        Fraction::Half => "½",
-        Fraction::Third => "⅓",
-        Fraction::TwoThirds => "⅔",
-    }
-}
-
 /// The key as written in a line of text.
 fn written(key: &kit::Key) -> SharedString {
     if *key == kit::Key::SPACE {
@@ -575,7 +567,7 @@ impl Render for Onboarding {
         let place = self.progress.place().filter(|_| !leaving);
         let afloat = place.map(|(_, size)| {
             let text = (width * AFLOAT).clamp(AFLOAT_MIN, AFLOAT_MAX);
-            (fraction(size), text)
+            (size, text)
         });
         let (depth, boat) = match place {
             Some((_, size)) => (px(height * WATER / size.value() as f32), SNAPPED_BOAT),
@@ -589,7 +581,7 @@ impl Render for Onboarding {
             .draining(leaving)
             .carried(platform::mouse::is_down());
         let sea = match afloat {
-            Some((text, size)) => sea.floating(text, px(size)),
+            Some((size, text)) => sea.floating(size.to_string(), px(text)),
             None => sea,
         };
         let skippable = stage != Stage::Done;

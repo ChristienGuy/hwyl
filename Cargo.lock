@@ -4133,6 +4133,7 @@ name = "kit"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "geometry",
  "gpui-kit",
  "image",
  "log",

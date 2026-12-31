@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use geometry::Fraction;
 use gpui_kit::{
     Bounds, Context, Entity, Hsla, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
     ParentElement as _, Pixels, Point, Render, Styled as _, TestAppContext, VisualTestContext,
@@ -11,7 +12,7 @@ use gpui_kit::{
 use crate::{
     ActiveTheme as _, BigKey, Button, ButtonSize, Direction, Sea, Segmented, SnapCycle, Status,
     Theme, Toggle,
-    snap_cycle::{HOLD, PAUSE, SIZES},
+    snap_cycle::{HOLD, PAUSE},
     status_dot::Mix,
     theme::{Motion, Palette},
 };
@@ -513,7 +514,10 @@ fn snap_cycle_goes_round_once_and_rests(cx: &mut TestAppContext) {
         // From the free edge only, with its dot under it.
         let window = cx.debug_bounds("mini-screen-region").unwrap();
         assert!((window.right() - right).abs() < px(0.1));
-        let ix = SIZES.iter().position(|size| *size == to).unwrap();
+        let ix = Fraction::ALL
+            .iter()
+            .position(|size| size.value() as f32 == to)
+            .unwrap();
         let dot = cx
             .debug_bounds(["snap-dot-0", "snap-dot-1", "snap-dot-2"][ix])
             .unwrap();
