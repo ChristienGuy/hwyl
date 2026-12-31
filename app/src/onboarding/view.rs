@@ -7,10 +7,9 @@ use geometry::{Action, Side, SnapState};
 use gpui_kit::base::{Transition, transition};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ActivationPolicy, AnyElement, Context, Div, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
-    px, size,
+    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, size,
 };
 use kit::{ActiveTheme as _, BigKey, Button, Sea, Status, StatusDot, Theme};
 use platform::keys::KeyCode;
@@ -284,15 +283,8 @@ impl Onboarding {
                 }
             });
             cx.background_executor().timer(drain).await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update(cx, |this, cx| {
                 this.gone = true;
-                // Settings is the menu bar's. The change takes focus away.
-                let front = window.is_window_active();
-                cx.set_activation_policy(ActivationPolicy::Accessory);
-                if front {
-                    cx.activate(true);
-                    window.activate_window();
-                }
                 cx.notify();
             });
         })

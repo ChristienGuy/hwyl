@@ -45,6 +45,8 @@ pub fn open(cx: &mut App) {
             window: window.window_handle(),
             view: view.downgrade(),
         });
+        // Not before the window closes, though it turns into settings: macOS
+        // would put it behind other apps' windows.
         cx.observe_release(&view, |_, cx| {
             cx.set_activation_policy(ActivationPolicy::Accessory);
         })
