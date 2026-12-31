@@ -1,7 +1,7 @@
 //! Installs updates with Sparkle, without any of its windows (HELM-59).
 //!
-//! Sparkle is only in released bundles. Without it [`Updater::start`] is `None`, and the app can
-//! still link to the release page: `cargo run`, tests, storybook and `just bundle`.
+//! Sparkle is only in released bundles. Without it [`Updater::start`] is `None`: `cargo run`,
+//! tests, storybook and `just bundle`.
 //! It is loaded when the app runs, so nothing here needs it to build.
 //!
 //! What to do when is the pure [`State`]; [`Driver`] is Sparkle's side of it. Every check goes
@@ -27,7 +27,7 @@
 //!     not_now: Box::new(move || recording.get().recording),
 //!     on_change: Box::new(move || drop(changed.unbounded_send(()))),
 //! });
-//! // `None`: keep today's check, and open the release page.
+//! // `None`: this build never offers an update.
 //! // Some: on each change, show `updater.status()`, and say so if `updater.take_failure()` gives
 //! // one. The button calls `updater.install()`, and a changed config `updater.set(switches)`.
 //! ```

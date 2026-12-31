@@ -90,7 +90,7 @@ impl Updates {
     /// Sets them up, after the config.
     fn pretend(self, cx: &mut App) {
         if self == Updates::CantInstall {
-            updates::force(None, cx);
+            updates::pretend_local(cx);
             return;
         }
         updates::pretend(cx);
