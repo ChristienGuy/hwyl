@@ -33,14 +33,6 @@ use serde::Deserialize;
 
 use crate::catalog::{self, ACTIONS};
 
-/// One Hyper chord bound to a window action: Hyper (and no other modifier)
-/// plus a physical key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Binding {
-    pub action: Action,
-    pub key: KeyCode,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// Points between snapped windows and screen edges.
@@ -49,7 +41,9 @@ pub struct Config {
     pub check_for_updates: bool,
     /// Install it too, while nobody is using the Mac. Needs `check_for_updates`.
     pub update_automatically: bool,
-    pub bindings: Vec<Binding>,
+    /// Hyper (and no other modifier) plus this physical key. No key is there
+    /// twice.
+    pub bindings: BTreeMap<Action, KeyCode>,
 }
 
 impl Global for Config {}
@@ -62,10 +56,7 @@ impl Default for Config {
             update_automatically: false,
             bindings: ACTIONS
                 .iter()
-                .map(|info| Binding {
-                    action: info.action,
-                    key: info.default_key,
-                })
+                .map(|info| (info.action, info.default_key))
                 .collect(),
         }
     }
@@ -76,21 +67,18 @@ impl Config {
     pub fn action_for(&self, key: KeyCode) -> Option<Action> {
         self.bindings
             .iter()
-            .find(|b| b.key == key)
-            .map(|b| b.action)
+            .find(|&(_, &bound)| bound == key)
+            .map(|(&action, _)| action)
     }
 
     /// The key bound to `action`, if any.
     pub fn key_for(&self, action: Action) -> Option<KeyCode> {
-        self.bindings
-            .iter()
-            .find(|b| b.action == action)
-            .map(|b| b.key)
+        self.bindings.get(&action).copied()
     }
 
     /// Every bound key, for the Hyper tap.
     pub fn bound_keys(&self) -> impl Iterator<Item = KeyCode> + '_ {
-        self.bindings.iter().map(|b| b.key)
+        self.bindings.values().copied()
     }
 }
 
@@ -175,26 +163,25 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
     for (action, key) in &file.bindings {
         let action =
             catalog::parse(action).ok_or_else(|| anyhow::anyhow!("unknown action `{action}`"))?;
-        config.bindings.retain(|b| b.action != action);
-        if key != UNBOUND {
-            let key = KeyCode::from_name(key).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "unknown key `{key}` (a key name like t, f5, [, space or left; or none)"
-                )
-            })?;
-            config.bindings.push(Binding { action, key });
+        if key == UNBOUND {
+            config.bindings.remove(&action);
+            continue;
         }
+        let key = KeyCode::from_name(key).ok_or_else(|| {
+            anyhow::anyhow!(
+                "unknown key `{key}` (a key name like t, f5, [, space or left; or none)"
+            )
+        })?;
+        config.bindings.insert(action, key);
     }
-    config
-        .bindings
-        .sort_by_key(|b| ACTIONS.iter().position(|i| i.action == b.action));
-    for (i, b) in config.bindings.iter().enumerate() {
-        if let Some(other) = config.bindings[i + 1..].iter().find(|o| o.key == b.key) {
+    // Only now: an action may take a key that a later line takes from another.
+    for (&action, &key) in &config.bindings {
+        if let Some(first) = config.action_for(key).filter(|&first| first != action) {
             anyhow::bail!(
                 "`{}` and `{}` are both bound to `{}`",
-                catalog::info(b.action).name,
-                catalog::info(other.action).name,
-                key_name(b.key)
+                catalog::info(first).name,
+                catalog::info(action).name,
+                key_name(key)
             );
         }
     }
@@ -319,8 +306,8 @@ pub fn edit_binding(text: &str, action: Action, key: Option<KeyCode>) -> anyhow:
             current
                 .bindings
                 .iter()
-                .filter(|b| b.key == key && b.action != action)
-                .map(|b| (b.action, None)),
+                .filter(|&(&a, &k)| k == key && a != action)
+                .map(|(&a, _)| (a, None)),
         );
     }
     wanted.retain(|&(a, k)| current.key_for(a) != k);
@@ -544,13 +531,6 @@ mod tests {
     }
 
     #[test]
-    fn rebinding_keeps_action_order() {
-        let config = parse("[bindings]\nmaximise = \"left\"\nsnap-left = \"none\"\n").unwrap();
-        let order: Vec<_> = config.bindings.iter().map(|b| b.action).collect();
-        assert_eq!(order[0..2], [Action::SnapRight, Action::Maximise]);
-    }
-
-    #[test]
     fn invalid_files_are_errors() {
         for bad in [
             "gap = ",                           // TOML syntax
@@ -600,8 +580,8 @@ mod tests {
 
     #[test]
     fn default_config_matches_default_keys() {
-        for b in Config::default().bindings {
-            assert_eq!(b.key, catalog::info(b.action).default_key);
+        for (action, key) in Config::default().bindings {
+            assert_eq!(key, catalog::info(action).default_key);
         }
         assert_eq!(Config::default().bindings.len(), ACTIONS.len());
     }

@@ -3,8 +3,9 @@
 //! The mapping lives in the HID system until reset or logout, so it outlives a
 //! crashed Hwyl: `reset()` (or `hwyl --restore-caps`) puts Caps Lock back.
 //! Both read the current `UserKeyMapping` of every HID service first and touch
-//! only Hwyl's entry, so other user remaps survive, per-device ones (set with
-//! `--matching`) included: they stay on their own device.
+//! only Caps Lock's, so other user remaps survive, per-device ones (set with
+//! `--matching`) included: they stay on their own device. Someone's own remap of
+//! Caps Lock is dropped and not put back: the user guide says to turn it off first.
 
 use std::collections::HashMap;
 use std::fmt;

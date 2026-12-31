@@ -12,6 +12,7 @@ use syn::{Attribute, ImplItem, Item, Type, Visibility};
 
 /// Modules of the app that need each other, and why they may.
 const CYCLES: &[(&[&str], &str)] = &[
+    // An event in between would have one listener. Look again if the window gets a module of its own.
     (
         &["actions", "onboarding"],
         "onboarding is told of each key and move, and puts its own window back like any other",
