@@ -279,3 +279,39 @@ fn the_next_one_is_not_held_by_the_last(cx: &mut TestAppContext) {
     wait(cx, LIFETIME + fade);
     assert!(toast(cx).is_none(), "fourth held");
 }
+
+/// Clicks the action of a toast that `leave` has begun to fade, then again.
+fn clicks_as_it_fades(cx: &mut TestAppContext, leave: fn(&mut VisualTestContext)) -> [u32; 2] {
+    let cx = stage(cx, false);
+    let clicks = Rc::new(Cell::new(0));
+    let counted = clicks.clone();
+    cx.update(|window, cx| {
+        show_toast(window, cx, move || {
+            let clicks = counted.clone();
+            Toast::new("failed")
+                .child("Update failed")
+                .action("Download", move |_, _| clicks.set(clicks.get() + 1))
+        })
+    });
+    wait(cx, Duration::from_secs(1));
+    let button = cx.debug_bounds("button-fill").expect("an action").center();
+    leave(cx);
+    [(); 2].map(|()| {
+        wait(cx, Duration::from_millis(1));
+        cx.simulate_click(button, Modifiers::default());
+        clicks.get()
+    })
+}
+
+#[gpui_kit::test]
+fn its_action_runs_once(cx: &mut TestAppContext) {
+    assert_eq!(clicks_as_it_fades(cx, |_| {}), [1, 1]);
+}
+
+#[gpui_kit::test]
+fn a_first_click_as_it_fades_by_itself_counts(cx: &mut TestAppContext) {
+    let clicks = clicks_as_it_fades(cx, |cx| {
+        cx.update(|window, cx| dismiss_toast(window, cx));
+    });
+    assert_eq!(clicks, [1, 1]);
+}

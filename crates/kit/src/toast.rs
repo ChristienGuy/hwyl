@@ -52,7 +52,7 @@ impl Toast {
     }
 
     /// A button after the message, such as "Undo". Clicking it closes the
-    /// toast, then calls `on_click`.
+    /// toast, then calls `on_click`: once, however often it is clicked.
     pub fn action(
         mut self,
         label: impl Into<SharedString>,
@@ -80,8 +80,9 @@ impl RenderOnce for Toast {
                 .accent()
                 .child(label)
                 .on_click(move |_, window, cx| {
-                    dismiss_toast(window, cx);
-                    on_click(window, cx);
+                    if act(window, cx) {
+                        on_click(window, cx);
+                    }
                 })
         });
         // `Alert`: screen readers read it out when it appears.
@@ -174,4 +175,9 @@ pub fn dismiss_toast(window: &Window, cx: &mut App) {
     if let Some(layer) = layer::of(window, cx) {
         layer.update(cx, |layer, cx| layer.dismiss(cx));
     }
+}
+
+/// Closes the toast whose action was clicked. Whether to run that action.
+fn act(window: &Window, cx: &mut App) -> bool {
+    layer::of(window, cx).is_none_or(|layer| layer.update(cx, Layer::act))
 }
