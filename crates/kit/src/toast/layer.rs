@@ -34,26 +34,47 @@ struct Shown {
     gone: Option<Gone>,
     /// Tells one toast's motion from the one it replaced.
     serial: usize,
-    leaving: bool,
+    /// The pointer is over it.
+    hovered: bool,
+    /// Its action was clicked. It runs once: the button is still there as the
+    /// toast fades.
+    acted: bool,
+    phase: Phase,
+}
+
+/// Dropping a task ends it, so each phase takes its own with it.
+enum Phase {
+    /// The pointer is over it, or focus is in its action: the countdown waits,
+    /// with this much of [`LIFETIME`] left.
+    Held {
+        left: Duration,
+    },
+    Counting {
+        ends: Instant,
+        _end: Task<()>,
+    },
+    /// Fading out.
+    Leaving {
+        _removal: Task<()>,
+    },
+}
+
+impl Shown {
+    fn leaving(&self) -> bool {
+        matches!(self.phase, Phase::Leaving { .. })
+    }
 }
 
 /// A window's toast. Registered in [`crate::init`]; every `Root` has one.
 pub(crate) struct Layer {
     shown: Option<Shown>,
     serial: usize,
-    /// Of [`LIFETIME`], what the open toast has left.
-    left: Duration,
-    /// When the countdown last started; `None` while it waits.
-    since: Option<Instant>,
-    /// The pointer is over it, or focus is in its action: the countdown waits.
-    hovered: bool,
+    /// Focus is in the open toast's action. Stays when another replaces it.
     focused: bool,
     /// The toast's host. Clicking anywhere on the toast focuses it, which
     /// holds nothing: only focus inside it, on its action, does.
     focus: FocusHandle,
     _focus_watch: [Subscription; 4],
-    /// Ends the countdown, or removes a toast once it has faded.
-    timer: Option<Task<()>>,
 }
 
 impl RootPlugin for Layer {
@@ -83,13 +104,9 @@ impl Layer {
         Self {
             shown: None,
             serial: 0,
-            left: LIFETIME,
-            since: None,
-            hovered: false,
             focused: false,
             focus,
             _focus_watch,
-            timer: None,
         }
     }
 
@@ -104,98 +121,86 @@ impl Layer {
             build,
             gone,
             serial: self.serial,
-            leaving: false,
+            // The pointer may be where the old one was; the next move says.
+            hovered: false,
+            acted: false,
+            phase: Phase::Held { left: LIFETIME },
         });
-        self.left = LIFETIME;
-        // The pointer may be where the old one was; the next move says.
-        self.hovered = false;
-        // Focus stays where it is: a new toast keeps waiting if it is inside.
-        self.count_down(cx);
+        self.hold_or_count(cx);
         cx.notify();
     }
 
+    /// Its action was clicked: closes it, and says whether to run the action.
+    pub fn act(&mut self, cx: &mut Context<Self>) -> bool {
+        let first = match &mut self.shown {
+            Some(shown) => !std::mem::replace(&mut shown.acted, true),
+            // Only drawn, not shown.
+            None => true,
+        };
+        self.dismiss(cx);
+        first
+    }
+
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
-        let Some(shown) = self.shown.as_mut().filter(|s| !s.leaving) else {
+        let Some(shown) = self.shown.as_mut().filter(|shown| !shown.leaving()) else {
             return;
         };
-        shown.leaving = true;
         if let Some(gone) = shown.gone.take() {
             // It may show another, here.
             cx.defer(gone);
         }
-        let serial = shown.serial;
         let fade = if cx.reduce_motion() {
             Duration::ZERO
         } else {
             cx.theme().motion.fade
         };
-        self.since = None;
-        self.timer = Some(cx.spawn(async move |this, cx| {
+        let removal = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(fade).await;
             this.update(cx, |this, cx| {
-                if this.shown.as_ref().is_some_and(|s| s.serial == serial) {
-                    this.shown = None;
-                    // Its action went with it, and focus with that.
-                    this.focused = false;
-                    cx.notify();
-                }
+                this.shown = None;
+                // Its action went with it, and focus with that.
+                this.focused = false;
+                cx.notify();
             })
             .ok();
-        }));
+        });
+        shown.phase = Phase::Leaving { _removal: removal };
         cx.notify();
     }
 
-    fn count_down(&mut self, cx: &mut Context<Self>) {
-        let running = self.shown.as_ref().is_some_and(|s| !s.leaving) && !self.held();
-        if !running {
-            self.since = None;
-            self.timer = None;
-            return;
-        }
-        self.since = Some(cx.background_executor().now());
-        let left = self.left;
-        self.timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(left).await;
-            this.update(cx, |this, cx| this.dismiss(cx)).ok();
-        }));
+    /// Holds the countdown or lets it go on, after what decides it changed.
+    fn hold_or_count(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = &mut self.shown else { return };
+        let held = shown.hovered || self.focused;
+        let now = cx.background_executor().now();
+        shown.phase = match shown.phase {
+            Phase::Counting { ends, .. } if held => Phase::Held {
+                left: ends.saturating_duration_since(now),
+            },
+            Phase::Held { left } if !held => Phase::Counting {
+                ends: now + left,
+                _end: cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(left).await;
+                    this.update(cx, |this, cx| this.dismiss(cx)).ok();
+                }),
+            },
+            _ => return,
+        };
     }
 
     /// Held while focus is on something inside the host (its action), not on
     /// the host itself.
     fn sync_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let inside = self.focus.contains_focused(window, cx) && !self.focus.is_focused(window);
-        self.set_held(Hold::Focus, inside, cx);
+        self.focused = self.focus.contains_focused(window, cx) && !self.focus.is_focused(window);
+        self.hold_or_count(cx);
     }
 
-    fn held(&self) -> bool {
-        self.hovered || self.focused
+    fn hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        if let Some(shown) = &mut self.shown {
+            shown.hovered = hovered;
+        }
+        self.hold_or_count(cx);
     }
-
-    fn set_held(&mut self, hold: Hold, on: bool, cx: &mut Context<Self>) {
-        let was = self.held();
-        match hold {
-            Hold::Hover => self.hovered = on,
-            Hold::Focus => self.focused = on,
-        }
-        if was == self.held() || self.shown.as_ref().is_none_or(|s| s.leaving) {
-            return;
-        }
-        if self.held() {
-            if let Some(since) = self.since.take() {
-                let now = cx.background_executor().now();
-                self.left = self.left.saturating_sub(now.duration_since(since));
-            }
-            self.timer = None;
-        } else {
-            self.count_down(cx);
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Hold {
-    Hover,
-    Focus,
 }
 
 impl Render for Layer {
@@ -213,8 +218,8 @@ impl Render for Layer {
         };
         let motion = cx.theme().motion;
         // In over `enter`, as a tooltip; out over `fade`, standing still.
-        let sample = Presence::new(ElementId::from(("toast", shown.serial)), !shown.leaving)
-            .transition(Transition::new(if shown.leaving {
+        let sample = Presence::new(ElementId::from(("toast", shown.serial)), !shown.leaving())
+            .transition(Transition::new(if shown.leaving() {
                 motion.fade
             } else {
                 motion.enter
@@ -224,7 +229,7 @@ impl Render for Layer {
             return host;
         }
         let progress = sample.progress;
-        let rise = if shown.leaving {
+        let rise = if shown.leaving() {
             px(0.)
         } else {
             RISE * (1. - progress)
@@ -241,8 +246,7 @@ impl Render for Layer {
                     // Focus on the host itself, from a click on its text, doesn't.
                     .track_focus(&self.focus)
                     .on_hover(move |hovered, _, cx| {
-                        this.update(cx, |this, cx| this.set_held(Hold::Hover, *hovered, cx))
-                            .ok();
+                        this.update(cx, |this, cx| this.hover(*hovered, cx)).ok();
                     })
                     .relative()
                     .top(rise)

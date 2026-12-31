@@ -358,7 +358,7 @@ impl Driver {
 
     /// Both actions back as they were before the last steal.
     fn undo(&mut self, cx: &mut Context<Self>) {
-        // Clicked again as the toast fades.
+        // Another recording began since: the toast is fading.
         let Some(moved) = self.moved.take() else {
             return;
         };
