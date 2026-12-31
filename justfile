@@ -83,38 +83,34 @@ run: bundle
 storybook *args:
     cargo run -p storybook -- {{args}}
 
-# Every test, `just publish` included (against stand-ins for GitHub). Story and snapshot tests need features the app can't be built with
+# Every test, `just publish` included (against stand-ins for GitHub)
 test:
     cargo test --workspace
-    cargo test -p hwyl --features snapshot
-    cargo test -p kit -p storybook --features storybook/snapshot
     scripts/test-quit-app.sh
     scripts/test-publish.sh
     scripts/test-release.sh
 
 # The kit's fast rules: every component has a story, with pictures
 kit-check:
-    cargo test -q -p kit -p storybook --features storybook/snapshot stories::
+    cargo test -q -p kit -p storybook stories::
 
 # Run `just kit-check` before every `git push` (once per clone)
 hooks:
     git config core.hooksPath .githooks
 
-# Formatting and clippy: the app as it ships (the storybook would turn on the kit's stories), then the storybook
+# Formatting and clippy: everything, then the app as it ships (the rest turns on the kit's stories and pictures)
 lint:
     cargo fmt --all --check
-    cargo clippy --workspace --exclude storybook --all-targets -- -D warnings
-    cargo clippy -p hwyl --all-targets --features snapshot -- -D warnings
-    cargo clippy -p storybook --all-targets -- -D warnings
-    cargo clippy -p kit -p storybook --all-targets --features storybook/snapshot -- -D warnings
+    cargo clippy --workspace --all-targets --features hwyl/snapshot -- -D warnings
+    cargo clippy -p hwyl -- -D warnings
 
 # Compare every kit story with its baseline PNG (diffs go to target/stories)
 stories-check:
-    cargo run -q -p storybook --features snapshot -- --check
+    cargo run -q -p storybook -- --check
 
 # Keep the current renders as the new baselines
 stories-accept:
-    cargo run -q -p storybook --features snapshot -- --accept
+    cargo run -q -p storybook -- --accept
 
 # Compare every state of the settings window and onboarding with its baseline PNG (diffs go to target/settings)
 settings-check:

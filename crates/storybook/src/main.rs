@@ -5,13 +5,12 @@
 //! just storybook button         # open at a page
 //! just storybook --mode=dark    # light | dark; follows the system by default
 //! # Draw a page to a PNG with no window (default 1040x760):
-//! cargo run -p storybook --features snapshot -- button --png=out.png --size=1040x1400
+//! just storybook button --png=out.png --size=1040x1400
 //! just stories-check            # every story against its baseline
 //! just stories-accept           # keep the new renders
 //! ```
 
 mod shell;
-#[cfg(feature = "snapshot")]
 mod snapshots;
 
 use anyhow::{Context as _, Result, bail};
@@ -47,7 +46,7 @@ impl Args {
                     parsed.size = size(px(w.parse()?), px(h.parse()?));
                 }
                 None if !arg.starts_with('-') => parsed.page = find_page(&arg)?,
-                _ => bail!("unknown argument {arg} (or it needs `--features snapshot`)"),
+                _ => bail!("unknown argument {arg}"),
             }
         }
         Ok(parsed)
@@ -65,7 +64,6 @@ fn find_page(slug: &str) -> Result<usize> {
 fn main() -> Result<()> {
     env_logger::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    #[cfg(feature = "snapshot")]
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--check"] => return snapshots::check(),
         ["--accept"] => return snapshots::accept(),
@@ -117,7 +115,6 @@ fn open(args: Args, cx: &mut App) {
     cx.activate(true);
 }
 
-#[cfg(feature = "snapshot")]
 fn png(args: Args) -> Result<()> {
     let path = args.png.context("--png=PATH")?;
     kit::snapshot::Windowless::new()
@@ -127,9 +124,4 @@ fn png(args: Args) -> Result<()> {
         .save(&path)?;
     println!("wrote {path}");
     Ok(())
-}
-
-#[cfg(not(feature = "snapshot"))]
-fn png(_: Args) -> Result<()> {
-    bail!("--png needs `--features snapshot`")
 }

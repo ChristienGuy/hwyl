@@ -202,8 +202,7 @@ impl Settings {
     }
 }
 
-/// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod tests {
     use gpui_kit::{
         AppContext as _, Context, IntoElement, Render, TestAppContext, VisualTestContext, Window,

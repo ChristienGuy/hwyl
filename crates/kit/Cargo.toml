@@ -12,7 +12,7 @@ gpui-kit.workspace = true
 smallvec = "1"
 anyhow = { workspace = true, optional = true }
 # Only for snapshot mode: PNG encoding of `render_to_image` output.
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Test windows with simulated input.

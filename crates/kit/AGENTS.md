@@ -41,7 +41,7 @@ Written for someone deciding whether to use it, then copying from it.
 ## Good to know
 
 - `just hooks`, once per clone, runs `just kit-check` before each push. If `gh stack push` only says it failed, `just kit-check` says why.
-- See a page without opening a window: `cargo run -p storybook --features snapshot -- button --png=out.png`.
+- See a page without opening a window: `just storybook button --png=out.png`.
 - Simulate input only in GPUI's test window (`control_tests.rs`, `motion_tests.rs`). Real events would land in whatever the user is doing.
 - In tests, move time with `cx.executor().advance_clock`; sleeping does nothing.
 - Pictures depend on macOS's text drawing. If every one changed after a system update, accept them in a commit of their own.

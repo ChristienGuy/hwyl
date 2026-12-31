@@ -124,8 +124,7 @@ pub fn record(key: KeyCode, cx: &mut App) {
     }
 }
 
-/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod tests {
     use gpui_kit::TestAppContext;
 

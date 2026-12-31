@@ -191,8 +191,7 @@ fn install_restore_hooks() {
     });
 }
 
-/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 pub mod app_tests {
     use gpui_kit::TestAppContext;
 

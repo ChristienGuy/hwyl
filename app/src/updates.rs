@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::{App, Global};
-#[cfg(feature = "snapshot")]
+#[cfg(any(test, feature = "snapshot"))]
 use platform::updater::Pretend;
 use platform::updater::{Options, Status, Switches, Updater};
 use serde::Deserialize;
@@ -441,7 +441,7 @@ fn check(ask: &Ask, cx: &mut App) {
 }
 
 /// Pretend a check found `latest` (snapshots only).
-#[cfg(feature = "snapshot")]
+#[cfg(any(test, feature = "snapshot"))]
 pub fn force(latest: Option<&str>, cx: &mut App) {
     cx.set_global(Updates {
         latest: latest.and_then(Version::parse),
@@ -450,7 +450,7 @@ pub fn force(latest: Option<&str>, cx: &mut App) {
 }
 
 /// Pretend this build can install updates (snapshots only).
-#[cfg(feature = "snapshot")]
+#[cfg(any(test, feature = "snapshot"))]
 pub fn pretend(cx: &mut App) {
     connect(
         |on_change| Some(Updater::pretend(Status::None, on_change)),
@@ -460,12 +460,12 @@ pub fn pretend(cx: &mut App) {
 }
 
 /// Pretend that Sparkle got to `next` (snapshots only).
-#[cfg(feature = "snapshot")]
+#[cfg(any(test, feature = "snapshot"))]
 pub fn pretend_next(next: Pretend, cx: &mut App) {
     engine(cx).cloned().unwrap().pretend_next(next);
 }
 
-#[cfg(feature = "snapshot")]
+#[cfg(any(test, feature = "snapshot"))]
 pub fn pretend_found(version: &str, cx: &mut App) {
     let version = version.to_owned();
     pretend_next(
@@ -682,8 +682,7 @@ mod tests {
     }
 }
 
-/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod switch_tests {
     use std::cell::RefCell;
     use std::rc::Rc;
