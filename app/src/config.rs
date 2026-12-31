@@ -1013,8 +1013,7 @@ maximise = "t"
     }
 }
 
-/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod save_tests {
     use gpui_kit::TestAppContext;
 

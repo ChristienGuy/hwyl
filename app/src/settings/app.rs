@@ -179,8 +179,7 @@ impl Settings {
     }
 }
 
-/// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod tests {
     use geometry::Action;
     use gpui_kit::{

@@ -445,8 +445,7 @@ fn blocked_toast(off: Off) -> Toast {
         })
 }
 
-/// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod tests {
     use gpui_kit::{Empty, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point, px};
     use platform::hyper::{Chord, KVK_F18};

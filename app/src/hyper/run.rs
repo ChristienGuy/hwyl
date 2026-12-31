@@ -282,7 +282,6 @@ pub(super) mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    #[cfg(feature = "snapshot")]
     use platform::hyper::{
         Chord, EventKind, KVK_F18, KeyCode, KeyEvent, State, Verdict, decide_chords,
     };
@@ -290,7 +289,6 @@ pub(super) mod tests {
     use super::*;
 
     /// The keys a tap takes, and whom it tells.
-    #[cfg(feature = "snapshot")]
     type Wires = (ChordKeys, Rc<dyn Fn(Chord)>);
 
     /// The system, with everything done to it in order.
@@ -304,9 +302,7 @@ pub(super) mod tests {
         remap_fails: bool,
         restore_fails: bool,
         checks: u32,
-        #[cfg(feature = "snapshot")]
         running: bool,
-        #[cfg(feature = "snapshot")]
         wires: Option<Wires>,
     }
 
@@ -337,19 +333,16 @@ pub(super) mod tests {
         }
 
         /// From now on macOS sends taps nothing.
-        #[cfg(feature = "snapshot")]
         pub fn break_tap(&self) {
             self.set(|world| world.tap_off = true);
         }
 
-        #[cfg(feature = "snapshot")]
         pub fn wire(&self, keys: ChordKeys, on_chord: impl Fn(Chord) + 'static) {
             self.set(|world| world.wires = Some((keys, Rc::new(on_chord))));
         }
 
         /// Caps Lock + `key`: what a running tap makes of it. Only a recorded
         /// one goes on to the app, as running one would move this Mac's windows.
-        #[cfg(feature = "snapshot")]
         pub fn press_hyper(&self, key: KeyCode) -> Option<Chord> {
             let (keys, on_chord) = {
                 let world = self.0.borrow();
@@ -414,7 +407,6 @@ pub(super) mod tests {
             if world.only_this_one {
                 world.tap_off = false;
             }
-            #[cfg(feature = "snapshot")]
             {
                 world.running = true;
             }
@@ -456,7 +448,6 @@ pub(super) mod tests {
         fn drop(&mut self) {
             let mut world = self.0.0.borrow_mut();
             world.did.push("stop");
-            #[cfg(feature = "snapshot")]
             {
                 world.running = false;
             }

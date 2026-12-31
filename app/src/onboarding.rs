@@ -12,8 +12,7 @@ mod view;
 #[cfg(feature = "snapshot")]
 mod snapshot;
 
-/// Needs GPUI's test window: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod tests;
 
 #[cfg(feature = "snapshot")]

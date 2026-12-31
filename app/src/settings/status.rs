@@ -232,7 +232,7 @@ impl Settings {
     }
 
     /// Pin launch at login (snapshots only).
-    #[cfg(feature = "snapshot")]
+    #[cfg(any(test, feature = "snapshot"))]
     pub fn force_login(&mut self, login: LoginItem, cx: &mut Context<Self>) {
         self.frozen = true;
         self.login = login;
@@ -240,7 +240,7 @@ impl Settings {
     }
 
     /// Pin what else [`Strip::of`] goes by (snapshots only).
-    #[cfg(feature = "snapshot")]
+    #[cfg(any(test, feature = "snapshot"))]
     pub fn force_setup(&mut self, setup: bool, back: bool, cx: &mut Context<Self>) {
         self.frozen = true;
         self.setup = setup;
@@ -271,7 +271,6 @@ mod tests {
     }
 
     /// The prompt the first time, System Settings after that: never both.
-    #[cfg(feature = "snapshot")]
     #[gpui_kit::test]
     fn each_permission_is_asked_for_in_one_place(cx: &mut gpui_kit::TestAppContext) {
         let way = |permission: Permission, undecided, cx: &mut gpui_kit::TestAppContext| {
@@ -285,7 +284,6 @@ mod tests {
         assert_eq!(way(Permission::InputMonitoring, true, cx), Way::Pane);
     }
 
-    #[cfg(feature = "snapshot")]
     #[gpui_kit::test]
     fn refused_input_monitoring_goes_straight_to_its_pane(cx: &mut gpui_kit::TestAppContext) {
         let way = cx.update(|cx| Permission::InputMonitoring.way(|| false, cx));

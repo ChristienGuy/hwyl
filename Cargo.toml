@@ -27,6 +27,7 @@ signal-hook = "0.3"
 tray-icon = "0.28"
 muda = "0.22"
 png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png"] }
 futures = "0.3"
 anyhow = "1"
 log = "0.4"

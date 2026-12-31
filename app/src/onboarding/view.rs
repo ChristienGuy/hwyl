@@ -247,7 +247,7 @@ impl Onboarding {
         self.down = cx.global::<Config>().key_for(action);
     }
 
-    #[cfg(all(test, feature = "snapshot"))]
+    #[cfg(test)]
     pub fn is_gone(&self) -> bool {
         self.gone
     }

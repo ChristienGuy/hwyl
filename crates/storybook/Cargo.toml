@@ -7,13 +7,8 @@ publish.workspace = true
 description = "Dev app showing every kit component. Not shipped in Hwyl.app."
 
 [dependencies]
-kit = { workspace = true, features = ["stories"] }
+kit = { workspace = true, features = ["stories", "snapshot"] }
 gpui-kit.workspace = true
 anyhow.workspace = true
 env_logger.workspace = true
-# Only for snapshots.
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
-
-[features]
-# Windowless rendering: `--png`, `--check`, `--accept`.
-snapshot = ["kit/snapshot", "dep:image"]
+image.workspace = true

@@ -275,7 +275,7 @@ pub fn observe<V: 'static>(
 }
 
 /// Pin the answer (pictures and tests).
-#[cfg(feature = "snapshot")]
+#[cfg(any(test, feature = "snapshot"))]
 pub fn pretend(answer: Readiness, cx: &mut App) {
     cx.set_global(Answer(answer));
 }
@@ -339,8 +339,7 @@ mod tests {
     }
 }
 
-/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 pub mod app_tests {
     use std::cell::Cell;
     use std::rc::Rc;

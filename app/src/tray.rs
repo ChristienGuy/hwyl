@@ -217,8 +217,7 @@ fn dim(mut rgba: Vec<u8>, factor: f32) -> Vec<u8> {
     rgba
 }
 
-/// Needs GPUI's test app: `cargo test -p hwyl --features snapshot`.
-#[cfg(all(test, feature = "snapshot"))]
+#[cfg(test)]
 mod tests {
     use gpui_kit::TestAppContext;
     use platform::permissions::Accessibility;
