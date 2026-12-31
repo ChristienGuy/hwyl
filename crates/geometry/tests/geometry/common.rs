@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use geometry::{Action, Display, DisplayId, LastSnap, Plan, Rect, plan};
 
 /// Main display: 1920x1080, 25pt menu bar, no Dock.

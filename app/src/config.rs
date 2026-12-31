@@ -470,7 +470,7 @@ pub fn init(cx: &mut App) {
     let watcher =
         notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
             Ok(event) => {
-                let targets = event_targets.lock().unwrap();
+                let targets = event_targets.lock().expect("no holder of this lock panics");
                 if event.paths.iter().any(|p| is_config_event(p, &targets)) {
                     let _ = tx.unbounded_send(());
                 }
@@ -480,7 +480,10 @@ pub fn init(cx: &mut App) {
     match watcher {
         Ok(mut w) => {
             // A copy: `watch` may join the event thread, which takes this lock.
-            let initial = targets.lock().unwrap().clone();
+            let initial = targets
+                .lock()
+                .expect("no holder of this lock panics")
+                .clone();
             watch_dirs(&mut w, &initial, &[]);
             cx.set_global(ConfigWatcher(w));
         }
@@ -497,7 +500,10 @@ pub fn init(cx: &mut App) {
             // The symlink may now point elsewhere: watch the new target too.
             let fresh = watch_targets(&path);
             // The guard ends with this statement, before `watch_dirs` below.
-            let old = std::mem::replace(&mut *targets.lock().unwrap(), fresh.clone());
+            let old = std::mem::replace(
+                &mut *targets.lock().expect("no holder of this lock panics"),
+                fresh.clone(),
+            );
             if fresh != old {
                 cx.update(|cx| watch_dirs(&mut cx.global_mut::<ConfigWatcher>().0, &fresh, &old));
             }

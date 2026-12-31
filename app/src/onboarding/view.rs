@@ -84,7 +84,7 @@ pub struct Onboarding {
     _turn: Option<Task<()>>,
     /// Caps Lock has worked, so it is ✦ now.
     learned: bool,
-    _learn: Option<Task<()>>,
+    learn: Option<Task<()>>,
     /// Someone came back after being asked for Input Monitoring.
     back: bool,
     /// Moved by Hwyl, and not put back.
@@ -144,7 +144,7 @@ impl Onboarding {
             down: None,
             _turn: None,
             learned: false,
-            _learn: None,
+            learn: None,
             back: cx.has_global::<InputMonitoringAsked>(),
             away: false,
             settings: None,
@@ -220,8 +220,8 @@ impl Onboarding {
                 cx.notify();
             });
         }));
-        if self._learn.is_none() {
-            self._learn = Some(cx.spawn(async move |this, cx| {
+        if self.learn.is_none() {
+            self.learn = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(LEARN).await;
                 let _ = this.update(cx, |this, cx| {
                     this.learned = true;
@@ -241,7 +241,7 @@ impl Onboarding {
     #[cfg(feature = "snapshot")]
     pub fn press_now(&mut self, action: Action, cx: &gpui_kit::App) {
         // Or it would be over by the time it is drawn.
-        (self._turn, self._learn) = (None, None);
+        (self._turn, self.learn) = (None, None);
         self.held = true;
         self.learned = false;
         self.down = cx.global::<Config>().key_for(action);
@@ -444,8 +444,7 @@ impl Onboarding {
     fn line(&self, stage: &Stage, cx: &gpui_kit::App) -> String {
         let key = |side: Side| {
             let key = cx.global::<Config>().key_for(snap(side));
-            key.map(|key| written(&settings::key(key)))
-                .unwrap_or_default()
+            key.map_or_default(|key| written(&settings::key(key)))
         };
         match stage {
             Stage::Permissions { .. } => "Turn on two permissions".into(),

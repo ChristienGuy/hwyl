@@ -165,7 +165,7 @@ pub fn show_toast_then(
 ) {
     if let Some(layer) = layer::of(window, cx) {
         layer.update(cx, |layer, cx| {
-            layer.show(Rc::new(toast), Some(Box::new(gone)), cx)
+            layer.show(Rc::new(toast), Some(Box::new(gone)), cx);
         });
     }
 }

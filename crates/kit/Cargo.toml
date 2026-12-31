@@ -6,6 +6,9 @@ license.workspace = true
 publish.workspace = true
 description = "Hwyl's own copy-in GPUI components on gpui-base."
 
+[lints]
+workspace = true
+
 [dependencies]
 log.workspace = true
 gpui-kit.workspace = true

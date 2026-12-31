@@ -34,9 +34,13 @@ fn main() {
     if std::env::args().any(|a| a == hyper::RESTORE_CAPS_FLAG) {
         hyper::restore_caps_and_exit();
     }
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("hwyl=info")).init();
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("hwyl=info,platform=info,kit=info"),
+    )
+    .init();
     // Pictures of the settings window instead of the app.
     #[cfg(feature = "snapshot")]
+    #[expect(clippy::print_stderr, reason = "a command's answer")]
     if let Some(done) = settings::snapshot_command() {
         if let Err(err) = done {
             eprintln!("{err:#}");

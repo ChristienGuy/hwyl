@@ -85,7 +85,7 @@ impl Settings {
         Popover::new("app", button)
             .open(self.app_open)
             .on_open_change(move |open, _, cx| {
-                view.update(cx, |this, cx| this.set_app_open(open, cx))
+                view.update(cx, |this, cx| this.set_app_open(open, cx));
             })
             .when(self.app_open, |p| p.children(self.app_rows(approve, t, cx)))
     }
@@ -123,7 +123,7 @@ impl Settings {
                     .checked(self.login.status.is_on())
                     .disabled(!available)
                     .on_change(move |on, _, cx| {
-                        view.update(cx, |this, cx| this.set_launch_at_login(on, cx))
+                        view.update(cx, |this, cx| this.set_launch_at_login(on, cx));
                     }),
             );
 
@@ -135,8 +135,8 @@ impl Settings {
                 .checked(config.check_for_updates)
                 .on_change(move |on, _, cx| {
                     view.update(cx, |this, cx| {
-                        this.set_switch(Switch::CheckForUpdates, on, cx)
-                    })
+                        this.set_switch(Switch::CheckForUpdates, on, cx);
+                    });
                 }),
         );
 
@@ -150,8 +150,8 @@ impl Settings {
                 .disabled(!config.check_for_updates || !can_install)
                 .on_change(move |on, _, cx| {
                     view.update(cx, |this, cx| {
-                        this.set_switch(Switch::UpdateAutomatically, on, cx)
-                    })
+                        this.set_switch(Switch::UpdateAutomatically, on, cx);
+                    });
                 }),
         );
 
@@ -310,7 +310,7 @@ mod tests {
                 check_for_updates: checks,
                 update_automatically: automatic,
                 ..Config::default()
-            })
+            });
         });
         settle(cx);
     }

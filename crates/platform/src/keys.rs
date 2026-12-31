@@ -262,9 +262,9 @@ fn layout_char(code: KeyCode) -> Option<char> {
                 0,
                 LMGetKbdType() as u32,
                 K_UC_KEY_TRANSLATE_NO_DEAD_KEYS,
-                &mut dead,
+                &raw mut dead,
                 buf.len(),
-                &mut len,
+                &raw mut len,
                 buf.as_mut_ptr(),
             );
             if status == 0 {
@@ -292,7 +292,6 @@ unsafe extern "C" {
     fn TISCopyCurrentKeyboardLayoutInputSource() -> *const c_void;
     fn TISGetInputSourceProperty(source: *const c_void, key: *const c_void) -> *const c_void;
     fn LMGetKbdType() -> u8;
-    #[allow(clippy::too_many_arguments)]
     fn UCKeyTranslate(
         layout: *const c_void,
         virtual_key_code: u16,

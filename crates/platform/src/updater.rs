@@ -51,13 +51,13 @@ use objc2_foundation::{
 const AFTER_LAUNCH: Duration = Duration::from_secs(10);
 /// How often to see whether anything is due.
 const TICK: Duration = Duration::from_secs(60);
-const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
+const DAILY: Duration = Duration::from_hours(24);
 /// After a failure: at login the network is often not up yet.
-const RETRY: Duration = Duration::from_secs(60 * 60);
+const RETRY: Duration = Duration::from_hours(1);
 /// Quitting takes a moment. After this it isn't going to happen.
 const QUITTING: Duration = Duration::from_secs(120);
 /// No key, click or movement for this long, before restarting unasked.
-const UNTOUCHED: Duration = Duration::from_secs(10 * 60);
+const UNTOUCHED: Duration = Duration::from_mins(10);
 
 /// Instead of Sparkle's own, which names the app, its version and Sparkle's.
 const USER_AGENT: &str = "update-check";
@@ -384,7 +384,7 @@ fn screen_kept_on() -> bool {
     let mut status = std::ptr::null();
     // SAFETY: IOKit's signature. On success the dictionary is ours to release.
     let status = unsafe {
-        if IOPMCopyAssertionsStatus(&mut status) != 0 {
+        if IOPMCopyAssertionsStatus(&raw mut status) != 0 {
             return true;
         }
         let Some(status) = std::ptr::NonNull::new(status.cast_mut()) else {
@@ -1803,9 +1803,9 @@ mod tests {
             let reply = RcBlock::new(move |choice: isize| answered.set(choice));
             let item = item(1);
             // SAFETY: SPUUserDriver.h.
-            let () = unsafe {
-                msg_send![driver, showUpdateFoundWithAppcastItem: &*item, state: &*item, reply: &*reply]
-            };
+            unsafe {
+                let () = msg_send![driver, showUpdateFoundWithAppcastItem: &*item, state: &*item, reply: &*reply];
+            }
             answer.get()
         };
         let driver = driver(&updater, || false);
@@ -1836,10 +1836,10 @@ mod tests {
         let driver = driver(&updater, || false);
         let error = our_error(4005);
         // SAFETY: SPUUpdaterDelegate.h.
-        let () = unsafe {
-            msg_send![&*driver, updater: &*driver, didFinishUpdateCycleForUpdateCheck: 0isize,
-                error: &*error]
-        };
+        unsafe {
+            let () = msg_send![&*driver, updater: &*driver, didFinishUpdateCycleForUpdateCheck: 0isize,
+                error: &*error];
+        }
         assert!(updater.0.install.borrow().is_none());
         updater.install();
         assert!(updater.0.state.borrow().busy);
@@ -1852,9 +1852,9 @@ mod tests {
         let driver = driver(&updater, || false);
         let request = NSMutableURLRequest::new();
         // SAFETY: SPUUpdaterDelegate.h.
-        let () = unsafe {
-            msg_send![&*driver, updater: &*driver, willDownloadUpdate: &*driver, withRequest: &*request]
-        };
+        unsafe {
+            let () = msg_send![&*driver, updater: &*driver, willDownloadUpdate: &*driver, withRequest: &*request];
+        }
         let header = |name: &str| {
             request
                 .valueForHTTPHeaderField(&NSString::from_str(name))
@@ -1896,7 +1896,7 @@ mod tests {
 
     #[test]
     fn a_pretend_one_tells_of_its_changes() {
-        let changes = Rc::new(std::cell::Cell::new(0));
+        let changes = Rc::new(Cell::new(0));
         let count = changes.clone();
         let updater = Updater::pretend(
             available("2.0.0"),

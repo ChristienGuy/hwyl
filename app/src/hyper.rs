@@ -141,6 +141,11 @@ pub fn recording(cx: &App) -> impl Fn() -> bool + use<> {
 }
 
 /// `hwyl --restore-caps`: remove Hwyl's Caps Lock remap and exit.
+#[expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command's answer"
+)]
 pub fn restore_caps_and_exit() -> ! {
     match hidutil::reset() {
         Ok(()) => {
@@ -173,7 +178,7 @@ fn install_restore_hooks() {
         let mut signals = match signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP]) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("hwyl: couldn't install signal handlers: {e}");
+                log::error!("couldn't install signal handlers: {e}");
                 return;
             }
         };
@@ -186,7 +191,7 @@ fn install_restore_hooks() {
                 }
             });
         if let Err(e) = spawned {
-            eprintln!("hwyl: couldn't start signal thread: {e}");
+            log::error!("couldn't start signal thread: {e}");
         }
     });
 }

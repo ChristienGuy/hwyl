@@ -85,7 +85,7 @@ impl Live {
     pub fn set_hovered(self: &Rc<Self>, hovered: bool, window: &mut Window, cx: &mut App) {
         if self.hovered.replace(hovered) != hovered {
             with_layer(window, cx, |layer, window, cx| {
-                layer.hover(self, hovered, window, cx)
+                layer.hover(self, hovered, window, cx);
             });
         }
     }
@@ -122,7 +122,7 @@ fn after_draw(
     let trigger = trigger.clone();
     window.defer(cx, move |window, cx| {
         with_layer(window, cx, |layer, window, cx| {
-            f(layer, trigger, window, cx)
+            f(layer, trigger, window, cx);
         });
     });
 }

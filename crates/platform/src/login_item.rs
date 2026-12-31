@@ -30,9 +30,7 @@ impl Status {
 
 /// Whether Hwyl runs from an app bundle, which `SMAppService` needs.
 pub fn available() -> bool {
-    std::env::current_exe()
-        .map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
-        .unwrap_or(false)
+    std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
 }
 
 fn service() -> objc2::rc::Retained<SMAppService> {

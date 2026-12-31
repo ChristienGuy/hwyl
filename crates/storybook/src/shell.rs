@@ -138,7 +138,7 @@ impl Shell {
                     this.mode = MODES[ix];
                     this.apply_theme(window, cx);
                     cx.notify();
-                })
+                });
             })
     }
 

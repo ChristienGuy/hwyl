@@ -38,12 +38,12 @@ const MAX_BYTES: &str = "1000000";
 
 /// Out of the way of launching.
 const AFTER_LAUNCH: Duration = Duration::from_secs(10);
-const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
+const DAILY: Duration = Duration::from_hours(24);
 /// After a failure: at login the network is often not up yet.
-const RETRY: Duration = Duration::from_secs(60 * 60);
+const RETRY: Duration = Duration::from_hours(1);
 /// How often to see whether a check is due. A day-long timer would stand
 /// still while the Mac sleeps.
-const POLL: Duration = Duration::from_secs(15 * 60);
+const POLL: Duration = Duration::from_mins(15);
 
 /// A release's version: `0.10.0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -176,7 +176,10 @@ fn url() -> Option<String> {
 
 /// The latest release of the whole repo. One of anything else there hides
 /// Hwyl's, so publish others with "Set as the latest release" off.
-#[cfg_attr(all(debug_assertions, not(test)), allow(dead_code))]
+#[cfg_attr(
+    all(debug_assertions, not(test)),
+    expect(dead_code, reason = "a debug build asks HWYL_UPDATE_URL")
+)]
 fn latest_url() -> String {
     format!("https://api.github.com/repos/{REPO}/releases/latest")
 }
@@ -456,13 +459,16 @@ pub fn pretend(cx: &mut App) {
         |on_change| Some(Updater::pretend(Status::None, on_change)),
         cx,
     );
-    engine(cx).unwrap().set(switches(cx));
+    engine(cx).expect("just connected").set(switches(cx));
 }
 
 /// Pretend that Sparkle got to `next` (snapshots only).
 #[cfg(any(test, feature = "snapshot"))]
 pub fn pretend_next(next: Pretend, cx: &mut App) {
-    engine(cx).cloned().unwrap().pretend_next(next);
+    engine(cx)
+        .cloned()
+        .expect("`pretend` comes first")
+        .pretend_next(next);
 }
 
 #[cfg(any(test, feature = "snapshot"))]
@@ -800,7 +806,7 @@ mod switch_tests {
         cx.update(|cx| {
             on_change(cx, move |_| {
                 count.fetch_add(1, Ordering::SeqCst);
-            })
+            });
         });
         // Not through `update`: as when the engine gets somewhere by itself.
         cx.update(|cx| engine(cx).unwrap().clone().install());
@@ -876,7 +882,7 @@ mod switch_tests {
             cx.on_app_restart(move |_| {
                 counted.fetch_add(1, Ordering::SeqCst);
             })
-            .detach()
+            .detach();
         });
         count
     }

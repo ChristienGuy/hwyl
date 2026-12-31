@@ -154,9 +154,9 @@ pub fn drag_handle(id: &'static str) -> Stateful<Div> {
         // (zoom/minimise per System Settings), so forward it.
         .on_mouse_down(MouseButton::Left, |ev, window, _| {
             if ev.click_count == 2 {
-                window.titlebar_double_click()
+                window.titlebar_double_click();
             } else {
-                window.start_window_move()
+                window.start_window_move();
             }
         })
 }

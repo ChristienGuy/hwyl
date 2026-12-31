@@ -28,7 +28,7 @@ pub fn run() {
         Ok(None) => {}
         Ok(Some(CarriedOver::Copied)) => log::info!("settings copied from ~/{OLD_CONFIG}"),
         Ok(Some(CarriedOver::Linked(target))) => {
-            log::info!("settings linked to {}, as Helm's were", target.display())
+            log::info!("settings linked to {}, as Helm's were", target.display());
         }
         Err(err) => log::warn!("couldn't carry over ~/{OLD_CONFIG}: {err}"),
     }
