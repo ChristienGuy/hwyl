@@ -30,7 +30,7 @@ impl Region {
     }
 
     /// Mirrored left↔right.
-    pub fn mirrored(self) -> Self {
+    pub(crate) fn mirrored(self) -> Self {
         Self {
             x: 1. - self.x - self.w,
             ..self

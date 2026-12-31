@@ -1,5 +1,5 @@
 //! Config: `~/.config/hwyl/config.toml` (or `$HWYL_CONFIG`), loaded at
-//! startup and reloaded live. Read by the settings window (HELM-10) via the
+//! startup and reloaded live. Read by the settings window via the
 //! `Config` global, which is replaced on every good reload.
 //!
 //! ```toml
@@ -95,20 +95,6 @@ impl Config {
     }
 }
 
-/// The key `action` is bound to when the config doesn't say.
-pub fn default_key(action: Action) -> KeyCode {
-    catalog::info(action).default_key
-}
-
-/// Config-file / CLI name of an action.
-pub fn action_name(action: Action) -> &'static str {
-    catalog::info(action).name
-}
-
-pub fn parse_action(name: &str) -> Option<Action> {
-    catalog::parse(name)
-}
-
 /// Config value that unbinds an action.
 const UNBOUND: &str = "none";
 
@@ -156,7 +142,7 @@ struct File {
     gap: Option<f64>,
     check_for_updates: Option<bool>,
     update_automatically: Option<bool>,
-    /// The removed HUD's table (HELM-40): still accepted, so old files load.
+    /// The removed HUD's table: still accepted, so old files load.
     hud: Option<toml::Value>,
     #[serde(default)]
     bindings: BTreeMap<String, String>,
@@ -189,7 +175,7 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
     }
     for (action, key) in &file.bindings {
         let action =
-            parse_action(action).ok_or_else(|| anyhow::anyhow!("unknown action `{action}`"))?;
+            catalog::parse(action).ok_or_else(|| anyhow::anyhow!("unknown action `{action}`"))?;
         config.bindings.retain(|b| b.action != action);
         if key != UNBOUND {
             let key = KeyCode::from_name(key).ok_or_else(|| {
@@ -207,8 +193,8 @@ pub fn parse(text: &str) -> anyhow::Result<Config> {
         if let Some(other) = config.bindings[i + 1..].iter().find(|o| o.key == b.key) {
             anyhow::bail!(
                 "`{}` and `{}` are both bound to `{}`",
-                action_name(b.action),
-                action_name(other.action),
+                catalog::info(b.action).name,
+                catalog::info(other.action).name,
                 key_name(b.key)
             );
         }
@@ -280,8 +266,6 @@ fn write(path: &Path, change: Change) -> anyhow::Result<Config> {
     Ok(config)
 }
 
-/// Writes `text` to `path` in one step (temp file + rename), through a
-/// symlink if `path` is one, so readers never see half a file.
 /// Where a write to `path` lands: through symlinks, even to a target that
 /// doesn't exist yet, so a dotfiles link is never replaced by a plain file.
 fn write_target(path: &Path) -> PathBuf {
@@ -299,6 +283,8 @@ fn write_target(path: &Path) -> PathBuf {
     target
 }
 
+/// Writes `text` to `path` in one step (temp file + rename), through a
+/// symlink if `path` is one, so readers never see half a file.
 fn write_replacing(path: &Path, text: &str) -> anyhow::Result<()> {
     let target = write_target(path);
     let dir = target.parent().unwrap_or(Path::new("/"));
@@ -350,8 +336,8 @@ pub fn edit_binding(text: &str, action: Action, key: Option<KeyCode>) -> anyhow:
         .as_table_like_mut()
         .ok_or_else(|| anyhow::anyhow!("`bindings` isn't a table"))?;
     for (a, k) in wanted {
-        let name = action_name(a);
-        if k == Some(default_key(a)) {
+        let name = catalog::info(a).name;
+        if k == Some(catalog::info(a).default_key) {
             table.remove(name);
         } else {
             set_value(table, name, k.map_or(UNBOUND, key_name));
@@ -635,7 +621,7 @@ mod tests {
     #[test]
     fn default_config_matches_default_keys() {
         for b in Config::default().bindings {
-            assert_eq!(b.key, default_key(b.action));
+            assert_eq!(b.key, catalog::info(b.action).default_key);
         }
         assert_eq!(Config::default().bindings.len(), ACTIONS.len());
     }
@@ -930,13 +916,6 @@ maximise = "t"
             "[bindings]\nmaximise = \"left\"\n"
         );
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn action_names_round_trip() {
-        for a in ACTIONS.map(|i| i.action) {
-            assert_eq!(parse_action(action_name(a)), Some(a));
-        }
     }
 
     /// A fresh dir under the system temp dir, removed on drop.

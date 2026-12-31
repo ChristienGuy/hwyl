@@ -1,5 +1,5 @@
 use crate::common::*;
-use geometry::{Action::*, Display, DisplayId, Fraction, Rect, Side, SnapState, plan};
+use geometry::{Action::*, Display, Fraction, Rect, Side, SnapState, plan};
 
 #[test]
 fn snapped_window_keeps_its_snap_on_the_next_display() {
@@ -9,9 +9,9 @@ fn snapped_window_keeps_its_snap_on_the_next_display() {
         &three_displays(),
         0.0,
     );
-    let p = &plans[1];
+    let p = plans[1];
     assert_eq!(p.target_frame, Rect::new(1920.0, 25.0, 1280.0, 1415.0));
-    assert_eq!(p.display, RIGHT);
+    assert_eq!(display_of(&p), right_display());
     let last = p.next_last.unwrap();
     assert_eq!(
         last.state,
@@ -46,7 +46,7 @@ fn snapped_third_moves_to_negative_origin_display() {
         &three_displays(),
         0.0,
     );
-    assert_eq!(plans[2].display, LEFT);
+    assert_eq!(display_of(&plans[2]), left_display());
     assert_eq!(
         plans[2].target_frame,
         Rect::new(-480.0, -200.0, 480.0, 900.0)
@@ -102,14 +102,14 @@ fn free_window_maps_proportionally() {
     let ds = three_displays();
     let p = plan(NextDisplay, free_window(), &ds, None, 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(2187.0, 193.0, 1066.0, 804.0));
-    assert_eq!(p.display, RIGHT);
+    assert_eq!(display_of(&p), right_display());
     let last = p.next_last.unwrap();
     assert_eq!(last.state, SnapState::Free);
     assert_eq!(last.restore_frame, free_window());
 
     let p = plan(PrevDisplay, free_window(), &ds, None, 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(-1290.0, -93.0, 600.0, 511.0));
-    assert_eq!(p.display, LEFT);
+    assert_eq!(display_of(&p), left_display());
 }
 
 #[test]
@@ -147,9 +147,9 @@ fn restore_after_display_moves_returns_to_original_display() {
         &three_displays(),
         0.0,
     );
-    assert_eq!(plans[2].display, LEFT);
+    assert_eq!(display_of(&plans[2]), left_display());
     assert_eq!(plans[3].target_frame, free_window());
-    assert_eq!(plans[3].display, MAIN);
+    assert_eq!(display_of(&plans[3]), main_display());
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn restore_after_original_display_is_unplugged_centres_on_current_display() {
     let last = plans[0].next_last.unwrap();
     let remaining = [main_display(), left_display()];
     let p = plan(Restore, plans[0].target_frame, &remaining, Some(&last), 0.0).unwrap();
-    assert_eq!(p.display, MAIN);
+    assert_eq!(display_of(&p), main_display());
     assert_eq!(p.target_frame, Rect::new(560.0, 253.0, 800.0, 600.0));
 }
 
@@ -182,27 +182,24 @@ fn straddling_window_moves_from_the_display_holding_its_centre() {
     // Centre x = 1800: on MAIN, though it crosses onto RIGHT.
     let w = Rect::new(1400.0, 100.0, 800.0, 400.0);
     let p = plan(NextDisplay, w, &ds, None, 0.0).unwrap();
-    assert_eq!(p.display, RIGHT);
+    assert_eq!(display_of(&p), right_display());
     let p = plan(SnapLeft, w, &ds, None, 0.0).unwrap();
-    assert_eq!(p.display, MAIN);
+    assert_eq!(display_of(&p), main_display());
     assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 960.0, 1055.0));
 }
 
 #[test]
 fn vertically_stacked_displays_order_by_y_on_equal_x() {
     let below = Display {
-        id: DisplayId(10),
         frame: Rect::new(0.0, 0.0, 1920.0, 1080.0),
         visible_frame: Rect::new(0.0, 0.0, 1920.0, 1080.0),
     };
     let above = Display {
-        id: DisplayId(11),
         frame: Rect::new(0.0, -1080.0, 1920.0, 1080.0),
         visible_frame: Rect::new(0.0, -1080.0, 1920.0, 1080.0),
     };
     let ds = [below, above];
     let p = plan(PrevDisplay, free_window(), &ds, None, 0.0).unwrap();
-    assert_eq!(p.display, above.id);
     assert_eq!(p.target_frame, Rect::new(200.0, -930.0, 800.0, 600.0));
     assert!(plan(NextDisplay, free_window(), &ds, None, 0.0).is_none());
 }

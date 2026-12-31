@@ -29,9 +29,8 @@ pub(crate) fn page() -> Page {
         "In a window",
         example! {
             Button::outline("show").child("Show a toast").on_click(|_, window, cx| {
-                show_toast(window, cx, || {
-                    Toast::new("saved").child("Shortcut saved")
-                });
+                let toast = || Toast::new("saved").child("Shortcut saved");
+                show_toast(window, cx, toast, |_| {});
             }),
         },
     ))

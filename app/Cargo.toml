@@ -14,14 +14,12 @@ platform.workspace = true
 kit.workspace = true
 gpui-kit.workspace = true
 tray-icon.workspace = true
-muda.workspace = true
 png.workspace = true
 futures.workspace = true
 log.workspace = true
 env_logger.workspace = true
 anyhow.workspace = true
 signal-hook.workspace = true
-objc2.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 toml_edit = "0.25"

@@ -1,31 +1,24 @@
-use geometry::{Action, Display, DisplayId, LastSnap, Plan, Rect, plan};
+use geometry::{Action, Display, LastSnap, Plan, Rect, display_for, plan};
 
-/// Main display: 1920x1080, 25pt menu bar, no Dock.
-pub const MAIN: DisplayId = DisplayId(1);
-/// Display left of and above main (negative origin), no menu bar.
-pub const LEFT: DisplayId = DisplayId(2);
-/// Larger display right of main, 25pt menu bar.
-pub const RIGHT: DisplayId = DisplayId(3);
-
+/// 1920x1080, 25pt menu bar, no Dock.
 pub fn main_display() -> Display {
     Display {
-        id: MAIN,
         frame: Rect::new(0.0, 0.0, 1920.0, 1080.0),
         visible_frame: Rect::new(0.0, 25.0, 1920.0, 1055.0),
     }
 }
 
+/// Left of and above main (negative origin), no menu bar.
 pub fn left_display() -> Display {
     Display {
-        id: LEFT,
         frame: Rect::new(-1440.0, -200.0, 1440.0, 900.0),
         visible_frame: Rect::new(-1440.0, -200.0, 1440.0, 900.0),
     }
 }
 
+/// Larger, right of main, 25pt menu bar.
 pub fn right_display() -> Display {
     Display {
-        id: RIGHT,
         frame: Rect::new(1920.0, 0.0, 2560.0, 1440.0),
         visible_frame: Rect::new(1920.0, 25.0, 2560.0, 1415.0),
     }
@@ -59,4 +52,9 @@ pub fn run(actions: &[Action], start: Rect, displays: &[Display], gap: f64) -> V
 
 pub fn frames(plans: &[Plan]) -> Vec<Rect> {
     plans.iter().map(|p| p.target_frame).collect()
+}
+
+/// The display `plan` puts the window on, of [`three_displays`].
+pub fn display_of(plan: &Plan) -> Display {
+    *display_for(plan.target_frame, &three_displays()).expect("three to choose from")
 }

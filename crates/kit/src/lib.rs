@@ -1,4 +1,4 @@
-//! Hwyl's own copy-in components on `gpui-base`. Owned by HELM-8.
+//! Hwyl's own copy-in components on `gpui-base`.
 //!
 //! `gpui-base` supplies behaviour (focus, keyboard activation, a11y roles,
 //! motion); every visual decision lives here, read from [`Theme`].
@@ -39,7 +39,7 @@ pub use shortcut::Shortcut;
 pub use snap_cycle::SnapCycle;
 pub use status_dot::{Status, StatusDot};
 pub use theme::{ActiveTheme, Mode, Theme};
-pub use toast::{Toast, dismiss_toast, show_toast, show_toast_then};
+pub use toast::{Toast, dismiss_toast, show_toast};
 pub use toggle::Toggle;
 pub use tooltip::{Tooltip, TooltipContent, Trigger as TooltipTrigger, WithTooltip};
 

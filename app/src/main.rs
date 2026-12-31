@@ -1,16 +1,4 @@
 //! Hwyl: Caps Lock as Hyper + keyboard window management.
-//!
-//! Module ownership (one issue each, keeps parallel branches apart):
-//! - `tray`: menu-bar icon + menu (HELM-4)
-//! - `readiness`: whether shortcuts can work, and what is missing (HELM-65)
-//! - `hyper`: wiring platform's Hyper tap into the app (HELM-6)
-//! - `actions` + `config`: action loop, AX moves, config file (HELM-7)
-//! - `carry_over`: settings from before the rename, when this was Helm (HELM-47)
-//! - `catalog`: every action's name, label, drawing and default key
-//! - `settings`: settings window (HELM-10)
-//! - `setup`: permissions being set up, across a relaunch (HELM-51)
-//! - `onboarding`: the first window, which teaches the shortcuts (HELM-77)
-//! - `updates`: whether a newer release is out (HELM-52), and installing it (HELM-59)
 
 mod actions;
 mod carry_over;

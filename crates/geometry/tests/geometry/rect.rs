@@ -37,12 +37,6 @@ fn approx_eq_allows_small_per_edge_drift() {
 }
 
 #[test]
-fn inset_shrinks_every_edge() {
-    let r = Rect::new(10.0, 10.0, 100.0, 50.0).inset(5.0);
-    assert_eq!(r, Rect::new(15.0, 15.0, 90.0, 40.0));
-}
-
-#[test]
 fn from_edges_rounds_edges_not_sizes() {
     // Edges 0.4 → 0 and 100.6 → 101: width is 101, not round(100.2) = 100.
     let r = Rect::from_edges_rounded(0.4, 0.4, 100.6, 50.6);

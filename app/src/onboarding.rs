@@ -1,4 +1,4 @@
-//! Onboarding (HELM-77): the first window, which someone snaps about with the
+//! Onboarding: the first window, which someone snaps about with the
 //! real keys until they have seen every size on both sides. It asks for the
 //! permissions first, and turns into the settings window at the end.
 //!

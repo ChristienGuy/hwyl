@@ -1,4 +1,4 @@
-//! Installs updates with Sparkle, without any of its windows (HELM-59).
+//! Installs updates with Sparkle, without any of its windows.
 //!
 //! Sparkle is only in released bundles. Without it [`Updater::start`] is `None`: `cargo run`,
 //! tests, storybook and `just bundle`.

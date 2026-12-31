@@ -1,14 +1,8 @@
 use crate::Rect;
 
-/// Identifies a display. On macOS this holds a `CGDirectDisplayID`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct DisplayId(pub u32);
-
 /// A connected display, in AX space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Display {
-    /// Stable identifier.
-    pub id: DisplayId,
     /// Full bounds of the display.
     pub frame: Rect,
     /// Bounds windows may occupy: `frame` minus the menu bar and Dock.

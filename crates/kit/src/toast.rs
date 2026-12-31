@@ -146,18 +146,13 @@ pub(crate) fn shadow(dark: bool) -> Vec<BoxShadow> {
 /// by itself after [`layer::LIFETIME`], waiting while the pointer is on it or focus is in it.
 /// A closure, as an open toast is built again on every frame.
 ///
+/// Calls `gone` once it has had its time, or its action was clicked, or
+/// [`dismiss_toast`] took it away. Not if another took its place or the window
+/// closed: it may not have been read.
+///
 /// The window's root view must be a `gpui_kit::base::Root`; in any other
 /// window nothing shows.
-pub fn show_toast(window: &Window, cx: &mut App, toast: impl Fn() -> Toast + 'static) {
-    if let Some(layer) = layer::of(window, cx) {
-        layer.update(cx, |layer, cx| layer.show(Rc::new(toast), None, cx));
-    }
-}
-
-/// The same, and calls `gone` once it has had its time, or its action was
-/// clicked, or [`dismiss_toast`] took it away. Not if another took its place or
-/// the window closed: it may not have been read.
-pub fn show_toast_then(
+pub fn show_toast(
     window: &Window,
     cx: &mut App,
     toast: impl Fn() -> Toast + 'static,
@@ -165,7 +160,7 @@ pub fn show_toast_then(
 ) {
     if let Some(layer) = layer::of(window, cx) {
         layer.update(cx, |layer, cx| {
-            layer.show(Rc::new(toast), Some(Box::new(gone)), cx);
+            layer.show(Rc::new(toast), Box::new(gone), cx);
         });
     }
 }

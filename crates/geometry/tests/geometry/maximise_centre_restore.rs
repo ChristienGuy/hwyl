@@ -20,7 +20,7 @@ fn maximise_with_gap_insets_every_edge() {
 fn maximise_on_negative_origin_display() {
     let w = Rect::new(-1000.0, -100.0, 400.0, 300.0);
     let p = plan(Maximise, w, &three_displays(), None, 8.0).unwrap();
-    assert_eq!(p.display, LEFT);
+    assert_eq!(display_of(&p), left_display());
     assert_eq!(p.target_frame, Rect::new(-1432.0, -192.0, 1424.0, 884.0));
 }
 
@@ -49,7 +49,7 @@ fn centre_with_gap_leaves_a_fitting_window_alone_size_wise() {
 fn centre_clamps_oversized_window_to_visible_frame_minus_gap() {
     let huge = Rect::new(-50.0, 0.0, 3000.0, 2000.0);
     let p = plan(Centre, huge, &three_displays(), None, 10.0).unwrap();
-    assert_eq!(p.display, MAIN);
+    assert_eq!(display_of(&p), main_display());
     assert_eq!(p.target_frame, Rect::new(10.0, 35.0, 1900.0, 1035.0));
     let p = plan(Centre, huge, &three_displays(), None, 0.0).unwrap();
     assert_eq!(p.target_frame, main_display().visible_frame);
@@ -74,7 +74,7 @@ fn restore_after_several_snaps_returns_to_pre_snap_frame() {
     );
     let p = plans.last().unwrap();
     assert_eq!(p.target_frame, free_window());
-    assert_eq!(p.display, MAIN);
+    assert_eq!(display_of(p), main_display());
     assert_eq!(p.next_last, None);
 }
 

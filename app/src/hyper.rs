@@ -1,4 +1,4 @@
-//! Wires platform's Hyper tap into the app (HELM-6).
+//! Wires platform's Hyper tap into the app.
 //!
 //! `main` handles `--restore-caps` via [`restore_caps_and_exit`] before
 //! anything else. `readiness` then calls [`init`] with a callback that forwards
