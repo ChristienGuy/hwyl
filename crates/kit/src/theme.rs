@@ -62,7 +62,7 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn light() -> Self {
+    pub(crate) fn light() -> Self {
         Self {
             background: rgb(0xfcf9f9).into(),
             surface: rgb(0xfffefe).into(),
@@ -85,7 +85,7 @@ impl Palette {
         }
     }
 
-    pub fn dark() -> Self {
+    pub(crate) fn dark() -> Self {
         Self {
             background: rgb(0x191217).into(),
             surface: rgb(0x20191e).into(),
@@ -120,7 +120,7 @@ pub struct Sunset {
 }
 
 impl Sunset {
-    pub fn light() -> Self {
+    pub(crate) fn light() -> Self {
         Self::new(
             [
                 [0xfff0e4, 0xffe8e6],
@@ -131,7 +131,7 @@ impl Sunset {
         )
     }
 
-    pub fn dark() -> Self {
+    pub(crate) fn dark() -> Self {
         Self::new(
             [
                 [0x2a1826, 0x33192f],

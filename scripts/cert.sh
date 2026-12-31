@@ -8,7 +8,7 @@ NAME="${1:-Helm Dev}"
 KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 
 # Without -v: self-signed identities show as untrusted there but still sign fine.
-if security find-identity -p codesigning "$KEYCHAIN" | grep -q "\"$NAME\""; then
+if grep -q "\"$NAME\"" <<<"$(security find-identity -p codesigning "$KEYCHAIN")"; then
     echo "identity \"$NAME\" already present"
     exit 0
 fi
@@ -37,7 +37,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
 # OpenSSL 3 needs -legacy for them; LibreSSL (/usr/bin/openssl) uses them by default
 # and rejects the flag.
 legacy=(-legacy)
-if openssl version | grep -q LibreSSL; then
+if [[ "$(openssl version)" == *LibreSSL* ]]; then
     legacy=()
 fi
 pass="hwyl-$RANDOM$RANDOM"

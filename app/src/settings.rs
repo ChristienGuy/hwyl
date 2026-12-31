@@ -17,7 +17,7 @@ mod view;
 mod snapshot;
 
 #[cfg(feature = "snapshot")]
-pub use snapshot::command as snapshot_command;
+pub use snapshot::shots;
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, Pixels, Render, Size,

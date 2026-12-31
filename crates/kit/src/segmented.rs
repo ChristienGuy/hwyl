@@ -22,7 +22,7 @@ type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 /// arrow keys move and select). The fill slides to an option picked with the
 /// pointer.
 ///
-/// ```ignore
+/// ```text
 /// Segmented::new("mode")
 ///     .option("auto").option("light").option("dark")
 ///     .selected(1)

@@ -21,7 +21,7 @@ image = { workspace = true, optional = true }
 # Test windows with simulated input.
 gpui-kit = { workspace = true, features = ["test-support"] }
 # Reads the kit's source, to check that every component has a story.
-syn = { version = "2", features = ["full", "visit"] }
+syn.workspace = true
 
 [features]
 # Story pages and the forced-state hook, for `crates/storybook`. Never on in Hwyl.app.

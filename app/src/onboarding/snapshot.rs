@@ -1,5 +1,4 @@
-//! Pictures of onboarding, kept with the settings window's: see
-//! `settings/snapshot.rs`.
+//! Onboarding's pictures, a list of states: see `pictures.rs`.
 
 use anyhow::{Context as _, Result};
 use geometry::{Action, Fraction, Side, SnapState};

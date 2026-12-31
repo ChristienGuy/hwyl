@@ -98,11 +98,15 @@ kit-check:
 hooks:
     git config core.hooksPath .githooks
 
-# Formatting and clippy: everything, then the app as it ships (the rest turns on the kit's stories and pictures)
+# Formatting, clippy (everything, then the app as it ships: the rest turns on the kit's stories and pictures), doc links, unused dependencies, scripts and CI
 lint:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --features hwyl/snapshot -- -D warnings
     cargo clippy -p hwyl -- -D warnings
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --features hwyl/snapshot --no-deps --document-private-items
+    cargo shear
+    shellcheck --severity=warning scripts/*.sh .githooks/*
+    actionlint
 
 # Compare every kit story with its baseline PNG (diffs go to target/stories)
 stories-check:
