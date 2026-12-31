@@ -280,7 +280,7 @@ pub(super) mod tests {
     use std::rc::Rc;
 
     use platform::hyper::{
-        Chord, ChordKeys, EventKind, KVK_F18, KeyCode, KeyEvent, State, Verdict, decide_chords,
+        Chord, ChordKeys, EventKind, KVK_F18, KeyCode, KeyEvent, State, Verdict, decide,
     };
 
     use super::*;
@@ -362,17 +362,14 @@ pub(super) mod tests {
                     keycode,
                     flags: 0,
                     autorepeat: false,
-                    f18_down: true,
                 };
-                let (next, verdict) = decide_chords(state, event, keys.get());
+                let (next, verdict) = decide(state, event, keys.get(), || true);
                 state = next;
-                match verdict {
-                    Verdict::Chord(key) => chord = Some(Chord::Run(key)),
-                    Verdict::Record(key) => {
-                        chord = Some(Chord::Record(key));
-                        on_chord(Chord::Record(key));
+                if let Verdict::Report(made) = verdict {
+                    chord = Some(made);
+                    if matches!(made, Chord::Record(_)) {
+                        on_chord(made);
                     }
-                    _ => {}
                 }
             }
             chord

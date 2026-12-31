@@ -92,17 +92,6 @@ pub struct KeyEvent {
     pub keycode: u16,
     pub flags: u64,
     pub autorepeat: bool,
-    /// F18 (Caps Lock) is physically down, per the HID system state. Only
-    /// consulted on a non-F18 keyDown while [`State::held`]; the tap only
-    /// queries it then and passes `true` otherwise.
-    pub f18_down: bool,
-}
-
-impl KeyEvent {
-    /// Whether [`decide`] reads [`KeyEvent::f18_down`] for this event in `state`.
-    fn needs_f18_state(&self, state: &State) -> bool {
-        state.held && self.kind == EventKind::KeyDown && self.keycode != KVK_F18
-    }
 }
 
 /// What the tap does with an event.
@@ -115,9 +104,7 @@ pub enum Verdict {
     /// Drop it.
     Swallow,
     /// Drop it and report the chord.
-    Chord(KeyCode),
-    /// Drop it and report the chord as recorded, not to be run.
-    Record(KeyCode),
+    Report(Chord),
 }
 
 /// What the tap reports: chords, and Caps Lock itself.
@@ -151,6 +138,19 @@ impl FromIterator<KeyCode> for KeySet {
 pub struct Chords {
     pub keys: KeySet,
     pub recording: bool,
+}
+
+impl Chords {
+    /// What Hyper + this key is.
+    fn made_with(self, keycode: u16) -> Option<Chord> {
+        let key = KeyCode(keycode);
+        if self.recording {
+            // No key code is higher.
+            (keycode < 128).then_some(Chord::Record(key))
+        } else {
+            self.keys.contains(keycode).then_some(Chord::Run(key))
+        }
+    }
 }
 
 /// The keys bound to chords, shared with a running tap: [`ChordKeys::set`]
@@ -187,9 +187,6 @@ impl ChordKeys {
 }
 
 impl KeySet {
-    /// Every key code.
-    pub const ALL: KeySet = KeySet(u128::MAX);
-
     pub fn contains_key(self, key: KeyCode) -> bool {
         self.contains(key.0)
     }
@@ -235,8 +232,15 @@ impl State {
     }
 }
 
-/// Pure tap logic: next state and what to do with `event`.
-fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdict) {
+/// Pure tap logic: next state and what to do with `event`. `f18_down`: whether
+/// F18 (Caps Lock) is physically down, per the HID system state. Only asked on
+/// another key's keyDown while [`State::held`].
+pub fn decide(
+    state: State,
+    event: KeyEvent,
+    chords: Chords,
+    f18_down: impl FnOnce() -> bool,
+) -> (State, Verdict) {
     let mut next = state;
     let kc = event.keycode;
     let with_hyper = Verdict::SetFlags(event.flags | flags::HYPER);
@@ -247,7 +251,7 @@ fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdict) {
             next.held = event.kind == EventKind::KeyDown;
             Verdict::Swallow
         }
-        EventKind::KeyDown if event.needs_f18_state(&state) && !event.f18_down => {
+        EventKind::KeyDown if state.held && !f18_down() => {
             // F18's keyUp was missed (Secure Input): Hyper isn't really held,
             // and other keyUps may be missing too.
             next.reset();
@@ -261,10 +265,10 @@ fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdict) {
                 with_hyper
             } else if state.held {
                 let real_mods = event.flags & flags::HYPER != 0;
-                match bindings.contains(kc) {
-                    true if !real_mods && !event.autorepeat => {
+                match chords.made_with(kc) {
+                    Some(chord) if !real_mods && !event.autorepeat => {
                         next.consumed.insert(kc);
-                        Verdict::Chord(KeyCode(kc))
+                        Verdict::Report(chord)
                     }
                     _ => {
                         next.modified.insert(kc);
@@ -287,20 +291,6 @@ fn decide(state: State, event: KeyEvent, bindings: KeySet) -> (State, Verdict) {
                 Verdict::Pass
             }
         }
-    };
-    (next, verdict)
-}
-
-/// [`decide`] for the tap's current [`Chords`]: while recording, Hyper + any
-/// key is a [`Verdict::Record`], and nothing is run.
-pub fn decide_chords(state: State, event: KeyEvent, chords: Chords) -> (State, Verdict) {
-    if !chords.recording {
-        return decide(state, event, chords.keys);
-    }
-    let (next, verdict) = decide(state, event, KeySet::ALL);
-    let verdict = match verdict {
-        Verdict::Chord(key) => Verdict::Record(key),
-        other => other,
     };
     (next, verdict)
 }
@@ -593,16 +583,10 @@ unsafe extern "C-unwind" fn tap_callback(
         flags: CGEvent::flags(Some(ev)).0,
         autorepeat: CGEvent::integer_value_field(Some(ev), CGEventField::KeyboardEventAutorepeat)
             != 0,
-        f18_down: true,
     };
+    let f18_down = || CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, KVK_F18);
     let state = *ctx.state.borrow();
-    let key_event = KeyEvent {
-        f18_down: !key_event.needs_f18_state(&state)
-            || CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, KVK_F18),
-        ..key_event
-    };
-
-    let (next, verdict) = decide_chords(state, key_event, ctx.bindings.get());
+    let (next, verdict) = decide(state, key_event, ctx.bindings.get(), f18_down);
     ctx.change(next);
 
     match verdict {
@@ -612,11 +596,7 @@ unsafe extern "C-unwind" fn tap_callback(
             pass
         }
         Verdict::Swallow => null_mut(),
-        Verdict::Chord(key) | Verdict::Record(key) => {
-            let chord = match verdict {
-                Verdict::Record(_) => Chord::Record(key),
-                _ => Chord::Run(key),
-            };
+        Verdict::Report(chord) => {
             ctx.report(chord);
             null_mut()
         }
@@ -673,42 +653,49 @@ mod tests {
     const KVK_T: u16 = 0x11;
     const KVK_F5: u16 = 0x60;
 
-    fn all() -> KeySet {
-        DEFAULTS.into_iter().collect()
+    fn bound(keys: impl IntoIterator<Item = KeyCode>) -> Chords {
+        ChordKeys::new(keys).get()
+    }
+    fn all() -> Chords {
+        bound(DEFAULTS)
     }
 
-    fn ev(kind: EventKind, keycode: u16, flags: u64, autorepeat: bool) -> KeyEvent {
-        KeyEvent {
+    /// An event, and whether F18 is physically down then.
+    type Seen = (KeyEvent, bool);
+
+    fn decide(state: State, (event, f18_down): Seen, chords: Chords) -> (State, Verdict) {
+        super::decide(state, event, chords, || f18_down)
+    }
+
+    fn ev(kind: EventKind, keycode: u16, flags: u64, autorepeat: bool) -> Seen {
+        let event = KeyEvent {
             kind,
             keycode,
             flags,
             autorepeat,
-            f18_down: true,
-        }
+        };
+        (event, true)
     }
     /// A keyDown seen while F18 is physically up (its keyUp was missed).
-    fn down_f18_up(kc: u16) -> KeyEvent {
-        KeyEvent {
-            f18_down: false,
-            ..down(kc)
-        }
+    fn down_f18_up(kc: u16) -> Seen {
+        (down(kc).0, false)
     }
-    fn down(kc: u16) -> KeyEvent {
+    fn down(kc: u16) -> Seen {
         ev(EventKind::KeyDown, kc, 0, false)
     }
-    fn up(kc: u16) -> KeyEvent {
+    fn up(kc: u16) -> Seen {
         ev(EventKind::KeyUp, kc, 0, false)
     }
-    fn repeat(kc: u16) -> KeyEvent {
+    fn repeat(kc: u16) -> Seen {
         ev(EventKind::KeyDown, kc, 0, true)
     }
 
     /// Feed events in order, returning the verdicts and final state.
-    fn run(state: State, events: &[KeyEvent], bindings: KeySet) -> (State, Vec<Verdict>) {
+    fn run(state: State, events: &[Seen], chords: Chords) -> (State, Vec<Verdict>) {
         let mut s = state;
         let mut out = vec![];
         for &e in events {
-            let (n, v) = decide(s, e, bindings);
+            let (n, v) = decide(s, e, chords);
             s = n;
             out.push(v);
         }
@@ -815,7 +802,7 @@ mod tests {
         assert_eq!(
             v,
             [
-                Verdict::Chord(KeyCode::LEFT),
+                Verdict::Report(Chord::Run(KeyCode::LEFT)),
                 Verdict::Swallow,
                 Verdict::Swallow,
                 Verdict::Swallow,
@@ -828,17 +815,13 @@ mod tests {
     fn every_default_binding_is_a_chord() {
         for k in DEFAULTS {
             let (_, v) = decide(held(), down(k.0), all());
-            assert_eq!(v, Verdict::Chord(k));
+            assert_eq!(v, Verdict::Report(Chord::Run(k)));
         }
     }
 
     #[test]
     fn unregistered_hyper_key_passes_with_modifiers() {
-        let (_, v) = decide(
-            held(),
-            down(KeyCode::UP.0),
-            [KeyCode::LEFT].into_iter().collect(),
-        );
+        let (_, v) = decide(held(), down(KeyCode::UP.0), bound([KeyCode::LEFT]));
         assert_eq!(v, Verdict::SetFlags(flags::HYPER));
     }
 
@@ -853,9 +836,9 @@ mod tests {
         assert_eq!(
             v,
             [
-                Verdict::Chord(KeyCode::SPACE),
+                Verdict::Report(Chord::Run(KeyCode::SPACE)),
                 Verdict::Swallow,
-                Verdict::Chord(KeyCode::SPACE),
+                Verdict::Report(Chord::Run(KeyCode::SPACE)),
                 Verdict::Swallow,
             ]
         );
@@ -872,7 +855,7 @@ mod tests {
         assert_eq!(
             v,
             [
-                Verdict::Chord(KeyCode::RIGHT),
+                Verdict::Report(Chord::Run(KeyCode::RIGHT)),
                 Verdict::Swallow,
                 Verdict::Swallow,
                 Verdict::Swallow,
@@ -956,7 +939,7 @@ mod tests {
             ev(EventKind::KeyDown, KeyCode::DOWN.0, FN_NUMPAD, false),
             all(),
         );
-        assert_eq!(v, Verdict::Chord(KeyCode::DOWN));
+        assert_eq!(v, Verdict::Report(Chord::Run(KeyCode::DOWN)));
     }
 
     #[test]
@@ -985,15 +968,13 @@ mod tests {
 
     #[test]
     fn any_bound_key_is_a_chord() {
-        let bound: KeySet = [KeyCode(KVK_T), KeyCode(KVK_F5), KeyCode(KVK_A)]
-            .into_iter()
-            .collect();
+        let bound = bound([KVK_T, KVK_F5, KVK_A].map(KeyCode));
         for kc in [KVK_T, KVK_F5, KVK_A] {
             let (s, v) = run(held(), &[down(kc), repeat(kc), up(kc)], bound);
             assert_eq!(
                 v,
                 [
-                    Verdict::Chord(KeyCode(kc)),
+                    Verdict::Report(Chord::Run(KeyCode(kc))),
                     Verdict::Swallow,
                     Verdict::Swallow
                 ]
@@ -1007,9 +988,9 @@ mod tests {
 
     #[test]
     fn unbound_keys_pass_through_with_hyper() {
-        let (_, v) = run(held(), &[down(KVK_T), up(KVK_T)], KeySet::default());
+        let (_, v) = run(held(), &[down(KVK_T), up(KVK_T)], Chords::default());
         assert_eq!(v, [Verdict::SetFlags(flags::HYPER); 2]);
-        let (_, v) = decide(held(), down(KeyCode::SPACE.0), KeySet::default());
+        let (_, v) = decide(held(), down(KeyCode::SPACE.0), Chords::default());
         assert_eq!(v, Verdict::SetFlags(flags::HYPER));
     }
 
@@ -1030,8 +1011,8 @@ mod tests {
 
     fn recording() -> Chords {
         Chords {
-            keys: all(),
             recording: true,
+            ..all()
         }
     }
 
@@ -1039,12 +1020,12 @@ mod tests {
     fn recording_reports_any_hyper_key_instead_of_running_it() {
         // Bound and unbound keys alike, Esc and ⌫ included.
         for kc in [KeyCode::LEFT.0, KVK_T, KVK_F5, 0x35, 0x33] {
-            let (s, v) = decide_chords(held(), down(kc), recording());
-            assert_eq!(v, Verdict::Record(KeyCode(kc)), "{kc:#x}");
+            let (s, v) = decide(held(), down(kc), recording());
+            assert_eq!(v, Verdict::Report(Chord::Record(KeyCode(kc))), "{kc:#x}");
             // Its repeats and keyUp are swallowed like a chord's.
-            let (s, v) = decide_chords(s, repeat(kc), recording());
+            let (s, v) = decide(s, repeat(kc), recording());
             assert_eq!(v, Verdict::Swallow);
-            let (_, v) = decide_chords(s, up(kc), recording());
+            let (_, v) = decide(s, up(kc), recording());
             assert_eq!(v, Verdict::Swallow);
         }
     }
@@ -1052,31 +1033,19 @@ mod tests {
     #[test]
     fn recording_passes_plain_keys_and_extra_modifiers() {
         // Plain keys reach the settings window, which says to hold Caps Lock.
-        let (_, v) = decide_chords(State::default(), down(KVK_T), recording());
+        let (_, v) = decide(State::default(), down(KVK_T), recording());
         assert_eq!(v, Verdict::Pass);
         // Hyper + Shift + key isn't a chord: it passes with the modifiers.
-        let (_, v) = decide_chords(
+        let (_, v) = decide(
             held(),
             ev(EventKind::KeyDown, KVK_T, flags::SHIFT, false),
             recording(),
         );
         assert_eq!(v, Verdict::SetFlags(flags::HYPER));
         // Caps Lock itself is never recorded.
-        let (s, v) = decide_chords(State::default(), down(KVK_F18), recording());
+        let (s, v) = decide(State::default(), down(KVK_F18), recording());
         assert!(s.held);
         assert_eq!(v, Verdict::Swallow);
-    }
-
-    #[test]
-    fn not_recording_runs_bound_chords() {
-        let chords = Chords {
-            keys: all(),
-            recording: false,
-        };
-        let (_, v) = decide_chords(held(), down(KeyCode::LEFT.0), chords);
-        assert_eq!(v, Verdict::Chord(KeyCode::LEFT));
-        let (_, v) = decide_chords(held(), down(KVK_T), chords);
-        assert_eq!(v, Verdict::SetFlags(flags::HYPER));
     }
 
     #[test]
@@ -1108,18 +1077,21 @@ mod tests {
         assert_eq!(decide(s, down(KVK_A), all()).1, Verdict::Pass);
     }
 
+    /// Asking takes a call to the system on every key typed.
     #[test]
-    fn f18_state_is_only_needed_for_key_down_while_held() {
-        assert!(down(KVK_A).needs_f18_state(&held()));
-        assert!(!down(KVK_A).needs_f18_state(&State::default()));
-        assert!(!up(KVK_A).needs_f18_state(&held()));
-        assert!(!down(KVK_F18).needs_f18_state(&held()));
-        // Ignored when not needed: F18 keyDown, keyUp, plain keyDown.
-        let (s, v) = decide(State::default(), down_f18_up(KVK_A), all());
-        assert_eq!((s, v), (State::default(), Verdict::Pass));
-        let (s, v) = decide(State::default(), down_f18_up(KVK_F18), all());
-        assert!(s.held);
-        assert_eq!(v, Verdict::Swallow);
+    fn f18_is_only_asked_about_on_another_key_down_while_held() {
+        let asks = |state, (event, _): Seen| {
+            let mut asked = false;
+            super::decide(state, event, all(), || {
+                asked = true;
+                true
+            });
+            asked
+        };
+        assert!(asks(held(), down(KVK_A)));
+        assert!(!asks(State::default(), down(KVK_A)));
+        assert!(!asks(held(), up(KVK_A)));
+        assert!(!asks(held(), down(KVK_F18)));
     }
 
     #[test]
