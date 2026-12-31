@@ -187,8 +187,8 @@ mod tests {
 
     use super::super::status::LoginItem;
     use super::super::view::tests::{
-        ON, STUCK, can_press, found, labelled, next, open, read, record, recording, show,
-        show_login,
+        ON, STUCK, can_press, found, labelled, next, open, read, record, recording, set_login,
+        show, show_login,
     };
     use super::*;
 
@@ -259,7 +259,7 @@ mod tests {
             status: login_item::Status::NotFound,
             available: false,
         };
-        view.update(cx, |view, cx| view.force_login(unbundled, cx));
+        set_login(&view, unbundled, cx);
         let tree = read(cx);
         assert!(tree.contains("Only from Hwyl.app"), "{tree}");
         assert!(!tree.contains("approval"), "{tree}");
@@ -319,7 +319,7 @@ mod tests {
             status: login_item::Status::Enabled,
             available: false,
         };
-        view.update(cx, |view, cx| view.force_login(unavailable, cx));
+        set_login(&view, unavailable, cx);
         found(cx);
         click_button(cx);
         let path = view.read_with(cx, |view, _| view.config_path.clone());

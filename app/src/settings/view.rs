@@ -53,18 +53,14 @@ pub fn height(strip: Option<&Strip>, t: &Theme) -> Pixels {
     HEADER + above + shortcuts::height() + t.space.margin
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "about different things: any mix can happen"
-)]
 pub struct Settings {
+    /// From macOS, unless a test or a picture says otherwise.
+    pub(super) read_login: Box<dyn Fn() -> LoginItem>,
     pub(super) login: LoginItem,
     pub(super) setup: Setup,
     /// Someone came back to the window after being asked for Input Monitoring.
     pub(super) back: bool,
     pub(super) active: bool,
-    /// Snapshot mode pins `login`.
-    pub(super) frozen: bool,
     pub(super) recorder: Recorder,
     /// The shortcut the pointer is on.
     pub(super) hovered: Option<Action>,
@@ -116,13 +112,13 @@ impl Settings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The answer may be a while old, and someone is about to read it.
         readiness::check(cx);
-        let login = LoginItem::read();
-        Self::starting_from(login, setup::in_progress(), config::path(), window, cx)
+        let setup = setup::in_progress();
+        Self::starting_from(LoginItem::read, setup, config::path(), window, cx)
     }
 
     /// The same, told what would be read from the system.
     pub(super) fn starting_from(
-        login: LoginItem,
+        read_login: impl Fn() -> LoginItem + 'static,
         setup_in_progress: bool,
         config_path: PathBuf,
         window: &mut Window,
@@ -150,11 +146,11 @@ impl Settings {
             height,
         } = Opening::now(setup_in_progress, cx);
         Self {
-            login,
+            login: read_login(),
+            read_login: Box::new(read_login),
             setup,
             back,
             active: window.is_window_active(),
-            frozen: false,
             recorder: Recorder::new(config_path.clone(), toasts.clone(), window, cx),
             hovered: None,
             shortcut_focus: std::array::from_fn(|_| cx.focus_handle()),
@@ -374,7 +370,8 @@ pub(super) mod tests {
             };
             // Never the real config.
             let config = temp_config();
-            let settings = cx.new(|cx| Settings::starting_from(login, false, config, window, cx));
+            let settings =
+                cx.new(|cx| Settings::starting_from(move || login, false, config, window, cx));
             // As once `open` is done: chords come to it.
             cx.set_global(SettingsWindow {
                 handle: Some(window.window_handle()),
@@ -406,6 +403,14 @@ pub(super) mod tests {
         });
     }
 
+    /// What macOS says of it from now on.
+    pub fn set_login(view: &Entity<Settings>, login: LoginItem, cx: &mut VisualTestContext) {
+        view.update(cx, |view, cx| {
+            view.read_login = Box::new(move || login);
+            view.refresh(cx);
+        });
+    }
+
     pub fn show_login(
         view: &Entity<Settings>,
         status: login_item::Status,
@@ -415,7 +420,7 @@ pub(super) mod tests {
             status,
             available: true,
         };
-        view.update(cx, |view, cx| view.force_login(login, cx));
+        set_login(view, login, cx);
     }
 
     fn tells(cx: &mut VisualTestContext) -> bool {

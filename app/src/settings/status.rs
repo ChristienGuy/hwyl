@@ -116,12 +116,9 @@ pub fn poll(cx: &mut Context<Settings>) -> Task<()> {
 }
 
 impl Settings {
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.frozen {
-            return;
-        }
+    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         readiness::check(cx);
-        let login = LoginItem::read();
+        let login = (self.read_login)();
         if login != self.login {
             self.login = login;
             cx.notify();
@@ -148,28 +145,15 @@ impl Settings {
     /// while the window is behind System Settings: macOS may still offer to
     /// quit and reopen.
     pub(super) fn finish_setup(&mut self, cx: &App) {
-        if self.setup == Setup::Unseen
-            && self.active
-            && !self.frozen
-            && self.strip(cx) == Some(Strip::Ready)
-        {
+        if self.setup == Setup::Unseen && self.active && self.strip(cx) == Some(Strip::Ready) {
             setup::finish();
             self.setup = Setup::Seen;
         }
     }
 
-    /// Pin launch at login (snapshots only).
-    #[cfg(any(test, feature = "snapshot"))]
-    pub fn force_login(&mut self, login: LoginItem, cx: &mut Context<Self>) {
-        self.frozen = true;
-        self.login = login;
-        cx.notify();
-    }
-
-    /// Pin what else [`Strip::of`] goes by (snapshots only).
-    #[cfg(any(test, feature = "snapshot"))]
+    /// What else [`Strip::of`] goes by.
+    #[cfg(test)]
     pub(super) fn force_setup(&mut self, setup: Setup, back: bool, cx: &mut Context<Self>) {
-        self.frozen = true;
         self.setup = setup;
         self.back = back;
         cx.notify();
