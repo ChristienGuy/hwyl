@@ -21,7 +21,6 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -371,10 +370,6 @@ fn set_value(table: &mut dyn toml_edit::TableLike, name: &str, value: impl Into<
     }
 }
 
-/// Keeps the file watcher alive.
-struct ConfigWatcher(notify::RecommendedWatcher);
-impl Global for ConfigWatcher {}
-
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// Where the config lives: `path` made absolute, plus its resolved target
@@ -450,49 +445,33 @@ pub fn init(cx: &mut App) {
         log::warn!("can't create {}: {e}", dir.display());
     }
 
-    let targets = Arc::new(Mutex::new(watch_targets(&path)));
-    let (tx, mut rx) = mpsc::unbounded::<()>();
-    let event_targets = targets.clone();
-    let watcher =
-        notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
-            Ok(event) => {
-                let targets = event_targets.lock().expect("no holder of this lock panics");
-                if event.paths.iter().any(|p| is_config_event(p, &targets)) {
-                    let _ = tx.unbounded_send(());
-                }
-            }
-            Err(e) => log::warn!("config watcher: {e}"),
-        });
-    match watcher {
-        Ok(mut w) => {
-            // A copy: `watch` may join the event thread, which takes this lock.
-            let initial = targets
-                .lock()
-                .expect("no holder of this lock panics")
-                .clone();
-            watch_dirs(&mut w, &initial, &[]);
-            cx.set_global(ConfigWatcher(w));
-        }
-        Err(e) => {
-            log::warn!("not watching config {}: {e}", path.display());
-            return;
-        }
+    if let Err(e) = follow(path.clone(), cx) {
+        log::warn!("not watching config {}: {e}", path.display());
     }
+}
 
+/// Reloads `path` whenever it changes, for as long as the app runs.
+fn follow(path: PathBuf, cx: &mut App) -> notify::Result<()> {
+    let (tx, mut rx) = mpsc::unbounded::<Vec<PathBuf>>();
+    // On a thread of the watcher's own, which `watch` may wait for.
+    let mut watcher =
+        notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
+            Ok(event) => drop(tx.unbounded_send(event.paths)),
+            Err(e) => log::warn!("config watcher: {e}"),
+        })?;
+    let mut targets = watch_targets(&path);
+    watch_dirs(&mut watcher, &targets, &[]);
     cx.spawn(async move |cx| {
-        while rx.next().await.is_some() {
+        while let Some(changed) = rx.next().await {
+            if !changed.iter().any(|p| is_config_event(p, &targets)) {
+                continue;
+            }
             cx.background_executor().timer(DEBOUNCE).await;
             while rx.try_recv().is_ok() {}
             // The symlink may now point elsewhere: watch the new target too.
             let fresh = watch_targets(&path);
-            // The guard ends with this statement, before `watch_dirs` below.
-            let old = std::mem::replace(
-                &mut *targets.lock().expect("no holder of this lock panics"),
-                fresh.clone(),
-            );
-            if fresh != old {
-                cx.update(|cx| watch_dirs(&mut cx.global_mut::<ConfigWatcher>().0, &fresh, &old));
-            }
+            watch_dirs(&mut watcher, &fresh, &targets);
+            targets = fresh;
             match load(&path) {
                 Ok(config) => cx.update(|cx| {
                     if *cx.global::<Config>() != config {
@@ -508,6 +487,7 @@ pub fn init(cx: &mut App) {
         }
     })
     .detach();
+    Ok(())
 }
 
 #[cfg(test)]
