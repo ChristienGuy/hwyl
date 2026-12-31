@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use platform::hidutil;
 use platform::hyper;
 
-use crate::readiness::{Permission, Reading};
+use crate::permission::{Permission, Reading};
 
 /// What Hyper does to the system.
 pub trait Keyboard {

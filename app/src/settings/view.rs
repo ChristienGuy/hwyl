@@ -313,9 +313,9 @@ pub(super) mod tests {
 
     use super::super::SettingsWindow;
     use super::super::recorder::Row;
-    use crate::hyper::app_tests::running;
-    use crate::readiness::app_tests::{Mac, pass};
-    use crate::readiness::{Off, Permission, Readiness};
+    use crate::permission::Permission;
+    use crate::readiness::tests::{Mac, pass};
+    use crate::readiness::{Off, Readiness};
     use crate::updates::Offer;
 
     use super::*;
@@ -692,7 +692,6 @@ pub(super) mod tests {
 
     #[gpui_kit::test]
     fn a_click_on_a_row_takes_a_toast_away_but_not_a_failed_update(cx: &mut TestAppContext) {
-        let _hyper = running(cx);
         let (view, cx) = open(cx);
         moved(&view, cx);
         assert!(offers("Undo", cx));

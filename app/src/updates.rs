@@ -253,7 +253,6 @@ mod tests {
     use gpui_kit::TestAppContext;
 
     use super::*;
-    use crate::hyper::app_tests::running;
 
     /// Newer than any real one.
     const NEW: &str = "999.0.0";
@@ -462,7 +461,6 @@ mod tests {
     #[gpui_kit::test]
     fn a_release_starts_the_engine_as_the_config_says(cx: &mut TestAppContext) {
         for (checks, automatic) in [(true, false), (false, true)] {
-            let _hyper = running(cx);
             let given = Rc::new(RefCell::new(None));
             let keep = given.clone();
             cx.update(|cx| {

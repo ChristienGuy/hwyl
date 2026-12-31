@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, Global};
 use platform::permissions;
 
-use crate::readiness::{self, Off, Permission, Readiness};
+use crate::permission::Permission;
+use crate::readiness::{self, Off, Readiness};
 use crate::updates;
 
 /// The app's folder in Application Support: its bundle id.

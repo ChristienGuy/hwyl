@@ -7,7 +7,8 @@ use gpui_kit::{App, Context, Task};
 use platform::login_item;
 
 use super::Settings;
-use crate::readiness::{self, Off, Permission, Readiness};
+use crate::permission::Permission;
+use crate::readiness::{self, Off, Readiness};
 use crate::setup;
 
 /// How often permission and login-item status are re-read while open.

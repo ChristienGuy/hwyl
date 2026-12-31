@@ -7,8 +7,9 @@ use kit::snapshot::{RgbaImage, Shot};
 use kit::{Mode, Theme};
 
 use super::view::Onboarding;
+use crate::permission::Permission;
 use crate::pictures::{self, BOTH, Mac};
-use crate::readiness::{Off, Permission};
+use crate::readiness::Off;
 use crate::settings;
 
 /// What a MacBook Air leaves a snapped window, under the menu bar.

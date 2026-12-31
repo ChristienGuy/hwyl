@@ -14,7 +14,7 @@ use super::status::Strip;
 use super::view::{column, muted};
 use crate::catalog::ACTIONS;
 use crate::config::Config;
-use crate::readiness::Permission;
+use crate::permission::Permission;
 use crate::setup;
 
 /// Height of a row that says what is wrong, on two lines.

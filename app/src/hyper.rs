@@ -1,15 +1,14 @@
 //! Wires platform's Hyper tap into the app.
 //!
 //! `main` handles `--restore-caps` via [`restore_caps_and_exit`] before
-//! anything else. `readiness` then calls [`init`] with a callback that forwards
-//! chords to the action loop (it runs on the tap thread), and starts, pauses
-//! and checks Hyper from there on. The tap's chord keys follow the `Config`
-//! global's bindings, updated in place on every reload.
+//! anything else. `readiness` then gets Hyper from [`system`], with a callback
+//! that forwards chords to the action loop (it runs on the tap thread), and
+//! starts, pauses and checks it from there on. The tap's chord keys follow the
+//! `Config` global's bindings, updated in place on every reload.
 
 mod run;
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use gpui_kit::{App, Global};
 use platform::hidutil;
@@ -54,10 +53,6 @@ impl RunningTap for HyperTap {
     }
 }
 
-/// `None` with `--no-hyper`.
-struct HyperGlobal(Option<Hyper>);
-impl Global for HyperGlobal {}
-
 /// What the tap takes. There from the start, and with `--no-hyper` too.
 #[derive(Default)]
 struct Keys(ChordKeys);
@@ -67,57 +62,30 @@ fn keys(cx: &mut App) -> ChordKeys {
     cx.default_global::<Keys>().0.clone()
 }
 
-/// Set Hyper up, not yet started. Gives Caps Lock back however the app ends.
-pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
+/// This Mac's, not yet started. `None` with `--no-hyper`. A signal or a panic
+/// gives Caps Lock back; quitting is up to whoever holds it.
+pub fn system(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) -> Option<Hyper> {
     // Dev flag: run without touching the keyboard (no hidutil remap, no event tap).
     if std::env::args().any(|a| a == "--no-hyper") {
         log::info!("--no-hyper: Hyper disabled");
-        cx.set_global(HyperGlobal(None));
-        return;
+        return None;
     }
     install_restore_hooks();
     let keyboard = SystemKeyboard {
         keys: keys(cx),
         on_chord: Arc::new(on_chord),
     };
-    set_up(Box::new(keyboard), cx);
+    Some(on(Box::new(keyboard), cx))
 }
 
-/// Everything about Hyper that isn't the real keyboard.
-fn set_up(keyboard: Box<dyn Keyboard>, cx: &mut App) {
+/// Hyper on this keyboard, with the config's keys.
+fn on(keyboard: Box<dyn Keyboard>, cx: &mut App) -> Hyper {
     let keys = keys(cx);
     keys.set(cx.global::<Config>().bound_keys());
     // A rebind or "none" takes effect without restarting the tap.
     cx.observe_global::<Config>(move |cx| keys.set(cx.global::<Config>().bound_keys()))
         .detach();
-    cx.set_global(HyperGlobal(Some(Hyper::new(keyboard))));
-    give_back_on_quit(cx);
-}
-
-/// `None` with `--no-hyper`, or before [`init`].
-pub fn get(cx: &App) -> Option<&Hyper> {
-    cx.try_global::<HyperGlobal>()?.0.as_ref()
-}
-
-/// For `readiness`, which tells everyone else what came of it.
-pub fn get_mut(cx: &mut App) -> Option<&mut Hyper> {
-    if !cx.has_global::<HyperGlobal>() {
-        return None;
-    }
-    cx.global_mut::<HyperGlobal>().0.as_mut()
-}
-
-/// GPUI never drops globals on quit, so `Drop for Hyper` won't run: give Caps
-/// Lock back explicitly. macOS says it's quitting for all of these: menu Quit,
-/// ⌘Q, logout, `osascript ... quit`, and Sparkle's quit to install an update.
-fn give_back_on_quit(cx: &App) {
-    cx.on_app_quit(|cx| {
-        if let Some(hyper) = get_mut(cx) {
-            hyper.pause(Instant::now());
-        }
-        async {}
-    })
-    .detach();
+    Hyper::new(keyboard)
 }
 
 /// While alive, Hyper + any key is recorded (reported as [`Chord::Record`])
@@ -202,45 +170,21 @@ fn install_restore_hooks() {
 }
 
 #[cfg(test)]
-pub mod app_tests {
+pub mod tests {
     use gpui_kit::TestAppContext;
 
     pub use super::run::tests::Fake;
     use super::*;
     use crate::actions;
-    use crate::readiness::Reading;
 
     /// Not yet started. Chords go where they do in the app.
-    pub fn set_up(keyboard: Fake, cx: &mut App) {
+    pub fn set_up(keyboard: Fake, cx: &mut App) -> Hyper {
         keyboard.wire(keys(cx), actions::chord_handler(cx));
-        super::set_up(Box::new(keyboard), cx);
-    }
-
-    pub fn running(cx: &mut TestAppContext) -> Fake {
-        let fake = Fake::default();
-        let hyper = fake.running(Instant::now());
-        cx.update(|cx| cx.set_global(HyperGlobal(Some(hyper))));
-        fake
-    }
-
-    /// What GPUI does when macOS says the app is quitting, whoever asked.
-    #[gpui_kit::test]
-    fn quitting_gives_caps_lock_back(cx: &mut TestAppContext) {
-        let fake = Fake::default();
-        cx.update(|cx| {
-            cx.set_global(Config::default());
-            set_up(fake.clone(), cx);
-            let hyper = get_mut(cx).unwrap();
-            hyper.resume(Reading::fake(&[]), Instant::now()).unwrap();
-        });
-        assert_eq!(fake.did(), ["start", "remap"]);
-        cx.update(|cx| cx.shutdown());
-        assert_eq!(fake.did(), ["stop", "restore"]);
+        on(Box::new(keyboard), cx)
     }
 
     #[gpui_kit::test]
     fn an_update_waits_only_for_a_recording(cx: &mut TestAppContext) {
-        let _fake = running(cx);
         let recording = cx.update(recording);
         assert!(!recording());
         let row = cx.update(Recording::start);

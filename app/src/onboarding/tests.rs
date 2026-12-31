@@ -7,7 +7,7 @@ use platform::permissions::Accessibility;
 use super::*;
 use crate::actions::PERFORMED;
 use crate::config::{self, Config};
-use crate::readiness::app_tests::{Mac, pass};
+use crate::readiness::tests::{Mac, pass};
 use crate::setup::{self, Launch};
 
 const SECOND: Duration = Duration::from_secs(1);

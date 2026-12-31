@@ -211,8 +211,9 @@ mod tests {
 
     use super::*;
     use crate::hyper::POLL;
-    use crate::readiness::app_tests::{Mac, pass};
-    use crate::readiness::{Permission, Readiness, pretend};
+    use crate::permission::Permission;
+    use crate::readiness::tests::{Mac, pass};
+    use crate::readiness::{Readiness, pretend};
 
     fn answer(missing: &[Permission], off: Option<Off>) -> Readiness {
         Readiness {

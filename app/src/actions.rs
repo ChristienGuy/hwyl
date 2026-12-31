@@ -25,7 +25,8 @@ use platform::hyper::Chord;
 
 use crate::catalog;
 use crate::config::Config;
-use crate::readiness::{self, Permission};
+use crate::permission::Permission;
+use crate::readiness;
 use crate::{onboarding, settings};
 
 /// Longest any AX call waits on an unresponsive app.

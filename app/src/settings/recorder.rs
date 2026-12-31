@@ -455,7 +455,7 @@ mod tests {
     use super::super::view::tests::{config_path, labelled, live, press_action, read, recording};
     use super::*;
     use crate::hyper;
-    use crate::readiness::app_tests::{Mac, pass};
+    use crate::readiness::tests::{Mac, pass};
 
     const WAITING: Row = Row::Recording { hold_hyper: false };
 

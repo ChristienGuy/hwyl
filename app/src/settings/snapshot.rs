@@ -15,8 +15,9 @@ use super::Settings;
 use super::recorder;
 use super::status::{LoginItem, Setup, Strip};
 use super::view;
+use crate::permission::Permission;
 use crate::pictures::{self, BOTH, Mac, Modes};
-use crate::readiness::{Off, Permission};
+use crate::readiness::Off;
 use crate::updates;
 
 /// Nothing can be written here, so no state can reach the real config.
