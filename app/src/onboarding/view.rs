@@ -75,6 +75,10 @@ enum Stage {
     Done,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "about different things: any mix can happen"
+)]
 pub struct Onboarding {
     progress: Progress,
     /// Caps Lock is.

@@ -14,7 +14,7 @@ use kit::{ActiveTheme, Theme};
 use super::app::update_button;
 use super::recorder::Recorder;
 use super::shortcuts;
-use super::status::{self, LoginItem, Strip};
+use super::status::{self, LoginItem, Setup, Strip};
 use super::strip;
 use super::toasts::Toasts;
 use crate::catalog::ACTIONS;
@@ -53,13 +53,13 @@ pub fn height(strip: Option<&Strip>, t: &Theme) -> Pixels {
     HEADER + above + shortcuts::height() + t.space.margin
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "about different things: any mix can happen"
+)]
 pub struct Settings {
     pub(super) login: LoginItem,
-    /// A permission was missing at some point while this window was open, or
-    /// before a relaunch.
-    pub(super) setup: bool,
-    /// `setup` may be saved for the next launch: nobody has seen it end.
-    pub(super) unseen: bool,
+    pub(super) setup: Setup,
     /// Someone came back to the window after being asked for Input Monitoring.
     pub(super) back: bool,
     pub(super) active: bool,
@@ -83,7 +83,7 @@ pub struct Settings {
 
 /// How a window that opens now starts.
 struct Opening {
-    setup: bool,
+    setup: Setup,
     back: bool,
     height: Pixels,
 }
@@ -91,7 +91,11 @@ struct Opening {
 impl Opening {
     fn now(setup_in_progress: bool, cx: &App) -> Self {
         let ready = readiness::now(cx);
-        let setup = !ready.missing.is_empty() || setup_in_progress;
+        let setup = if ready.missing.is_empty() && !setup_in_progress {
+            Setup::NotNeeded
+        } else {
+            Setup::Unseen
+        };
         let back = setup::asked_for_input_monitoring(cx);
         let strip = Strip::of(ready, setup, back);
         Self {
@@ -148,7 +152,6 @@ impl Settings {
         Self {
             login,
             setup,
-            unseen: setup,
             back,
             active: window.is_window_active(),
             frozen: false,
@@ -399,7 +402,7 @@ pub(super) mod tests {
     pub fn show(view: &Entity<Settings>, ready: Readiness, cx: &mut VisualTestContext) {
         view.update(cx, |view, cx| {
             readiness::pretend(ready, cx);
-            view.force_setup(false, false, cx);
+            view.force_setup(Setup::NotNeeded, false, cx);
         });
     }
 
@@ -440,13 +443,13 @@ pub(super) mod tests {
         let started = tall(cx);
         let granted = cx.update(|_, cx| height(None, cx.theme()));
         for (ready, setup, back) in [
-            (missing(), true, false),
+            (missing(), Setup::Unseen, false),
             // Also offers to quit and reopen.
-            (missing(), true, true),
-            (both, true, false),
-            (STUCK, true, false),
-            (ON, true, false),
-            (ON, false, false),
+            (missing(), Setup::Unseen, true),
+            (both, Setup::Unseen, false),
+            (STUCK, Setup::Unseen, false),
+            (ON, Setup::Unseen, false),
+            (ON, Setup::NotNeeded, false),
         ] {
             view.update(cx, |view, cx| {
                 readiness::pretend(ready, cx);

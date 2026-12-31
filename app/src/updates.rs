@@ -71,11 +71,9 @@ pub fn offer(place: Place, cx: &App) -> Option<Offer> {
 /// `None`: no newer version is.
 fn known(cx: &App) -> Option<Offer> {
     match engine(cx)?.status() {
-        Status::Working(_) => Some(Offer::Updating),
-        Status::Available(_) | Status::Failed(_) if failed_untold(cx).is_some() => {
-            Some(Offer::Failed)
-        }
-        Status::Available(_) | Status::Failed(_) => Some(Offer::Update),
+        Status::Working => Some(Offer::Updating),
+        Status::Available | Status::Failed if failed_untold(cx).is_some() => Some(Offer::Failed),
+        Status::Available | Status::Failed => Some(Offer::Update),
         Status::None => None,
     }
 }
@@ -220,10 +218,7 @@ pub fn pretend_local(cx: &mut App) {
 /// Pretend this build can install updates (pictures and tests).
 #[cfg(any(test, feature = "snapshot"))]
 pub fn pretend(cx: &mut App) {
-    connect(
-        |on_change| Some(Updater::pretend(Status::None, on_change)),
-        cx,
-    );
+    connect(|on_change| Some(Updater::pretend(on_change)), cx);
     engine(cx).expect("just connected").set(switches(cx));
 }
 
@@ -478,7 +473,7 @@ mod tests {
                 });
                 let engine = move |options: Options| {
                     keep.replace(Some((options.switches, options.not_now)));
-                    Some(Updater::pretend(Status::None, options.on_change))
+                    Some(Updater::pretend(options.on_change))
                 };
                 begin(engine, cx);
                 assert!(can_install(cx));

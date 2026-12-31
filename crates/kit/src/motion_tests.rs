@@ -20,6 +20,7 @@ const FRAME: Duration = Duration::from_millis(1);
 
 /// A toggle at the top left, a segmented control 100pt down, a button 200pt
 /// down and another right after it, and a status dot.
+#[expect(clippy::struct_excessive_bools, reason = "each sets something else")]
 struct Stage {
     on: bool,
     option: usize,

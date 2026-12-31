@@ -73,11 +73,20 @@ pub enum Strip {
     Ready,
 }
 
+/// Whether a permission was missing at some point while this window was open,
+/// or before a relaunch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Setup {
+    NotNeeded,
+    /// May be saved for the next launch: nobody has seen it end.
+    Unseen,
+    Seen,
+}
+
 impl Strip {
-    /// `setup`: a permission was missing at some point while this window was
-    /// open, or before a relaunch. `back`: someone came back to it after
-    /// being asked for Input Monitoring.
-    pub(super) fn of(ready: &Readiness, setup: bool, back: bool) -> Option<Self> {
+    /// `back`: someone came back to the window after being asked for Input
+    /// Monitoring.
+    pub(super) fn of(ready: &Readiness, setup: Setup, back: bool) -> Option<Self> {
         let missing = &ready.missing;
         if !missing.is_empty() {
             return Some(Strip::Missing {
@@ -87,7 +96,7 @@ impl Strip {
         }
         match ready.off {
             Some(Off::Stuck) => Some(Strip::Failed),
-            None if setup => Some(Strip::Ready),
+            None if setup != Setup::NotNeeded => Some(Strip::Ready),
             _ => None,
         }
     }
@@ -124,8 +133,7 @@ impl Settings {
     /// last grant.
     pub(super) fn readiness_changed(&mut self, cx: &mut Context<Self>) {
         if !readiness::now(cx).missing.is_empty() {
-            self.setup = true;
-            self.unseen = true;
+            self.setup = Setup::Unseen;
         }
         self.finish_setup(cx);
         cx.notify();
@@ -140,9 +148,13 @@ impl Settings {
     /// while the window is behind System Settings: macOS may still offer to
     /// quit and reopen.
     pub(super) fn finish_setup(&mut self, cx: &App) {
-        if self.unseen && self.active && !self.frozen && self.strip(cx) == Some(Strip::Ready) {
+        if self.setup == Setup::Unseen
+            && self.active
+            && !self.frozen
+            && self.strip(cx) == Some(Strip::Ready)
+        {
             setup::finish();
-            self.unseen = false;
+            self.setup = Setup::Seen;
         }
     }
 
@@ -156,7 +168,7 @@ impl Settings {
 
     /// Pin what else [`Strip::of`] goes by (snapshots only).
     #[cfg(any(test, feature = "snapshot"))]
-    pub fn force_setup(&mut self, setup: bool, back: bool, cx: &mut Context<Self>) {
+    pub(super) fn force_setup(&mut self, setup: Setup, back: bool, cx: &mut Context<Self>) {
         self.frozen = true;
         self.setup = setup;
         self.back = back;
@@ -189,7 +201,11 @@ mod tests {
     fn access_to_partial_is_missing_and_not_called_off() {
         let for_all = Permission::AccessibilityForAll;
         assert_eq!(
-            Strip::of(&ready(&[for_all], Some(Off::Missing)), false, true),
+            Strip::of(
+                &ready(&[for_all], Some(Off::Missing)),
+                Setup::NotNeeded,
+                true
+            ),
             Some(Strip::Missing {
                 permissions: vec![for_all],
                 reopen: false
@@ -201,7 +217,7 @@ mod tests {
     #[test]
     fn a_missing_permission_shows_whatever_else_is_true() {
         let missing = [Permission::InputMonitoring];
-        for setup in [false, true] {
+        for setup in [Setup::NotNeeded, Setup::Unseen, Setup::Seen] {
             for off in EVERY {
                 assert_eq!(
                     Strip::of(&ready(&missing, off), setup, false),
@@ -219,7 +235,7 @@ mod tests {
         use Permission::{Accessibility, InputMonitoring};
         let reopen = |missing: &[Permission], back| match Strip::of(
             &ready(missing, Some(Off::Missing)),
-            true,
+            Setup::Unseen,
             back,
         ) {
             Some(Strip::Missing { reopen, .. }) => reopen,
@@ -233,12 +249,12 @@ mod tests {
 
     #[test]
     fn with_nothing_missing_only_ready_after_setup_and_failing_show() {
-        for setup in [false, true] {
+        for setup in [Setup::NotNeeded, Setup::Unseen, Setup::Seen] {
             for off in EVERY {
                 let shown = match off {
                     Some(Off::Stuck) => Some(Strip::Failed),
                     // Not when settings opened with nothing to set up.
-                    None if setup => Some(Strip::Ready),
+                    None if setup != Setup::NotNeeded => Some(Strip::Ready),
                     // Not started yet, or paused.
                     _ => None,
                 };
