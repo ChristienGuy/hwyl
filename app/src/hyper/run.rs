@@ -290,6 +290,7 @@ pub(super) mod tests {
 
     /// The system, with everything done to it in order.
     #[derive(Default)]
+    #[expect(clippy::struct_excessive_bools, reason = "each breaks something else")]
     pub struct World {
         did: Vec<&'static str>,
         no_tap: bool,

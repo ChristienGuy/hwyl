@@ -24,7 +24,7 @@ use platform::updater::Pretend;
 
 use super::Settings;
 use super::recorder;
-use super::status::{LoginItem, Strip};
+use super::status::{LoginItem, Setup, Strip};
 use super::view;
 use crate::config;
 use crate::readiness::{self, Off, Permission, Readiness};
@@ -55,8 +55,7 @@ struct State {
     /// The permissions missing.
     missing: &'static [Permission],
     off: Option<Off>,
-    /// A permission was missing earlier.
-    setup: bool,
+    setup: Setup,
     /// Someone came back after being asked for Input Monitoring.
     back: bool,
     /// As `config.toml`.
@@ -131,7 +130,7 @@ fn states() -> Vec<State> {
         login,
         missing,
         off: Some(Off::Missing),
-        setup: true,
+        setup: Setup::Unseen,
         ..new(name)
     };
     let app = |name| State {
@@ -160,11 +159,11 @@ fn states() -> Vec<State> {
         },
         State {
             off: Some(Off::Stuck),
-            setup: true,
+            setup: Setup::Unseen,
             ..new("settings-failed")
         },
         State {
-            setup: true,
+            setup: Setup::Unseen,
             ..new("settings-ready")
         },
         new("settings-granted"),
@@ -236,7 +235,7 @@ impl State {
             login: ENABLED,
             missing: &[],
             off: None,
-            setup: false,
+            setup: Setup::NotNeeded,
             back: false,
             config: "",
             updates: Updates::UpToDate,
@@ -268,7 +267,7 @@ impl State {
             let view = cx.new(|cx| {
                 Settings::starting_from(
                     self.login,
-                    self.setup,
+                    self.setup != Setup::NotNeeded,
                     PathBuf::from(NO_CONFIG),
                     window,
                     cx,
