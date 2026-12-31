@@ -23,5 +23,5 @@ mod plan;
 mod rect;
 
 pub use display::{Display, display_for};
-pub use plan::{Action, Fraction, LastSnap, Plan, Side, SnapState, plan, reanchor};
+pub use plan::{Action, Fraction, LastSnap, Plan, Side, SnapState, plan};
 pub use rect::Rect;

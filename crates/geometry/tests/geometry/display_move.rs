@@ -12,7 +12,7 @@ fn snapped_window_keeps_its_snap_on_the_next_display() {
     let p = plans[1];
     assert_eq!(p.target_frame, Rect::new(1920.0, 25.0, 1280.0, 1415.0));
     assert_eq!(display_of(&p), right_display());
-    let last = p.next_last.unwrap();
+    let last = p.next_last().unwrap();
     assert_eq!(
         last.state,
         SnapState::Snapped {
@@ -79,7 +79,7 @@ fn maximised_window_is_maximised_on_the_next_display() {
         plans[1].target_frame,
         Rect::new(1926.0, 31.0, 2548.0, 1403.0)
     );
-    assert_eq!(plans[1].next_last.unwrap().state, SnapState::Maximised);
+    assert_eq!(plans[1].next_last().unwrap().state, SnapState::Maximised);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn free_window_maps_proportionally() {
     let p = plan(NextDisplay, free_window(), &ds, None, 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(2187.0, 193.0, 1066.0, 804.0));
     assert_eq!(display_of(&p), right_display());
-    let last = p.next_last.unwrap();
+    let last = p.next_last().unwrap();
     assert_eq!(last.state, SnapState::Free);
     assert_eq!(last.restore_frame, free_window());
 
@@ -132,11 +132,11 @@ fn window_moved_since_snap_maps_proportionally() {
     let ds = three_displays();
     let last = plan(SnapLeft, free_window(), &ds, None, 0.0)
         .unwrap()
-        .next_last
+        .next_last()
         .unwrap();
     let p = plan(NextDisplay, free_window(), &ds, Some(&last), 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(2187.0, 193.0, 1066.0, 804.0));
-    assert_eq!(p.next_last.unwrap().state, SnapState::Free);
+    assert_eq!(p.next_last().unwrap().state, SnapState::Free);
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn restore_after_original_display_is_unplugged_centres_on_current_display() {
     // Window on RIGHT, moved to MAIN, then RIGHT is unplugged.
     let start = Rect::new(2100.0, 200.0, 800.0, 600.0);
     let plans = run(&[PrevDisplay], start, &three_displays(), 0.0);
-    let last = plans[0].next_last.unwrap();
+    let last = plans[0].next_last().unwrap();
     let remaining = [main_display(), left_display()];
     let p = plan(Restore, plans[0].target_frame, &remaining, Some(&last), 0.0).unwrap();
     assert_eq!(display_of(&p), main_display());

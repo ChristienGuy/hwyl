@@ -44,7 +44,7 @@ pub fn run(actions: &[Action], start: Rect, displays: &[Display], gap: f64) -> V
         let p = plan(action, frame, displays, last.as_ref(), gap)
             .unwrap_or_else(|| panic!("{action:?} was a no-op"));
         frame = p.target_frame;
-        last = p.next_last;
+        last = p.next_last();
         plans.push(p);
     }
     plans
@@ -57,4 +57,15 @@ pub fn frames(plans: &[Plan]) -> Vec<Rect> {
 /// The display `plan` puts the window on, of [`three_displays`].
 pub fn display_of(plan: &Plan) -> Display {
     *display_for(plan.target_frame, &three_displays()).expect("three to choose from")
+}
+
+/// What to remember when the window goes where it was told.
+pub trait NextLast {
+    fn next_last(&self) -> Option<LastSnap>;
+}
+
+impl NextLast for Plan {
+    fn next_last(&self) -> Option<LastSnap> {
+        self.remember(self.target_frame)
+    }
 }

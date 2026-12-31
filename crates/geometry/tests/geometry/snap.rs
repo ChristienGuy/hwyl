@@ -8,7 +8,7 @@ fn first_snap_left_is_half_and_remembers_pre_snap_frame() {
     assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 960.0, 1055.0));
     assert_eq!(display_of(&p), main_display());
     assert_eq!(
-        p.next_last,
+        p.next_last(),
         Some(LastSnap {
             frame: p.target_frame,
             restore_frame: free_window(),
@@ -40,7 +40,7 @@ fn repeated_left_cycles_half_third_two_thirds_half() {
     );
     let fractions: Vec<_> = plans
         .iter()
-        .map(|p| match p.next_last.unwrap().state {
+        .map(|p| match p.next_last().unwrap().state {
             SnapState::Snapped { fraction, .. } => fraction,
             other => panic!("unexpected {other:?}"),
         })
@@ -74,7 +74,7 @@ fn repeated_right_cycles_anchored_to_right_edge() {
 fn cycle_tolerates_small_ax_drift() {
     let ds = three_displays();
     let first = plan(SnapLeft, free_window(), &ds, None, 0.0).unwrap();
-    let last = first.next_last.unwrap();
+    let last = first.next_last().unwrap();
     // App clamped its width by 2pt and AX reported y off by 1.
     let reported = Rect::new(0.0, 26.0, 958.0, 1054.0);
     let p = plan(SnapLeft, reported, &ds, Some(&last), 0.0).unwrap();
@@ -85,13 +85,13 @@ fn cycle_tolerates_small_ax_drift() {
 fn cycle_restarts_at_half_after_manual_move() {
     let ds = three_displays();
     let plans = run(&[SnapLeft, SnapLeft], free_window(), &ds, 0.0);
-    let last = plans[1].next_last.unwrap();
+    let last = plans[1].next_last().unwrap();
     // User dragged the window 50pt right.
     let moved = Rect::new(50.0, 25.0, 640.0, 1055.0);
     let p = plan(SnapLeft, moved, &ds, Some(&last), 0.0).unwrap();
     assert_eq!(p.target_frame, Rect::new(0.0, 25.0, 960.0, 1055.0));
     // A new sequence starts: the restore frame is where the user left it.
-    assert_eq!(p.next_last.unwrap().restore_frame, moved);
+    assert_eq!(p.next_last().unwrap().restore_frame, moved);
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn switching_side_starts_at_half() {
     );
     assert_eq!(plans[2].target_frame, Rect::new(960.0, 25.0, 960.0, 1055.0));
     assert_eq!(
-        plans[2].next_last.unwrap().state,
+        plans[2].next_last().unwrap().state,
         SnapState::Snapped {
             side: Side::Right,
             fraction: Fraction::Half
@@ -127,7 +127,7 @@ fn repeated_snaps_keep_the_original_restore_frame() {
         0.0,
     );
     for p in &plans {
-        assert_eq!(p.next_last.unwrap().restore_frame, free_window());
+        assert_eq!(p.next_last().unwrap().restore_frame, free_window());
     }
 }
 
