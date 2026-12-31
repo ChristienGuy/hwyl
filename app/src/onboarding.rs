@@ -22,8 +22,8 @@ use geometry::{Action, SnapState};
 use gpui_kit::{ActivationPolicy, AnyWindowHandle, App, AppContext as _, Global, WeakEntity, size};
 use kit::ActiveTheme as _;
 
-use crate::readiness::{self, Launch};
-use crate::{settings, setup};
+use crate::settings;
+use crate::setup::{self, Launch};
 use view::Onboarding;
 
 /// The view while it is open, also once it has turned into settings.
@@ -55,8 +55,7 @@ pub fn open(cx: &mut App) {
 
 /// What "Settings…" in the menu shows: this until it is over, then settings.
 pub fn open_or_settings(cx: &mut App) {
-    let ready = readiness::now(cx);
-    match ready.at_launch(setup::in_progress(), setup::onboarded()) {
+    match setup::at_launch(cx) {
         Launch::Onboarding => open(cx),
         Launch::Quiet | Launch::Settings => settings::open(cx),
     }

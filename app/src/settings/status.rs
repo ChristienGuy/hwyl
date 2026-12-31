@@ -3,14 +3,12 @@
 
 use std::time::Duration;
 
-use gpui_kit::{App, Context, Global, Task};
+use gpui_kit::{App, Context, Task};
 use platform::login_item;
-use platform::permissions;
 
 use super::Settings;
 use crate::readiness::{self, Off, Permission, Readiness};
 use crate::setup;
-use crate::updates::{self, Offer};
 
 /// How often permission and login-item status are re-read while open.
 const POLL: Duration = Duration::from_secs(1);
@@ -59,74 +57,7 @@ impl Permission {
             Permission::InputMonitoring => "Allow Input Monitoring…",
         }
     }
-
-    /// Have macOS ask, which also adds the app to the pane's list. Its prompt
-    /// has a button to the pane, so open that only when there is no prompt.
-    pub fn request(self, cx: &mut App) {
-        begin_setup(cx);
-        match (self, self.way(permissions::input_monitoring_undecided, cx)) {
-            (Permission::InputMonitoring, Way::Prompt) => {
-                permissions::request_input_monitoring();
-            }
-            (Permission::InputMonitoring, Way::Pane) => {
-                cx.open_url(permissions::INPUT_MONITORING_PANE_URL);
-            }
-            (_, Way::Prompt) => permissions::request_accessibility(),
-            (_, Way::Pane) => cx.open_url(permissions::ACCESSIBILITY_PANE_URL),
-        }
-    }
-
-    /// For this press of the button. macOS shows each prompt once per launch,
-    /// and the one for Input Monitoring never again once it isn't `undecided`.
-    fn way(self, undecided: impl FnOnce() -> bool, cx: &mut App) -> Way {
-        let prompt = match self {
-            Permission::Accessibility | Permission::AccessibilityForAll => {
-                let first = !cx.has_global::<AccessibilityAsked>();
-                cx.set_global(AccessibilityAsked);
-                first
-            }
-            Permission::InputMonitoring => {
-                let first = !cx.has_global::<InputMonitoringAsked>();
-                cx.set_global(InputMonitoringAsked);
-                first && undecided()
-            }
-        };
-        if prompt { Way::Prompt } else { Way::Pane }
-    }
 }
-
-/// Where a permission is asked for: one at a time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
-    /// macOS's own.
-    Prompt,
-    /// In System Settings.
-    Pane,
-}
-
-/// Set once this process asked for Accessibility.
-struct AccessibilityAsked;
-impl Global for AccessibilityAsked {}
-
-/// Have the next launch open this window, until shortcuts are seen to be on.
-/// Not for `--no-hyper`, where they never are.
-fn begin_setup(cx: &App) {
-    if readiness::now(cx).off != Some(Off::Disabled) {
-        setup::begin();
-    }
-}
-
-/// Quits as the menu does, so Caps Lock is given back on the way. The new
-/// launch says in this window how it went.
-pub fn quit_and_reopen(cx: &mut App) {
-    begin_setup(cx);
-    updates::restart(cx);
-}
-
-/// Set once this process asked for Input Monitoring. macOS may not tell a
-/// running app that it was switched on.
-pub struct InputMonitoringAsked;
-impl Global for InputMonitoringAsked {}
 
 /// What the strip under the header says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,22 +73,6 @@ pub enum Strip {
     Ready,
 }
 
-/// What to say about a newer version. Nothing while something is wrong: that
-/// comes first, except over an update that is on its way.
-pub fn update_to_offer(cx: &App) -> Option<Offer> {
-    let offer = updates::offer(cx)?;
-    (offer == Offer::Updating || !readiness::now(cx).is_wrong()).then_some(offer)
-}
-
-/// The same for the header and the menu bar, where updates that go in by
-/// themselves aren't mentioned.
-pub fn update_in_sight(cx: &App) -> Option<Offer> {
-    if updates::automatic(cx) {
-        return None;
-    }
-    update_to_offer(cx)
-}
-
 impl Strip {
     /// `setup`: a permission was missing at some point while this window was
     /// open, or before a relaunch. `back`: someone came back to it after
@@ -167,7 +82,7 @@ impl Strip {
         if !missing.is_empty() {
             return Some(Strip::Missing {
                 permissions: missing.clone(),
-                reopen: back && *missing == [Permission::InputMonitoring],
+                reopen: ready.offers_reopen(back),
             });
         }
         match ready.off {
@@ -268,27 +183,6 @@ mod tests {
             paused: off == Some(Off::Paused),
             off,
         }
-    }
-
-    /// The prompt the first time, System Settings after that: never both.
-    #[gpui_kit::test]
-    fn each_permission_is_asked_for_in_one_place(cx: &mut gpui_kit::TestAppContext) {
-        let way = |permission: Permission, undecided, cx: &mut gpui_kit::TestAppContext| {
-            cx.update(|cx| permission.way(move || undecided, cx))
-        };
-        assert_eq!(way(Permission::Accessibility, true, cx), Way::Prompt);
-        assert_eq!(way(Permission::Accessibility, true, cx), Way::Pane);
-        // The same prompt, so it has been shown.
-        assert_eq!(way(Permission::AccessibilityForAll, true, cx), Way::Pane);
-        assert_eq!(way(Permission::InputMonitoring, true, cx), Way::Prompt);
-        assert_eq!(way(Permission::InputMonitoring, true, cx), Way::Pane);
-    }
-
-    #[gpui_kit::test]
-    fn refused_input_monitoring_goes_straight_to_its_pane(cx: &mut gpui_kit::TestAppContext) {
-        let way = cx.update(|cx| Permission::InputMonitoring.way(|| false, cx));
-        assert_eq!(way, Way::Pane);
-        assert!(cx.update(|cx| cx.has_global::<InputMonitoringAsked>()));
     }
 
     #[test]

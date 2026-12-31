@@ -492,7 +492,7 @@ mod tests {
                 kit::init(cx);
                 cx.set_reduce_motion(true);
             });
-            let tap_records = Box::new(cx.update(|cx| hyper::recording(cx)));
+            let tap_records = Box::new(cx.update(hyper::recording));
             let (view, cx) = live(cx);
             let file = config_path(&view, cx);
             let view = view.downgrade();

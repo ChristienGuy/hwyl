@@ -24,7 +24,7 @@ use platform::updater::Pretend;
 
 use super::Settings;
 use super::recorder;
-use super::status::{InputMonitoringAsked, LoginItem, Strip};
+use super::status::{LoginItem, Strip};
 use super::view;
 use crate::config;
 use crate::readiness::{self, Off, Permission, Readiness};
@@ -263,7 +263,7 @@ impl State {
             self.updates.pretend(cx);
             // Known from the start, or the window would change size.
             if self.back {
-                cx.set_global(InputMonitoringAsked);
+                crate::setup::pretend_asked(cx);
             }
             let view = cx.new(|cx| {
                 Settings::starting_from(

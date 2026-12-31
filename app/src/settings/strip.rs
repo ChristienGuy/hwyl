@@ -10,11 +10,12 @@ use kit::{ActiveTheme, Button, Keycap, Status, StatusDot, Theme};
 
 use super::Settings;
 use super::shortcuts::key;
-use super::status::{Strip, quit_and_reopen};
+use super::status::Strip;
 use super::view::{column, muted};
 use crate::catalog::ACTIONS;
 use crate::config::Config;
 use crate::readiness::Permission;
+use crate::setup;
 
 /// Height of a row that says what is wrong, on two lines.
 const TROUBLE_ROW: Pixels = px(46.);
@@ -122,7 +123,7 @@ fn missing(permissions: &[Permission], reopen: bool, t: &Theme) -> Div {
         };
         let button = button
             .child(permission.allow())
-            .on_click(move |_, _, cx| permission.request(cx));
+            .on_click(move |_, _, cx| setup::request(permission, cx));
         trouble_row(
             permission.off(),
             Some(Status::Error),
@@ -159,7 +160,7 @@ fn failed(t: &Theme) -> Div {
 fn reopen_button(button: Button) -> Button {
     button
         .child("Quit & Reopen")
-        .on_click(|_, _, cx| quit_and_reopen(cx))
+        .on_click(|_, _, cx| setup::quit_and_reopen(cx))
 }
 
 /// Shortcuts are on, and one to try. No box: nothing is wrong.

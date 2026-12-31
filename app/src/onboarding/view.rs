@@ -19,7 +19,7 @@ use super::progress::{Ask, Progress};
 use crate::actions;
 use crate::config::Config;
 use crate::readiness::{self, Off, Permission};
-use crate::settings::{self, InputMonitoringAsked, Settings};
+use crate::settings::{self, Settings};
 use crate::setup;
 
 /// How often the permissions are read.
@@ -117,7 +117,7 @@ impl Onboarding {
             // Coming back may be from System Settings.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
-                    this.back = cx.has_global::<InputMonitoringAsked>();
+                    this.back = setup::asked_for_input_monitoring(cx);
                     cx.notify();
                 }
             }),
@@ -145,7 +145,7 @@ impl Onboarding {
             _turn: None,
             learned: false,
             learn: None,
-            back: cx.has_global::<InputMonitoringAsked>(),
+            back: setup::asked_for_input_monitoring(cx),
             away: false,
             settings: None,
             gone: false,
@@ -159,7 +159,7 @@ impl Onboarding {
         let ready = readiness::now(cx);
         let permissions = || Stage::Permissions {
             missing: ready.missing.clone(),
-            reopen: self.back && ready.missing == [Permission::InputMonitoring],
+            reopen: ready.offers_reopen(self.back),
         };
         if !ready.missing.is_empty() {
             return permissions();
@@ -382,7 +382,7 @@ fn permissions(missing: &[Permission], reopen: bool, t: &Theme) -> Div {
                 Button::outline(id)
             }
             .child(permission.allow())
-            .on_click(move |_, _, cx| permission.request(cx))
+            .on_click(move |_, _, cx| setup::request(permission, cx))
             .into_any_element()
         }
         None => div()
@@ -425,7 +425,7 @@ fn permissions(missing: &[Permission], reopen: bool, t: &Theme) -> Div {
 fn reopen_button(button: Button) -> Button {
     button
         .child("Quit & Reopen")
-        .on_click(|_, _, cx| settings::quit_and_reopen(cx))
+        .on_click(|_, _, cx| setup::quit_and_reopen(cx))
 }
 
 impl Onboarding {

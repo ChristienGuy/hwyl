@@ -14,14 +14,14 @@ use kit::{ActiveTheme, Theme};
 use super::app::update_button;
 use super::recorder::Recorder;
 use super::shortcuts;
-use super::status::{self, InputMonitoringAsked, LoginItem, Strip, update_in_sight};
+use super::status::{self, LoginItem, Strip};
 use super::strip;
 use super::toasts::Toasts;
 use crate::catalog::ACTIONS;
 use crate::config::{self, Config};
 use crate::readiness;
 use crate::setup;
-use crate::updates;
+use crate::updates::{self, Place};
 
 /// Traffic lights' inset from the window's top-left corner: over the drawings
 /// (`space.margin`), and centred in [`HEADER`]. They are 14pt tall.
@@ -81,14 +81,32 @@ pub struct Settings {
     _poll: Task<()>,
 }
 
+/// How a window that opens now starts.
+struct Opening {
+    setup: bool,
+    back: bool,
+    height: Pixels,
+}
+
+impl Opening {
+    fn now(setup_in_progress: bool, cx: &App) -> Self {
+        let ready = readiness::now(cx);
+        let setup = !ready.missing.is_empty() || setup_in_progress;
+        let back = setup::asked_for_input_monitoring(cx);
+        let strip = Strip::of(ready, setup, back);
+        Self {
+            setup,
+            back,
+            height: height(strip.as_ref(), cx.theme()),
+        }
+    }
+}
+
 impl Settings {
     /// How tall to open the window: what [`Self::new`] will find to say.
     pub fn opening_height(cx: &mut App) -> Pixels {
         readiness::check(cx);
-        let setup = !readiness::now(cx).missing.is_empty() || setup::in_progress();
-        let back = cx.has_global::<InputMonitoringAsked>();
-        let strip = Strip::of(readiness::now(cx), setup, back);
-        height(strip.as_ref(), cx.theme())
+        Opening::now(setup::in_progress(), cx).height
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -115,16 +133,18 @@ impl Settings {
             cx.observe_window_activation(window, |this, window, cx| {
                 this.active = window.is_window_active();
                 if this.active {
-                    this.back = cx.has_global::<InputMonitoringAsked>();
+                    this.back = setup::asked_for_input_monitoring(cx);
                     this.finish_setup(cx);
                     cx.notify();
                 }
             }),
         ];
         let toasts = Toasts::new(window, cx);
-        let setup = !readiness::now(cx).missing.is_empty() || setup_in_progress;
-        let back = cx.has_global::<InputMonitoringAsked>();
-        let strip = Strip::of(readiness::now(cx), setup, back);
+        let Opening {
+            setup,
+            back,
+            height,
+        } = Opening::now(setup_in_progress, cx);
         Self {
             login,
             setup,
@@ -135,7 +155,7 @@ impl Settings {
             recorder: Recorder::new(config_path.clone(), toasts.clone(), window, cx),
             hovered: None,
             shortcut_focus: std::array::from_fn(|_| cx.focus_handle()),
-            fitted: height(strip.as_ref(), cx.theme()),
+            fitted: height,
             app_open: false,
             toasts,
             config_path,
@@ -195,7 +215,7 @@ impl Settings {
     }
 
     fn header(&self, t: &Theme, cx: &Context<Self>) -> Div {
-        let update = update_in_sight(cx).map(|offer| update_button("update", offer));
+        let update = updates::offer(Place::InSight, cx).map(|offer| update_button("update", offer));
         div()
             .h(HEADER)
             .pl(LIGHTS_W)
@@ -297,6 +317,7 @@ pub(super) mod tests {
     use crate::hyper::app_tests::running;
     use crate::readiness::app_tests::{Mac, pass};
     use crate::readiness::{Off, Permission, Readiness};
+    use crate::updates::Offer;
 
     use super::*;
 
@@ -543,8 +564,8 @@ pub(super) mod tests {
         cx.run_until_parked();
     }
 
-    fn status(cx: &mut VisualTestContext) -> Option<updates::Offer> {
-        cx.update(|_, cx| updates::offer(cx))
+    fn status(cx: &mut VisualTestContext) -> Option<Offer> {
+        cx.update(|_, cx| updates::offer(Place::InSight, cx))
     }
 
     /// The nodes with this label.
@@ -566,7 +587,7 @@ pub(super) mod tests {
         found(cx);
         assert!(can_press(&labelled("Update", cx)[0]));
         click_update(cx);
-        assert_eq!(status(cx), Some(updates::Offer::Updating));
+        assert_eq!(status(cx), Some(Offer::Updating));
         assert_eq!(cx.opened_url(), None);
         // Also when something goes wrong meanwhile.
         for ready in [ON, missing(), STUCK] {
@@ -593,7 +614,7 @@ pub(super) mod tests {
         assert!(!cx.update(|_, cx| updates::failed_untold(cx).is_some()));
         // The button tries again.
         click_update(cx);
-        assert_eq!(status(cx), Some(updates::Offer::Updating));
+        assert_eq!(status(cx), Some(Offer::Updating));
     }
 
     fn toast(cx: &mut VisualTestContext) -> bool {
