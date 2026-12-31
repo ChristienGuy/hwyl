@@ -16,7 +16,6 @@ use platform::hyper::Chord;
 use platform::permissions::{self, Accessibility};
 
 use crate::hyper::{self, POLL};
-use crate::onboarding;
 
 /// A permission Hyper and snapping can't work without.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,28 +92,12 @@ impl Readiness {
         !self.missing.is_empty() || self.off == Some(Off::Stuck)
     }
 
-    /// What a launch shows. `in_progress`: a permission was missing until the
-    /// last launch. `onboarded`: onboarding has been finished or skipped.
-    pub fn at_launch(&self, in_progress: bool, onboarded: bool) -> Launch {
-        let needs_setup = !self.missing.is_empty() || in_progress;
-        if self.off == Some(Off::Disabled) || !needs_setup {
-            Launch::Quiet
-        } else if onboarded {
-            Launch::Settings
-        } else {
-            Launch::Onboarding
-        }
+    /// Whether to offer to quit and reopen: macOS may not tell a running app
+    /// that Input Monitoring was switched on. `back`: someone came back to the
+    /// window after being asked for it.
+    pub fn offers_reopen(&self, back: bool) -> bool {
+        back && self.missing == [Permission::InputMonitoring]
     }
-}
-
-/// What a launch shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Launch {
-    /// Nothing but the menu bar item.
-    Quiet,
-    /// Which permission is missing, or that shortcuts are on again.
-    Settings,
-    Onboarding,
 }
 
 /// Apart from [`Source`], so that only a new answer tells observers.
@@ -203,8 +186,7 @@ pub fn check(cx: &mut App) {
     publish(paused, missing, cx);
 }
 
-/// Pause gives Caps Lock back at once. Resuming opens settings, or onboarding
-/// until it is over, if a permission is missing.
+/// Pause gives Caps Lock back at once.
 pub fn set_paused(paused: bool, cx: &mut App) {
     log::info!("{}", if paused { "paused" } else { "resumed" });
     if paused {
@@ -217,10 +199,6 @@ pub fn set_paused(paused: bool, cx: &mut App) {
         return;
     }
     resume(cx);
-    if now(cx).off == Some(Off::Missing) {
-        // Later: the click may have come from that window.
-        cx.defer(onboarding::open_or_settings);
-    }
 }
 
 fn resume(cx: &mut App) {
@@ -303,39 +281,6 @@ mod tests {
             missing(Accessibility::Partial, false),
             [AccessibilityForAll, InputMonitoring]
         );
-    }
-
-    #[test]
-    fn launch_opens_onboarding_once_and_settings_from_then_on() {
-        let shown = |off, granted: bool, in_progress, onboarded| {
-            let missing = if granted {
-                Vec::new()
-            } else {
-                vec![Permission::InputMonitoring]
-            };
-            let paused = false;
-            Readiness {
-                missing,
-                paused,
-                off,
-            }
-            .at_launch(in_progress, onboarded)
-        };
-        for (onboarded, wanted) in [(false, Launch::Onboarding), (true, Launch::Settings)] {
-            assert_eq!(shown(Some(Off::Missing), false, false, onboarded), wanted);
-            assert_eq!(shown(Some(Off::Missing), false, true, onboarded), wanted);
-            // Reopened by macOS after the last grant.
-            assert_eq!(shown(None, true, true, onboarded), wanted);
-            // As on every Mac that had Hwyl before there was onboarding.
-            assert_eq!(shown(None, true, false, onboarded), Launch::Quiet);
-            // The tap failed for another reason.
-            let failed = shown(Some(Off::NotStarted), true, false, onboarded);
-            assert_eq!(failed, Launch::Quiet);
-            for granted in [false, true] {
-                let disabled = shown(Some(Off::Disabled), granted, true, onboarded);
-                assert_eq!(disabled, Launch::Quiet);
-            }
-        }
     }
 }
 
@@ -478,10 +423,7 @@ pub mod app_tests {
     #[gpui_kit::test]
     fn resuming_goes_by_macos_and_not_by_the_answer(cx: &mut TestAppContext) {
         let mac = Mac::running(cx);
-        cx.update(|cx| {
-            kit::init(cx);
-            set_paused(true, cx);
-        });
+        cx.update(|cx| set_paused(true, cx));
         mac.keyboard.did();
         mac.allow(Accessibility::AllApps, false);
         cx.update(|cx| {
@@ -490,9 +432,6 @@ pub mod app_tests {
             assert_eq!(now(cx).off, Some(Off::Missing));
         });
         assert_eq!(mac.keyboard.did(), [""; 0]);
-        // Settings says what to do.
-        cx.run_until_parked();
-        assert_eq!(cx.windows().len(), 1);
     }
 
     #[gpui_kit::test]

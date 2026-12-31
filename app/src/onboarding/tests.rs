@@ -8,8 +8,7 @@ use super::*;
 use crate::actions::PERFORMED;
 use crate::config::{self, Config};
 use crate::readiness::app_tests::{Mac, pass};
-use crate::readiness::{self, Launch};
-use crate::setup;
+use crate::setup::{self, Launch};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -24,7 +23,7 @@ fn launch(
     cx.update(|cx| {
         kit::init(cx);
         cx.set_reduce_motion(false);
-        setup::begin();
+        setup::begin(cx);
         open(cx);
     });
     cx.run_until_parked();
@@ -191,8 +190,7 @@ fn skipped_with_a_permission_missing_settings_says_so(cx: &mut TestAppContext) {
     assert!(says("Input Monitoring is off", cx));
     // Settings' from now on, also after a relaunch.
     assert!(setup::onboarded() && setup::in_progress());
-    let launch =
-        cx.update(|_, cx| readiness::now(cx).at_launch(setup::in_progress(), setup::onboarded()));
+    let launch = cx.update(|_, cx| setup::at_launch(cx));
     assert_eq!(launch, Launch::Settings);
     // It never moved, so nothing is put back.
     assert_eq!(PERFORMED.take(), []);
@@ -239,8 +237,7 @@ fn closing_it_with_everything_on_shows_it_again(cx: &mut TestAppContext) {
     let (_mac, mut window) = ready(cx);
     close(&mut window);
     assert!(!setup::onboarded() && setup::in_progress());
-    let launch =
-        cx.update(|cx| readiness::now(cx).at_launch(setup::in_progress(), setup::onboarded()));
+    let launch = cx.update(|cx| setup::at_launch(cx));
     assert_eq!(launch, Launch::Onboarding);
 }
 

@@ -16,7 +16,7 @@ mod updates;
 
 use gpui_kit::{ActivationPolicy, App};
 
-use readiness::{Launch, Off};
+use setup::Launch;
 
 fn main() {
     if std::env::args().any(|a| a == hyper::RESTORE_CAPS_FLAG) {
@@ -56,7 +56,7 @@ fn main() {
         actions::run_cli(cx);
         updates::init(cx);
         let asked = |flag: &str| std::env::args().any(|a| a == flag);
-        let launch = match readiness::now(cx).at_launch(setup::in_progress(), setup::onboarded()) {
+        let launch = match setup::at_launch(cx) {
             _ if asked("--onboarding") => Launch::Onboarding,
             Launch::Quiet if asked("--open-settings") => Launch::Settings,
             launch => launch,
@@ -68,9 +68,9 @@ fn main() {
 
 fn show(launch: Launch, cx: &mut App) {
     let ready = readiness::now(cx);
-    if launch != Launch::Quiet && !ready.missing.is_empty() && ready.off != Some(Off::Disabled) {
+    if launch != Launch::Quiet && !ready.missing.is_empty() {
         // Until someone has seen that shortcuts are on.
-        setup::begin();
+        setup::begin(cx);
     }
     match launch {
         Launch::Quiet if ready.off.is_none() => {

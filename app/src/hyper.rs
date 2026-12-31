@@ -58,6 +58,15 @@ impl RunningTap for HyperTap {
 struct HyperGlobal(Option<Hyper>);
 impl Global for HyperGlobal {}
 
+/// What the tap takes. There from the start, and with `--no-hyper` too.
+#[derive(Default)]
+struct Keys(ChordKeys);
+impl Global for Keys {}
+
+fn keys(cx: &mut App) -> ChordKeys {
+    cx.default_global::<Keys>().0.clone()
+}
+
 /// Set Hyper up, not yet started. Gives Caps Lock back however the app ends.
 pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
     // Dev flag: run without touching the keyboard (no hidutil remap, no event tap).
@@ -66,22 +75,22 @@ pub fn init(cx: &mut App, on_chord: impl Fn(Chord) + Send + Sync + 'static) {
         cx.set_global(HyperGlobal(None));
         return;
     }
-    let keys = ChordKeys::new(cx.global::<Config>().bound_keys());
     install_restore_hooks();
     let keyboard = SystemKeyboard {
-        keys: keys.clone(),
+        keys: keys(cx),
         on_chord: Arc::new(on_chord),
     };
-    set_up(Box::new(keyboard), keys, cx);
+    set_up(Box::new(keyboard), cx);
 }
 
 /// Everything about Hyper that isn't the real keyboard.
-fn set_up(keyboard: Box<dyn Keyboard>, keys: ChordKeys, cx: &mut App) {
-    let hyper = Hyper::new(keyboard, keys.clone());
+fn set_up(keyboard: Box<dyn Keyboard>, cx: &mut App) {
+    let keys = keys(cx);
+    keys.set(cx.global::<Config>().bound_keys());
     // A rebind or "none" takes effect without restarting the tap.
     cx.observe_global::<Config>(move |cx| keys.set(cx.global::<Config>().bound_keys()))
         .detach();
-    cx.set_global(HyperGlobal(Some(hyper)));
+    cx.set_global(HyperGlobal(Some(Hyper::new(keyboard))));
     give_back_on_quit(cx);
 }
 
@@ -114,30 +123,26 @@ fn give_back_on_quit(cx: &App) {
 /// While alive, Hyper + any key is recorded (reported as [`Chord::Record`])
 /// instead of run. Dropping it, as a closing settings window does, ends that.
 /// One at a time: dropping either of two ends it for both.
-pub struct Recording(Option<ChordKeys>);
+pub struct Recording(ChordKeys);
 
 impl Recording {
-    pub fn start(cx: &App) -> Self {
-        let keys = get(cx).map(|hyper| hyper.keys.clone());
-        if let Some(keys) = &keys {
-            keys.set_recording(true);
-        }
+    pub fn start(cx: &mut App) -> Self {
+        let keys = keys(cx);
+        keys.set_recording(true);
         Self(keys)
     }
 }
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        if let Some(keys) = &self.0 {
-            keys.set_recording(false);
-        }
+        self.0.set_recording(false);
     }
 }
 
-/// Asks whether a shortcut is being recorded, at any time after [`init`].
-pub fn recording(cx: &App) -> impl Fn() -> bool + use<> {
-    let keys = get(cx).map(|hyper| hyper.keys.clone());
-    move || keys.as_ref().is_some_and(|keys| keys.get().recording)
+/// Asks whether a shortcut is being recorded.
+pub fn recording(cx: &mut App) -> impl Fn() -> bool + use<> {
+    let keys = keys(cx);
+    move || keys.get().recording
 }
 
 /// `hwyl --restore-caps`: remove Hwyl's Caps Lock remap and exit.
@@ -207,9 +212,8 @@ pub mod app_tests {
 
     /// Not yet started. Chords go where they do in the app.
     pub fn set_up(keyboard: Fake, cx: &mut App) {
-        let keys = ChordKeys::new(cx.global::<Config>().bound_keys());
-        keyboard.wire(keys.clone(), actions::chord_handler(cx));
-        super::set_up(Box::new(keyboard), keys, cx);
+        keyboard.wire(keys(cx), actions::chord_handler(cx));
+        super::set_up(Box::new(keyboard), cx);
     }
 
     pub fn running(cx: &mut TestAppContext) -> Fake {
@@ -237,9 +241,9 @@ pub mod app_tests {
     #[gpui_kit::test]
     fn an_update_waits_only_for_a_recording(cx: &mut TestAppContext) {
         let _fake = running(cx);
-        let recording = cx.update(|cx| recording(cx));
+        let recording = cx.update(recording);
         assert!(!recording());
-        let row = cx.update(|cx| Recording::start(cx));
+        let row = cx.update(Recording::start);
         assert!(recording());
         drop(row);
         assert!(!recording());

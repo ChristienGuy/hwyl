@@ -5,7 +5,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use platform::hidutil;
-use platform::hyper::{self, ChordKeys};
+use platform::hyper;
 
 use crate::readiness::{Permission, Reading};
 
@@ -117,8 +117,6 @@ impl Retry {
 pub struct Hyper {
     keyboard: Box<dyn Keyboard>,
     tap: Option<Box<dyn RunningTap>>,
-    /// Shared with the running tap.
-    pub keys: ChordKeys,
     /// Caps Lock may be F18, which does nothing without a tap. Cleared only
     /// once a restore works.
     remapped: bool,
@@ -132,11 +130,10 @@ pub struct Hyper {
 impl Hyper {
     /// Not yet running; call `resume`. Until then Caps Lock may still be
     /// remapped, by a run that was killed.
-    pub fn new(keyboard: Box<dyn Keyboard>, keys: ChordKeys) -> Self {
+    pub fn new(keyboard: Box<dyn Keyboard>) -> Self {
         Hyper {
             keyboard,
             tap: None,
-            keys,
             remapped: true,
             starting: Retry::default(),
             restoring: Retry::default(),
@@ -283,7 +280,7 @@ pub(super) mod tests {
     use std::rc::Rc;
 
     use platform::hyper::{
-        Chord, EventKind, KVK_F18, KeyCode, KeyEvent, State, Verdict, decide_chords,
+        Chord, ChordKeys, EventKind, KVK_F18, KeyCode, KeyEvent, State, Verdict, decide_chords,
     };
 
     use super::*;
@@ -381,7 +378,7 @@ pub(super) mod tests {
         }
 
         fn hyper(&self) -> Hyper {
-            Hyper::new(Box::new(self.clone()), ChordKeys::new([]))
+            Hyper::new(Box::new(self.clone()))
         }
 
         /// Running, with nothing left over from before.

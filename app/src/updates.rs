@@ -11,7 +11,7 @@ use platform::updater::Pretend;
 use platform::updater::{Options, Status, Switches, Updater};
 
 use crate::config::Config;
-use crate::hyper;
+use crate::{hyper, readiness};
 
 /// Where a release can be got by hand.
 const RELEASES: &str = "https://github.com/ChristienGuy/hwyl/releases";
@@ -42,14 +42,39 @@ fn release_page(version: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Offer {
     Update,
-    /// Someone pressed it. Ends with the app restarting, or in `Update` again.
+    /// Someone pressed it. Ends with the app restarting, or in `Failed`.
     Updating,
+    /// It did, and they haven't been told: see [`failed_untold`].
+    Failed,
 }
 
-/// `None`: nothing newer is known.
-pub fn offer(cx: &App) -> Option<Offer> {
+/// Where it can be said. Never in both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// The window's header, and the menu bar.
+    InSight,
+    /// Beside the version, for updates that go in by themselves.
+    BesideVersion,
+}
+
+/// What to say there. Nothing while something is wrong: that comes first,
+/// except over an update that is on its way.
+pub fn offer(place: Place, cx: &App) -> Option<Offer> {
+    let right_place = match place {
+        Place::InSight => !automatic(cx),
+        Place::BesideVersion => automatic(cx),
+    };
+    let offer = known(cx).filter(|_| right_place)?;
+    (offer == Offer::Updating || !readiness::now(cx).is_wrong()).then_some(offer)
+}
+
+/// `None`: no newer version is.
+fn known(cx: &App) -> Option<Offer> {
     match engine(cx)?.status() {
         Status::Working(_) => Some(Offer::Updating),
+        Status::Available(_) | Status::Failed(_) if failed_untold(cx).is_some() => {
+            Some(Offer::Failed)
+        }
         Status::Available(_) | Status::Failed(_) => Some(Offer::Update),
         Status::None => None,
     }
@@ -65,7 +90,7 @@ pub fn can_install(cx: &App) -> bool {
 }
 
 /// Whether updates go in by themselves, and the one there is, if any, can.
-pub fn automatic(cx: &App) -> bool {
+fn automatic(cx: &App) -> bool {
     let Switches { checks, automatic } = switches(cx);
     checks && automatic && engine(cx).is_some_and(|engine| !engine.needs_click())
 }
@@ -85,7 +110,7 @@ pub fn told(cx: &mut App) {
 
 /// What every "Update" does, wherever it is.
 pub fn update(cx: &mut App) {
-    if offer(cx) == Some(Offer::Update)
+    if matches!(known(cx), Some(Offer::Update | Offer::Failed))
         && let Some(engine) = engine(cx).cloned()
     {
         cx.global_mut::<Updates>().untold = None;
@@ -116,7 +141,7 @@ pub fn observe<V: 'static>(
     cx.observe_global::<Updates>(f)
 }
 
-/// Starts checking, for as long as the app runs. After `readiness::init`.
+/// Starts checking, for as long as the app runs.
 pub fn init(cx: &mut App) {
     begin(Updater::start, cx);
 }
@@ -263,7 +288,7 @@ mod tests {
     }
 
     fn offered(cx: &mut TestAppContext) -> Option<Offer> {
-        cx.update(|cx| offer(cx))
+        cx.update(|cx| known(cx))
     }
 
     fn untold(cx: &mut TestAppContext) -> Option<String> {
@@ -347,7 +372,7 @@ mod tests {
         assert_eq!(offered(cx), Some(Offer::Updating));
         next(Pretend::Failed, cx);
         assert_eq!(untold(cx).as_deref(), Some(PAGE));
-        assert_eq!(offered(cx), Some(Offer::Update));
+        assert_eq!(offered(cx), Some(Offer::Failed));
     }
 
     #[gpui_kit::test]
@@ -361,7 +386,7 @@ mod tests {
         // Until someone tells them, whatever a check finds.
         cx.update(|cx| pretend_found(NEW, cx));
         cx.run_until_parked();
-        assert_eq!(offered(cx), Some(Offer::Update));
+        assert_eq!(offered(cx), Some(Offer::Failed));
         assert_eq!(untold(cx).as_deref(), Some(PAGE));
         cx.update(told);
         cx.update(|cx| pretend_found(NEW, cx));
@@ -461,7 +486,7 @@ mod tests {
             let (switches, not_now) = given.take().unwrap();
             assert_eq!(switches, Switches { checks, automatic });
             assert!(!not_now());
-            let row = cx.update(|cx| hyper::Recording::start(cx));
+            let row = cx.update(hyper::Recording::start);
             assert!(not_now());
             drop(row);
         }
@@ -473,7 +498,7 @@ mod tests {
             switch(true, cx);
             begin(|_| None, cx);
             assert!(!can_install(cx) && !automatic(cx));
-            assert_eq!(offer(cx), None);
+            assert_eq!(known(cx), None);
             update(cx);
         });
     }

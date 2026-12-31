@@ -9,11 +9,10 @@ use kit::{ActiveTheme as _, Button, ButtonSize, Icon, Keycap, Popover, Theme, To
 use platform::login_item;
 
 use super::Settings;
-use super::status::update_to_offer;
 use super::toasts::not_saved;
 use super::view::{column, mono, muted};
 use crate::config::{self, Change, Config, Switch};
-use crate::updates::{self, Offer};
+use crate::updates::{self, Offer, Place};
 
 /// Room for a label with a note under it.
 const ROW: Pixels = px(44.);
@@ -155,10 +154,7 @@ impl Settings {
                 }),
         );
 
-        // Otherwise the header has it.
-        let update = updates::automatic(cx)
-            .then(|| update_to_offer(cx))
-            .flatten();
+        let update = updates::offer(Place::BesideVersion, cx);
         let version = env!("CARGO_PKG_VERSION");
         let version = row("Version", None, t)
             .child(
@@ -405,7 +401,7 @@ mod tests {
         let (_, cx) = open(cx);
         found(cx);
         next(Pretend::Ready, cx);
-        cx.update(|_, cx| super::super::status::quit_and_reopen(cx));
+        cx.update(|_, cx| crate::setup::quit_and_reopen(cx));
         settle(cx);
         assert_eq!(buttons("Updating…", cx), 1);
     }

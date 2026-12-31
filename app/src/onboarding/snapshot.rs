@@ -10,7 +10,7 @@ use kit::{Mode, Theme};
 use super::view::Onboarding;
 use crate::config;
 use crate::readiness::{self, Off, Permission, Readiness};
-use crate::settings::{self, InputMonitoringAsked};
+use crate::{settings, setup};
 
 /// What a MacBook Air leaves a snapped window, under the menu bar.
 const SCREEN: Size<f32> = Size {
@@ -123,7 +123,7 @@ impl State {
             cx.set_global(config);
             readiness::pretend(ready, cx);
             if self.back {
-                cx.set_global(InputMonitoringAsked);
+                setup::pretend_asked(cx);
             }
             let view = cx.new(|cx| Onboarding::new(window, cx));
             view.update(cx, |view, cx| {
