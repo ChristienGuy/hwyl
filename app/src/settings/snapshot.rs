@@ -237,9 +237,10 @@ impl State {
         let size = size(view::WIDTH, view::height(strip.as_ref(), &Theme::new(mode)));
         self.mac.draw(mode, size, |window, cx| {
             self.updates.pretend(cx);
+            let login = self.login;
             let view = cx.new(|cx| {
                 Settings::starting_from(
-                    self.login,
+                    move || login,
                     self.setup != Setup::NotNeeded,
                     PathBuf::from(NO_CONFIG),
                     window,
@@ -247,9 +248,6 @@ impl State {
                 )
             });
             view.update(cx, |view, cx| {
-                // Both also stop the window reading this Mac from here on.
-                view.force_login(self.login, cx);
-                view.force_setup(self.setup, self.mac.back, cx);
                 // Someone is looking, which a toast may wait for.
                 view.toasts.force_looking(cx);
                 view.set_app_open(self.app_open, cx);
