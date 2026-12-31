@@ -155,39 +155,26 @@ fn run(action: Action, cx: &mut AsyncApp) -> Result<Outcome, ax::Error> {
     };
     // Outside any `cx.update`, so GPUI handles the resize if this is ours.
     window.set_frame(plan.target_frame)?;
-    // Remember what the app actually accepted (it may clamp), so the next
-    // press still recognises the window as Hwyl-placed.
+    // The app may clamp it.
     let mut after = window.frame().unwrap_or(plan.target_frame);
-    // A clamped size (e.g. a minimum width) left at the planned origin would
-    // spill a right snap past the display edge or put Centre off-centre.
-    if let Some(next) = plan.next_last {
-        let anchored = geometry::reanchor(next.state, plan.target_frame, after);
-        if anchored != after && window.set_frame(anchored).is_ok() {
-            after = window.frame().unwrap_or(anchored);
-        }
+    if let Some(anchored) = plan.reanchor(after)
+        && window.set_frame(anchored).is_ok()
+    {
+        after = window.frame().unwrap_or(anchored);
     }
+    let last = plan.remember(after);
     cx.update(|cx| {
         let snaps = &mut cx.global_mut::<Snaps>().0;
-        match plan.next_last {
-            Some(next) => {
-                snaps.insert(
-                    key,
-                    LastSnap {
-                        frame: after,
-                        ..next
-                    },
-                );
-            }
-            None => {
-                snaps.remove(&key);
-            }
+        match last {
+            Some(last) => snaps.insert(key, last),
+            None => snaps.remove(&key),
         }
     });
     Ok(Outcome::Moved {
         before,
         target: plan.target_frame,
         after,
-        state: plan.next_last.map(|last| last.state),
+        state: last.map(|last| last.state),
     })
 }
 

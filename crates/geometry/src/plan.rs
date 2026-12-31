@@ -101,7 +101,7 @@ pub enum SnapState {
 /// What Hwyl remembers about a window between actions.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LastSnap {
-    /// The frame Hwyl last set. If the window's frame no longer matches it,
+    /// Where Hwyl last left it. If the window's frame no longer matches it,
     /// the user has moved the window and the memory is stale.
     pub frame: Rect,
     /// The frame before Hwyl's first action in this sequence; `Restore`'s
@@ -116,14 +116,53 @@ pub struct LastSnap {
 pub struct Plan {
     /// Frame to apply to the window, in whole points.
     pub target_frame: Rect,
-    /// What to remember for the window's next action (`None` after
-    /// `Restore`, which ends the sequence).
-    pub next_last: Option<LastSnap>,
+    /// The layout, and the frame that `Restore` goes back to. `None` after
+    /// `Restore`, which ends the sequence.
+    sequence: Option<(SnapState, Rect)>,
+}
+
+impl Plan {
+    /// Where to move the window next, if its app gave it another size than
+    /// `target_frame`'s (e.g. a minimum width) and it is now at `actual`: a
+    /// right snap keeps its right edge, a centred window its centre. Other
+    /// layouts keep their top-left. `None`: it can stay.
+    pub fn reanchor(&self, actual: Rect) -> Option<Rect> {
+        let (state, _) = self.sequence?;
+        let target = self.target_frame;
+        let same_size = (actual.w - target.w).abs() <= SAME_FRAME_TOLERANCE
+            && (actual.h - target.h).abs() <= SAME_FRAME_TOLERANCE;
+        if same_size {
+            return None;
+        }
+        let (x, y) = match state {
+            SnapState::Snapped {
+                side: Side::Right, ..
+            } => (target.right() - actual.w, target.y),
+            SnapState::Centred => {
+                let (cx, cy) = target.centre();
+                (cx - actual.w / 2.0, cy - actual.h / 2.0)
+            }
+            _ => (target.x, target.y),
+        };
+        let anchored = Rect::from_edges_rounded(x, y, x + actual.w, y + actual.h);
+        (anchored != actual).then_some(anchored)
+    }
+
+    /// What to remember for the window's next action, now that it is at
+    /// `actual`: the frame its app accepted, so that one still finds it where
+    /// Hwyl put it. `None`: forget it.
+    pub fn remember(&self, actual: Rect) -> Option<LastSnap> {
+        self.sequence.map(|(state, restore_frame)| LastSnap {
+            frame: actual,
+            restore_frame,
+            state,
+        })
+    }
 }
 
 /// Works out where `action` puts a window currently at `window_frame`.
 ///
-/// `last` is what the previous [`Plan::next_last`] said for this window, if
+/// `last` is what the previous [`Plan::remember`] said for this window, if
 /// anything. It only counts while the window still sits at `last.frame`
 /// (within 2 points); otherwise the user has moved it and a
 /// new sequence starts. `gap` is the inset in points from the visible frame's
@@ -176,35 +215,8 @@ pub fn plan(
     );
     Some(Plan {
         target_frame,
-        next_last: Some(LastSnap {
-            frame: target_frame,
-            restore_frame,
-            state,
-        }),
+        sequence: Some((state, restore_frame)),
     })
-}
-
-/// Where to put a window whose app gave it size `actual` instead of
-/// `target`'s (e.g. a minimum width), so it keeps the layout's anchor: a
-/// right snap keeps its right edge, a centred window its centre. Other
-/// layouts keep their top-left. Returns `actual` when the size matches.
-pub fn reanchor(state: SnapState, target: Rect, actual: Rect) -> Rect {
-    let same_size = (actual.w - target.w).abs() <= SAME_FRAME_TOLERANCE
-        && (actual.h - target.h).abs() <= SAME_FRAME_TOLERANCE;
-    if same_size {
-        return actual;
-    }
-    let (x, y) = match state {
-        SnapState::Snapped {
-            side: Side::Right, ..
-        } => (target.right() - actual.w, target.y),
-        SnapState::Centred => {
-            let (cx, cy) = target.centre();
-            (cx - actual.w / 2.0, cy - actual.h / 2.0)
-        }
-        _ => (target.x, target.y),
-    };
-    Rect::from_edges_rounded(x, y, x + actual.w, y + actual.h)
 }
 
 /// Displays in the left→right row display moves walk: ordered by `frame.x`,
@@ -258,7 +270,7 @@ fn restore(last: &LastSnap, current: &Display, displays: &[Display]) -> Plan {
     };
     Plan {
         target_frame,
-        next_last: None,
+        sequence: None,
     }
 }
 
