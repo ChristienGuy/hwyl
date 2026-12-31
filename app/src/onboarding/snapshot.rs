@@ -1,15 +1,15 @@
 //! Onboarding's pictures, a list of states: see `pictures.rs`.
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use geometry::{Action, Fraction, Side, SnapState};
 use gpui_kit::{AppContext as _, Pixels, Size, px, size};
-use kit::snapshot::{RgbaImage, Shot, Windowless};
+use kit::snapshot::{RgbaImage, Shot};
 use kit::{Mode, Theme};
 
 use super::view::Onboarding;
-use crate::config;
-use crate::readiness::{self, Off, Permission, Readiness};
-use crate::{settings, setup};
+use crate::pictures::{self, BOTH, Mac};
+use crate::readiness::{Off, Permission};
+use crate::settings;
 
 /// What a MacBook Air leaves a snapped window, under the menu bar.
 const SCREEN: Size<f32> = Size {
@@ -20,14 +20,9 @@ const SCREEN: Size<f32> = Size {
 /// Everything one picture shows.
 struct State {
     name: &'static str,
-    missing: &'static [Permission],
-    off: Option<Off>,
-    /// Someone came back after being asked for Input Monitoring.
-    back: bool,
+    mac: Mac,
     /// Every snap so far.
     snaps: Vec<(Side, Fraction)>,
-    /// As `config.toml`.
-    config: &'static str,
     /// Caps Lock is held, and the last key still down.
     pressing: bool,
 }
@@ -36,17 +31,19 @@ fn states() -> Vec<State> {
     use Permission::{Accessibility, AccessibilityForAll, InputMonitoring};
     let new = |name| State {
         name,
-        missing: &[],
-        off: None,
-        back: false,
+        mac: Mac::READY,
         snaps: Vec::new(),
-        config: "",
         pressing: false,
     };
-    let missing = |name, missing| State {
+    let on = |mac, name| State { mac, ..new(name) };
+    let missing = |missing| Mac {
         missing,
         off: Some(Off::Missing),
-        ..new(name)
+        ..Mac::READY
+    };
+    let off = |off| Mac {
+        off: Some(off),
+        ..Mac::READY
     };
     let snapped = |name, side, sizes: usize| {
         let on = |side, sizes| {
@@ -60,32 +57,32 @@ fn states() -> Vec<State> {
         }
     };
     vec![
-        missing(
+        on(
+            missing(&[Accessibility, InputMonitoring]),
             "onboarding-permissions",
-            &[Accessibility, InputMonitoring] as &[_],
         ),
-        missing(
+        on(
+            missing(&[AccessibilityForAll, InputMonitoring]),
             "onboarding-partial",
-            &[AccessibilityForAll, InputMonitoring],
         ),
-        State {
-            back: true,
-            ..missing("onboarding-reopen", &[InputMonitoring])
-        },
-        State {
-            off: Some(Off::Stuck),
-            ..new("onboarding-failed")
-        },
-        State {
-            off: Some(Off::Paused),
-            ..new("onboarding-paused")
-        },
+        on(
+            Mac {
+                back: true,
+                ..missing(&[InputMonitoring])
+            },
+            "onboarding-reopen",
+        ),
+        on(off(Off::Stuck), "onboarding-failed"),
+        on(off(Off::Paused), "onboarding-paused"),
         new("onboarding"),
         // The longest line: keys as wide as they get, and written out.
-        State {
-            config: "[bindings]\nsnap-left = \"space\"\nmaximise = \"none\"",
-            ..new("onboarding-other-key")
-        },
+        on(
+            Mac {
+                config: "[bindings]\nsnap-left = \"space\"\nmaximise = \"none\"",
+                ..Mac::READY
+            },
+            "onboarding-other-key",
+        ),
         State {
             pressing: true,
             ..snapped("onboarding-pressing", Side::Left, 1)
@@ -111,19 +108,7 @@ impl State {
     }
 
     fn render(&self, mode: Mode) -> Result<RgbaImage> {
-        let config = config::parse(self.config)?;
-        let ready = Readiness {
-            missing: self.missing.to_vec(),
-            paused: self.off == Some(Off::Paused),
-            off: self.off,
-        };
-        Windowless::new().render_in(mode, self.size(mode), |window, cx| {
-            cx.set_reduce_motion(true);
-            cx.set_global(config);
-            readiness::pretend(ready, cx);
-            if self.back {
-                setup::pretend_asked(cx);
-            }
+        self.mac.draw(mode, self.size(mode), |window, cx| {
             let view = cx.new(|cx| Onboarding::new(window, cx));
             view.update(cx, |view, cx| {
                 for &(side, fraction) in &self.snaps {
@@ -131,7 +116,7 @@ impl State {
                 }
                 view.pretend_pressing(self.pressing, cx);
             });
-            cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
+            view
         })
     }
 }
@@ -156,13 +141,7 @@ impl Onboarding {
 
 /// Every state's pictures, by file name.
 pub fn shots() -> Result<Vec<Shot>> {
-    let mut shots = Vec::new();
-    for state in states() {
-        for (suffix, mode) in [("light", Mode::Light), ("dark", Mode::Dark)] {
-            let name = format!("{}-{suffix}.png", state.name);
-            let image = state.render(mode).with_context(|| name.clone())?;
-            shots.push((name, image));
-        }
-    }
-    Ok(shots)
+    let shots = |state: State| pictures::shots(state.name, BOTH, |mode| state.render(mode));
+    let shots: Result<Vec<_>> = states().into_iter().map(shots).collect();
+    Ok(shots?.concat())
 }

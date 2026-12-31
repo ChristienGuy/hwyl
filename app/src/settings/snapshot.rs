@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use geometry::Action;
 use gpui_kit::{App, AppContext as _, size};
-use kit::snapshot::{RgbaImage, Shot, Windowless};
+use kit::snapshot::{RgbaImage, Shot};
 use kit::{Mode, Theme};
 use platform::keys::KeyCode;
 use platform::login_item;
@@ -15,8 +15,8 @@ use super::Settings;
 use super::recorder;
 use super::status::{LoginItem, Setup, Strip};
 use super::view;
-use crate::config;
-use crate::readiness::{self, Off, Permission, Readiness};
+use crate::pictures::{self, BOTH, Mac, Modes};
+use crate::readiness::{Off, Permission};
 use crate::updates;
 
 /// Nothing can be written here, so no state can reach the real config.
@@ -25,24 +25,14 @@ const NO_CONFIG: &str = "/dev/null/config.toml";
 /// The version a state's check finds.
 const NEWER: &str = "0.10.0";
 
-/// A state's pictures: the end of each file's name, and its theme.
-type Modes = &'static [(&'static str, Mode)];
-const BOTH: Modes = &[("-light", Mode::Light), ("-dark", Mode::Dark)];
-
 /// Everything one picture shows.
 struct State {
     /// The file's name, up to the mode.
     name: &'static str,
     modes: Modes,
     login: LoginItem,
-    /// The permissions missing.
-    missing: &'static [Permission],
-    off: Option<Off>,
+    mac: Mac,
     setup: Setup,
-    /// Someone came back after being asked for Input Monitoring.
-    back: bool,
-    /// As `config.toml`.
-    config: &'static str,
     updates: Updates,
     /// The app settings' pop-over.
     app_open: bool,
@@ -111,10 +101,17 @@ fn states() -> Vec<State> {
     // A permission missing, so Hyper is off.
     let missing = |name, login, missing| State {
         login,
-        missing,
-        off: Some(Off::Missing),
+        mac: Mac {
+            missing,
+            off: Some(Off::Missing),
+            ..Mac::READY
+        },
         setup: Setup::Unseen,
         ..new(name)
+    };
+    let configured = |config| Mac {
+        config,
+        ..Mac::READY
     };
     let app = |name| State {
         app_open: true,
@@ -136,12 +133,16 @@ fn states() -> Vec<State> {
             NOT_REGISTERED,
             &[AccessibilityForAll, InputMonitoring],
         ),
-        State {
-            back: true,
-            ..missing("settings-reopen", NEEDS_APPROVAL, &[InputMonitoring])
+        {
+            let mut reopen = missing("settings-reopen", NEEDS_APPROVAL, &[InputMonitoring]);
+            reopen.mac.back = true;
+            reopen
         },
         State {
-            off: Some(Off::Stuck),
+            mac: Mac {
+                off: Some(Off::Stuck),
+                ..Mac::READY
+            },
             setup: Setup::Unseen,
             ..new("settings-failed")
         },
@@ -162,12 +163,12 @@ fn states() -> Vec<State> {
             ..app("settings-app-unbundled")
         },
         State {
-            config: "update-automatically = true",
+            mac: configured("update-automatically = true"),
             updates: Updates::Found,
             ..app("settings-app-automatic")
         },
         State {
-            config: "check-for-updates = false",
+            mac: configured("check-for-updates = false"),
             updates: Updates::Found,
             ..app("settings-app-no-updates")
         },
@@ -178,8 +179,10 @@ fn states() -> Vec<State> {
         State {
             modes: &[("", Mode::Dark)],
             login: UNBUNDLED,
-            missing: &[Accessibility],
-            config: r#"
+            mac: Mac {
+                missing: &[Accessibility],
+                ..configured(
+                    r#"
                 [bindings]
                 snap-left = "none"
                 snap-right = "none"
@@ -189,6 +192,8 @@ fn states() -> Vec<State> {
                 prev-display = "none"
                 next-display = "right"
             "#,
+                )
+            },
             ..new("settings-config-swap")
         },
         // A row recording, after a plain key.
@@ -198,11 +203,13 @@ fn states() -> Vec<State> {
         },
         // Maximise took Left from Left half, just now.
         State {
-            config: r#"
+            mac: configured(
+                r#"
                 [bindings]
                 maximise = "left"
                 snap-left = "none"
             "#,
+            ),
             recorder: Some(recorder::Pretend::Took(Action::Maximise, KeyCode::LEFT)),
             ..new("settings-moved")
         },
@@ -216,11 +223,8 @@ impl State {
             name,
             modes: BOTH,
             login: ENABLED,
-            missing: &[],
-            off: None,
+            mac: Mac::READY,
             setup: Setup::NotNeeded,
-            back: false,
-            config: "",
             updates: Updates::UpToDate,
             app_open: false,
             recorder: None,
@@ -229,24 +233,10 @@ impl State {
 
     /// The window in this state, in an app of its own.
     fn render(&self, mode: Mode) -> Result<RgbaImage> {
-        let config = config::parse(self.config)?;
-        let ready = Readiness {
-            missing: self.missing.to_vec(),
-            paused: false,
-            off: self.off,
-        };
-        let strip = Strip::of(&ready, self.setup, self.back);
+        let strip = Strip::of(&self.mac.readiness(), self.setup, self.mac.back);
         let size = size(view::WIDTH, view::height(strip.as_ref(), &Theme::new(mode)));
-        Windowless::new().render_in(mode, size, |window, cx| {
-            // Without motion a picture is the settled state.
-            cx.set_reduce_motion(true);
-            cx.set_global(config);
-            readiness::pretend(ready, cx);
+        self.mac.draw(mode, size, |window, cx| {
             self.updates.pretend(cx);
-            // Known from the start, or the window would change size.
-            if self.back {
-                crate::setup::pretend_asked(cx);
-            }
             let view = cx.new(|cx| {
                 Settings::starting_from(
                     self.login,
@@ -259,7 +249,7 @@ impl State {
             view.update(cx, |view, cx| {
                 // Both also stop the window reading this Mac from here on.
                 view.force_login(self.login, cx);
-                view.force_setup(self.setup, self.back, cx);
+                view.force_setup(self.setup, self.mac.back, cx);
                 // Someone is looking, which a toast may wait for.
                 view.toasts.force_looking(cx);
                 view.set_app_open(self.app_open, cx);
@@ -267,20 +257,14 @@ impl State {
                     view.recorder.pretend(recorder, cx);
                 }
             });
-            cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
+            view
         })
     }
 }
 
 /// Every state's pictures, by file name.
 pub fn shots() -> Result<Vec<Shot>> {
-    let mut shots = Vec::new();
-    for state in states() {
-        for &(suffix, mode) in state.modes {
-            let name = format!("{}{suffix}.png", state.name);
-            let image = state.render(mode).with_context(|| name.clone())?;
-            shots.push((name, image));
-        }
-    }
-    Ok(shots)
+    let shots = |state: State| pictures::shots(state.name, state.modes, |mode| state.render(mode));
+    let shots: Result<Vec<_>> = states().into_iter().map(shots).collect();
+    Ok(shots?.concat())
 }
