@@ -10,7 +10,9 @@ use std::ptr::{NonNull, null};
 
 use geometry::Rect;
 use objc2_app_kit::NSWorkspace;
-use objc2_core_foundation::{CFBoolean, CFHash, CFRetained, CFString, CFType};
+use objc2_core_foundation::{
+    CFBoolean, CFGetTypeID, CFHash, CFRetained, CFString, CFType, CFTypeID,
+};
 
 type AXError = i32;
 const K_AX_ERROR_SUCCESS: AXError = 0;
@@ -18,8 +20,9 @@ const K_AX_ERROR_NO_VALUE: AXError = -25212;
 const K_AX_VALUE_CG_POINT: u32 = 1;
 const K_AX_VALUE_CG_SIZE: u32 = 2;
 
+/// A `CGPoint` or `CGSize`.
 #[repr(C)]
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 struct Pair {
     a: f64,
     b: f64,
@@ -41,6 +44,7 @@ unsafe extern "C" {
     ) -> AXError;
     fn AXUIElementSetMessagingTimeout(element: &CFType, timeout: f32) -> AXError;
     fn AXUIElementGetPid(element: &CFType, pid: *mut i32) -> AXError;
+    fn AXValueGetTypeID() -> CFTypeID;
     fn AXValueCreate(value_type: u32, value: *const c_void) -> *const CFType;
     fn AXValueGetValue(value: &CFType, value_type: u32, out: *mut c_void) -> bool;
     /// Private but long-stable (used by every window manager): the
@@ -194,23 +198,14 @@ impl Window {
 
     fn get_pair(&self, attr: &'static str, ty: u32) -> Result<Pair, Error> {
         let value = copy_attr(&self.element, attr).map_err(|code| Error::Ax { op: attr, code })?;
-        let mut out = Pair::default();
-        // SAFETY: `out` matches the CGPoint/CGSize layout for `ty`.
-        let ok = unsafe { AXValueGetValue(&value, ty, (&mut out as *mut Pair).cast()) };
-        if ok {
-            Ok(out)
-        } else {
-            Err(Error::Ax {
-                op: attr,
-                code: K_AX_ERROR_NO_VALUE,
-            })
-        }
+        unpack(&value, ty).ok_or(Error::Ax {
+            op: attr,
+            code: K_AX_ERROR_NO_VALUE,
+        })
     }
 
     fn set_pair(&self, attr: &'static str, ty: u32, value: &Pair) -> Result<(), Error> {
-        // SAFETY: `value` matches the CGPoint/CGSize layout for `ty`; Create rule.
-        let raw = unsafe { AXValueCreate(ty, (value as *const Pair).cast()) };
-        let value = owned(raw).ok_or(Error::Ax {
+        let value = pack(value, ty).ok_or(Error::Ax {
             op: "AXValueCreate",
             code: K_AX_ERROR_NO_VALUE,
         })?;
@@ -235,30 +230,55 @@ impl Window {
     }
 }
 
+/// `pair` as an `AXValue` of type `ty`, a point or a size.
+fn pack(pair: &Pair, ty: u32) -> Option<CFRetained<CFType>> {
+    // SAFETY: `pair` matches the CGPoint/CGSize layout for `ty`; Create rule.
+    unsafe { owned(AXValueCreate(ty, (&raw const *pair).cast())) }
+}
+
+/// The point or size in `value`, which another app made: `None` if it is
+/// anything else.
+fn unpack(value: &CFType, ty: u32) -> Option<Pair> {
+    // SAFETY: no arguments.
+    if CFGetTypeID(Some(value)) != unsafe { AXValueGetTypeID() } {
+        return None;
+    }
+    let mut out = Pair::default();
+    // SAFETY: `value` is an AXValue, and `out` matches the CGPoint/CGSize layout for `ty`.
+    // One that holds another type gives false.
+    let ok = unsafe { AXValueGetValue(value, ty, (&raw mut out).cast()) };
+    ok.then_some(out)
+}
+
 fn application(pid: i32) -> Option<CFRetained<CFType>> {
     // SAFETY: Create rule; null on failure.
-    owned(unsafe { AXUIElementCreateApplication(pid) })
+    unsafe { owned(AXUIElementCreateApplication(pid)) }
 }
 
 fn system_wide() -> Option<CFRetained<CFType>> {
     // SAFETY: Create rule.
-    owned(unsafe { AXUIElementCreateSystemWide() })
+    unsafe { owned(AXUIElementCreateSystemWide()) }
 }
 
-fn owned(raw: *const CFType) -> Option<CFRetained<CFType>> {
-    // SAFETY: callers pass +1 (Create/Copy rule) pointers.
-    NonNull::new(raw.cast_mut()).map(|p| unsafe { CFRetained::from_raw(p) })
+/// Takes over `raw`, unless it is null.
+///
+/// # Safety
+/// `raw` is null, or a live object whose retain is ours (Create or Copy rule).
+unsafe fn owned(raw: *const CFType) -> Option<CFRetained<CFType>> {
+    // SAFETY: the caller's promise.
+    NonNull::new(raw.cast_mut()).map(|raw| unsafe { CFRetained::from_raw(raw) })
 }
 
 fn copy_attr(element: &CFType, attr: &'static str) -> Result<CFRetained<CFType>, AXError> {
     let name = CFString::from_static_str(attr);
     let mut out: *const CFType = null();
-    // SAFETY: live element, valid out pointer; result follows the Copy rule.
+    // SAFETY: live element, valid out pointer.
     let code = unsafe { AXUIElementCopyAttributeValue(element, &name, &mut out) };
     if code != K_AX_ERROR_SUCCESS {
         return Err(code);
     }
-    owned(out).ok_or(K_AX_ERROR_NO_VALUE)
+    // SAFETY: Copy rule; null without a value.
+    unsafe { owned(out) }.ok_or(K_AX_ERROR_NO_VALUE)
 }
 
 fn check(op: &'static str, code: AXError) -> Result<(), Error> {
@@ -266,5 +286,20 @@ fn check(op: &'static str, code: AXError) -> Result<(), Error> {
         Ok(())
     } else {
         Err(Error::Ax { op, code })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_right_kind_of_value_is_read() {
+        let pair = Pair { a: 3., b: 4. };
+        let point = pack(&pair, K_AX_VALUE_CG_POINT).unwrap();
+        assert_eq!(unpack(&point, K_AX_VALUE_CG_POINT), Some(pair));
+        assert_eq!(unpack(&point, K_AX_VALUE_CG_SIZE), None);
+        let text = CFString::from_static_str("not a point");
+        assert_eq!(unpack(&text, K_AX_VALUE_CG_POINT), None);
     }
 }
