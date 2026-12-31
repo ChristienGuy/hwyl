@@ -48,8 +48,8 @@ impl Fraction {
     }
 }
 
-/// A window-management command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A window-management command. In the order that settings lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Action {
     /// Snap to the left edge; repeats cycle ½ → ⅓ → ⅔.
     SnapLeft,
