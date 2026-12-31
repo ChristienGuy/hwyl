@@ -256,10 +256,10 @@ mod tests {
             cx.set_global(Config::default());
             // No check yet, then nothing newer.
             assert_eq!(update_line(cx), None);
-            updates::force(None, cx);
+            updates::pretend(cx);
             assert_eq!(update_line(cx), None);
 
-            updates::force(Some("999.0.0"), cx);
+            updates::pretend_found("999.0.0", cx);
             let missing = &[Permission::InputMonitoring];
             for (ready, offered) in [
                 (answer(&[], None), Some(Line::Update)),
@@ -274,10 +274,9 @@ mod tests {
                 assert_eq!(update_line(cx), offered, "{ready:?}");
             }
             pretend(answer(&[], None), cx);
-
-            cx.global_mut::<Config>().check_for_updates = false;
-            assert_eq!(update_line(cx), None);
         });
+        cx.update(|cx| cx.global_mut::<Config>().check_for_updates = false);
+        cx.update(|cx| assert_eq!(update_line(cx), None));
     }
 
     #[gpui_kit::test]
@@ -357,9 +356,6 @@ mod tests {
                 update_automatically: true,
                 ..Config::default()
             });
-            // This build can't: someone has to.
-            updates::force(Some("999.0.0"), cx);
-            assert_eq!(update_line(cx), Some(Line::Update));
             updates::pretend(cx);
             let version = || "999.0.0".to_owned();
             updates::pretend_found(&version(), cx);

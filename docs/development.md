@@ -50,7 +50,7 @@ Hwyl used to be called Helm. If there's no Hwyl config file at launch, it copies
 
 [Sparkle](https://sparkle-project.org) installs updates. The code is in `crates/platform/src/updater.rs`, and Hwyl draws its own UI instead of using Sparkle's windows. `scripts/sparkle.sh` downloads a fixed version of Sparkle and checks its SHA-256.
 
-Only release builds include Sparkle. The hardened runtime won't load a library unless it's signed by Apple or by the same Developer ID team as the app, so local builds can't use it. In a local build the Update button opens the release page and `update-automatically` does nothing. Local builds only check for updates if you set `$HWYL_UPDATE_URL`.
+Only release builds include Sparkle. The hardened runtime won't load a library unless it's signed by Apple or by the same Developer ID team as the app, so local builds can't use it. A local build never checks for updates or offers one, and the Update automatically switch is off.
 
 ### Checking
 

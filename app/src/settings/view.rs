@@ -327,7 +327,8 @@ pub(super) mod tests {
             kit::init(cx);
             cx.set_reduce_motion(true);
             cx.set_global(Config::default());
-            updates::force(Some("999.0.0"), cx);
+            updates::pretend(cx);
+            updates::pretend_found("999.0.0", cx);
         });
         window(cx)
     }
@@ -515,19 +516,6 @@ pub(super) mod tests {
         // As after a launch with a broken config.toml.
         cx.update(|_, cx| cx.global_mut::<Config>().check_for_updates = false);
         assert!(!tells(cx));
-    }
-
-    #[gpui_kit::test]
-    fn update_opens_the_release(cx: &mut TestAppContext) {
-        let (_, cx) = open(cx);
-        // First of the header's buttons. Dragging the window would panic here.
-        let buttons = cx.debug_bounds("header-buttons").unwrap();
-        let at = point(buttons.left() + px(10.), buttons.center().y);
-        cx.simulate_click(at, Modifiers::default());
-        assert_eq!(
-            cx.opened_url().as_deref(),
-            Some("https://github.com/ChristienGuy/hwyl/releases/tag/v999.0.0")
-        );
     }
 
     const PAGE: &str = "https://github.com/ChristienGuy/hwyl/releases/tag/v999.0.0";

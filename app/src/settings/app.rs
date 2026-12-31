@@ -298,9 +298,9 @@ mod tests {
     fn pressing_update_stops_a_recording(cx: &mut TestAppContext) {
         let (view, cx) = open(cx);
         record(&view, Action::Centre, cx);
-        let buttons = cx.debug_bounds("header-buttons").unwrap();
-        click(point(buttons.left() + px(10.), buttons.center().y), cx);
-        assert!(cx.opened_url().is_some());
+        let header = cx.debug_bounds("header-buttons").unwrap();
+        click(point(header.left() + px(10.), header.center().y), cx);
+        assert_eq!(buttons("Updating…", cx), 1);
         assert_eq!(recording(&view, cx), None);
     }
 
@@ -420,6 +420,7 @@ mod tests {
         };
         click_button(cx);
         // A build that can't, whatever the file says.
+        cx.update(|_, cx| updates::pretend_local(cx));
         set(true, true, cx);
         assert_eq!(toggle(cx), (false, false));
         assert!(read(cx).contains("Only in releases"));

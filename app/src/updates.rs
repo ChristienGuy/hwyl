@@ -1,20 +1,7 @@
 //! Whether a newer release is out, and installing it: for the settings window
-//! and the menu bar.
+//! and the menu bar. [`Updater`] does both.
 //!
-//! Released builds have [`Updater`], which does both (HELM-59). Without it, this
-//! asks GitHub shortly after launch, then about daily (HELM-52), and "Update"
-//! opens the release's page.
-//!
-//! That request says nothing about this Mac or its Hwyl, and only a version
-//! number is taken from the answer. A check that fails is logged, no more.
-//!
-//! Builds with debug assertions ask only `$HWYL_UPDATE_URL`, and nobody if it
-//! isn't set. Release builds don't read it.
-
-use std::fmt;
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+//! Only released builds have one: any other never offers an update.
 
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -22,208 +9,32 @@ use gpui_kit::{App, Global};
 #[cfg(any(test, feature = "snapshot"))]
 use platform::updater::Pretend;
 use platform::updater::{Options, Status, Switches, Updater};
-use serde::Deserialize;
 
 use crate::config::Config;
 use crate::hyper;
 
-/// Where releases are published, by `just publish`. Its latest release must be
-/// Hwyl's: see [`latest_url`].
-const REPO: &str = "ChristienGuy/hwyl";
+/// Where a release can be got by hand.
+const RELEASES: &str = "https://github.com/ChristienGuy/hwyl/releases";
 
-const CURL: &str = "/usr/bin/curl";
-const TIMEOUT_SECS: &str = "20";
-/// Largest answer read. Real ones are a few kilobytes.
-const MAX_BYTES: &str = "1000000";
-
-/// Out of the way of launching.
-const AFTER_LAUNCH: Duration = Duration::from_secs(10);
-const DAILY: Duration = Duration::from_hours(24);
-/// After a failure: at login the network is often not up yet.
-const RETRY: Duration = Duration::from_hours(1);
-/// How often to see whether a check is due. A day-long timer would stand
-/// still while the Mac sleeps.
-const POLL: Duration = Duration::from_mins(15);
-
-/// A release's version: `0.10.0`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version {
-    major: u32,
-    minor: u32,
-    patch: u32,
-}
-
-impl Version {
-    /// Exactly three plain numbers, so prereleases and junk are `None`.
-    pub fn parse(text: &str) -> Option<Self> {
-        let mut parts = text.split('.').map(|part| {
-            let plain =
-                part.bytes().all(|b| b.is_ascii_digit()) && (part == "0" || !part.starts_with('0'));
-            // Empty and too large fail here.
-            plain.then(|| part.parse().ok()).flatten()
-        });
-        let version = Self {
-            major: parts.next()??,
-            minor: parts.next()??,
-            patch: parts.next()??,
-        };
-        parts.next().is_none().then_some(version)
-    }
-
-    /// The one running.
-    fn current() -> Option<Self> {
-        Self::parse(env!("CARGO_PKG_VERSION"))
-    }
-
-    /// Its page. Built here, never taken from the answer.
-    pub fn release_url(self) -> String {
-        format!("https://github.com/{REPO}/releases/tag/v{self}")
-    }
-}
-
-impl fmt::Display for Version {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
-    }
-}
-
-/// What is used of GitHub's description of a release.
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    prerelease: bool,
-    #[serde(default)]
-    assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-}
-
-impl Release {
-    /// `None` unless it is a finished release of Hwyl: the tap may hold other
-    /// apps, and a release can be out before its DMG.
-    fn version(&self) -> Option<Version> {
-        let version = Version::parse(self.tag_name.strip_prefix('v')?)?;
-        let dmg = format!("Hwyl-{version}.dmg");
-        let ours = self.assets.iter().any(|asset| asset.name == dmg);
-        (ours && !self.draft && !self.prerelease).then_some(version)
-    }
-}
-
-/// The latest version, from GitHub's answer. `Ok(None)`: there is none.
-fn read(status: &str, body: &str) -> Result<Option<Version>, String> {
-    match status {
-        "200" => serde_json::from_str::<Release>(body)
-            .map(|release| release.version())
-            .map_err(|err| format!("unexpected answer: {err}")),
-        // No release yet, or no repo.
-        "404" => Ok(None),
-        _ => Err(format!("HTTP {status}")),
-    }
-}
-
-/// The request for `url`. Uses the proxy that `$https_proxy` and the like name.
-fn request(url: &str) -> Command {
-    let protocols = if cfg!(any(test, debug_assertions)) {
-        "=https,http"
-    } else {
-        "=https"
-    };
-    let mut curl = Command::new(CURL);
-    // First, or it does nothing: ignore the user's ~/.curlrc.
-    curl.arg("--disable")
-        .args(["--silent", "--show-error"])
-        .args(["--proto", protocols])
-        .args(["--max-time", TIMEOUT_SECS])
-        .args(["--max-filesize", MAX_BYTES])
-        // GitHub wants one. Says neither the app nor curl's version.
-        .args(["--user-agent", "update-check"])
-        .args(["--header", "Accept: application/vnd.github+json"])
-        .args(["--write-out", "\n%{http_code}"])
-        .args(["--url", url])
-        .stdin(Stdio::null());
-    curl
-}
-
-/// Sends `request` and reads the latest version. Blocks for up to
-/// [`TIMEOUT_SECS`].
-fn send(mut request: Command) -> Result<Option<Version>, String> {
-    let output = request.output().map_err(|err| format!("{CURL}: {err}"))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(err.trim().to_owned());
-    }
-    let answer = String::from_utf8_lossy(&output.stdout);
-    let (body, status) = answer.rsplit_once('\n').unwrap_or(("", &answer));
-    read(status, body)
-}
-
-/// Where to ask. `None`: don't.
-#[cfg(debug_assertions)]
-fn url() -> Option<String> {
-    std::env::var("HWYL_UPDATE_URL").ok()
-}
-
-#[cfg(not(debug_assertions))]
-fn url() -> Option<String> {
-    Some(latest_url())
-}
-
-/// The latest release of the whole repo. One of anything else there hides
-/// Hwyl's, so publish others with "Set as the latest release" off.
-#[cfg_attr(
-    all(debug_assertions, not(test)),
-    expect(dead_code, reason = "a debug build asks HWYL_UPDATE_URL")
-)]
-fn latest_url() -> String {
-    format!("https://api.github.com/repos/{REPO}/releases/latest")
-}
-
-/// What checks have found, and when the next is due. Not kept across launches.
 #[derive(Default)]
 struct Updates {
-    /// Checks and installs instead: the last two fields are unused.
     engine: Option<Updater>,
     /// Someone asked for the app to restart, which the engine is to do.
     restarting: bool,
     /// An update someone asked for failed, and nobody was told: the page to get it from. Kept when a later
     /// check finds the version again.
     untold: Option<String>,
-    latest: Option<Version>,
-    /// The last check: when it began, and how long until the next.
-    last: Option<(SystemTime, Duration)>,
 }
 
 impl Global for Updates {}
 
-impl Updates {
-    fn due(&self, now: SystemTime) -> bool {
-        self.last.is_none_or(|(began, wait)| {
-            // An error: the clock was put back.
-            now.duration_since(began)
-                .map_or(true, |since| since >= wait)
-        })
-    }
-
-    /// Before the answer, so another check doesn't start meanwhile.
-    fn began(&mut self, now: SystemTime) {
-        self.last = Some((now, RETRY));
-    }
-
-    fn answered(&mut self, latest: Option<Version>) {
-        self.latest = latest;
-        if let Some((_, wait)) = &mut self.last {
-            *wait = DAILY;
-        }
-    }
-
-    fn newer_than(&self, current: Option<Version>) -> Option<Version> {
-        self.latest.filter(|&latest| Some(latest) > current)
+/// The page of a release. `version` comes from the feed: anything but numbers
+/// leads to the list of them.
+fn release_page(version: &str) -> String {
+    if version.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        format!("{RELEASES}/tag/v{version}")
+    } else {
+        RELEASES.to_owned()
     }
 }
 
@@ -237,10 +48,7 @@ pub enum Offer {
 
 /// `None`: nothing newer is known.
 pub fn offer(cx: &App) -> Option<Offer> {
-    let Some(engine) = engine(cx) else {
-        return available(cx).map(|_| Offer::Update);
-    };
-    match engine.status() {
+    match engine(cx)?.status() {
         Status::Working(_) => Some(Offer::Updating),
         Status::Available(_) | Status::Failed(_) => Some(Offer::Update),
         Status::None => None,
@@ -275,24 +83,13 @@ pub fn told(cx: &mut App) {
     }
 }
 
-/// The newer version, in a build that can't install it, if checking is on.
-fn available(cx: &App) -> Option<Version> {
-    if !cx.global::<Config>().check_for_updates {
-        return None;
-    }
-    cx.try_global::<Updates>()?.newer_than(Version::current())
-}
-
-/// What every "Update" does, wherever it is: installs the newer version, or
-/// opens its page.
+/// What every "Update" does, wherever it is.
 pub fn update(cx: &mut App) {
-    if let Some(engine) = engine(cx).cloned() {
-        if offer(cx) == Some(Offer::Update) {
-            cx.global_mut::<Updates>().untold = None;
-            engine.install();
-        }
-    } else if let Some(version) = available(cx) {
-        cx.open_url(&version.release_url());
+    if offer(cx) == Some(Offer::Update)
+        && let Some(engine) = engine(cx).cloned()
+    {
+        cx.global_mut::<Updates>().untold = None;
+        engine.install();
     }
 }
 
@@ -321,29 +118,22 @@ pub fn observe<V: 'static>(
 
 /// Starts checking, for as long as the app runs. After `readiness::init`.
 pub fn init(cx: &mut App) {
-    let ask = url().map(|url| Arc::new(move || send(request(&url))) as Ask);
-    begin(Updater::start, ask, cx);
+    begin(Updater::start, cx);
 }
 
-/// One of the two: the engine, if `start_engine` gives one, or `ask`.
-fn begin(start_engine: impl FnOnce(Options) -> Option<Updater>, ask: Option<Ask>, cx: &mut App) {
-    let recording = hyper::recording(cx);
+fn begin(start: impl FnOnce(Options) -> Option<Updater>, cx: &mut App) {
+    let not_now = Box::new(hyper::recording(cx));
     let switches = switches(cx);
-    let engine = |on_change| {
-        start_engine(Options {
-            switches,
-            not_now: Box::new(recording),
-            on_change,
-        })
-    };
-    if connect(engine, cx) {
-        return;
-    }
-    let Some(ask) = ask else {
-        log::info!("development build: not checking for updates");
-        return;
-    };
-    start(ask, cx);
+    connect(
+        |on_change| {
+            start(Options {
+                switches,
+                not_now,
+                on_change,
+            })
+        },
+        cx,
+    );
 }
 
 fn switches(cx: &App) -> Switches {
@@ -355,10 +145,10 @@ fn switches(cx: &App) -> Switches {
 }
 
 /// Uses the engine `start` gives, if any, and keeps it to the config.
-fn connect(start: impl FnOnce(Box<dyn Fn()>) -> Option<Updater>, cx: &mut App) -> bool {
+fn connect(start: impl FnOnce(Box<dyn Fn()>) -> Option<Updater>, cx: &mut App) {
     let (signal, mut signals) = mpsc::unbounded();
     let Some(engine) = start(Box::new(move || drop(signal.unbounded_send(())))) else {
-        return false;
+        return;
     };
     cx.set_global(Updates {
         engine: Some(engine.clone()),
@@ -372,7 +162,6 @@ fn connect(start: impl FnOnce(Box<dyn Fn()>) -> Option<Updater>, cx: &mut App) -
     .detach();
     cx.observe_global::<Config>(move |cx| engine.set(switches(cx)))
         .detach();
-    true
 }
 
 /// The engine's status may have changed.
@@ -393,66 +182,17 @@ fn changed(cx: &mut App) {
         // Nothing to get any more.
         updates.untold = None;
     } else if let Some(version) = failure {
-        updates.untold = Some(Version::parse(&version).map_or_else(
-            || format!("https://github.com/{REPO}/releases"),
-            Version::release_url,
-        ));
+        updates.untold = Some(release_page(&version));
     }
 }
 
-/// Finds the latest version, blocking. Tests fake it.
-type Ask = Arc<dyn Fn() -> Result<Option<Version>, String> + Send + Sync>;
-
-fn start(ask: Ask, cx: &mut App) {
-    cx.set_global(Updates::default());
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(AFTER_LAUNCH).await;
-        // Turned back on in settings: no need to wait for the next poll.
-        let again = ask.clone();
-        cx.update(|cx| {
-            cx.observe_global::<Config>(move |cx| check(&again, cx))
-                .detach();
-        });
-        loop {
-            cx.update(|cx| check(&ask, cx));
-            cx.background_executor().timer(POLL).await;
-        }
-    })
-    .detach();
-}
-
-/// Asks, off the main thread, if checking is on and it is time.
-fn check(ask: &Ask, cx: &mut App) {
-    let now = SystemTime::now();
-    if !cx.global::<Config>().check_for_updates || !cx.global::<Updates>().due(now) {
-        return;
-    }
-    cx.global_mut::<Updates>().began(now);
-    let ask = ask.clone();
-    let answer = cx.background_executor().spawn(async move { ask() });
-    cx.spawn(async move |cx| match answer.await {
-        Ok(latest) => {
-            match latest {
-                Some(latest) => log::info!("latest release: {latest}"),
-                None => log::info!("no release found"),
-            }
-            cx.update(|cx| cx.global_mut::<Updates>().answered(latest));
-        }
-        Err(err) => log::info!("update check failed: {err}"),
-    })
-    .detach();
-}
-
-/// Pretend a check found `latest` (snapshots only).
+/// Pretend this is a local build, which can't install updates (pictures and tests).
 #[cfg(any(test, feature = "snapshot"))]
-pub fn force(latest: Option<&str>, cx: &mut App) {
-    cx.set_global(Updates {
-        latest: latest.and_then(Version::parse),
-        ..Updates::default()
-    });
+pub fn pretend_local(cx: &mut App) {
+    cx.set_global(Updates::default());
 }
 
-/// Pretend this build can install updates (snapshots only).
+/// Pretend this build can install updates (pictures and tests).
 #[cfg(any(test, feature = "snapshot"))]
 pub fn pretend(cx: &mut App) {
     connect(
@@ -462,7 +202,7 @@ pub fn pretend(cx: &mut App) {
     engine(cx).expect("just connected").set(switches(cx));
 }
 
-/// Pretend that Sparkle got to `next` (snapshots only).
+/// Pretend that Sparkle got to `next` (pictures and tests).
 #[cfg(any(test, feature = "snapshot"))]
 pub fn pretend_next(next: Pretend, cx: &mut App) {
     engine(cx)
@@ -485,213 +225,9 @@ pub fn pretend_found(version: &str, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read as _, Write as _};
-    use std::net::TcpListener;
-
-    use super::*;
-
-    fn version(text: &str) -> Version {
-        Version::parse(text).unwrap()
-    }
-
-    fn release(tag: &str, dmg: &str) -> String {
-        format!(
-            r#"{{"url": "https://example.com", "tag_name": "{tag}", "draft": false,
-                "prerelease": false, "assets": [{{"name": "a.txt"}}, {{"name": "{dmg}"}}]}}"#
-        )
-    }
-
-    #[test]
-    fn versions_compare_by_number() {
-        assert!(version("0.10.0") > version("0.9.0"));
-        assert!(version("0.9.10") > version("0.9.9"));
-        assert!(version("1.0.0") > version("0.99.99"));
-        assert_eq!(version("0.10.0").to_string(), "0.10.0");
-    }
-
-    #[test]
-    fn prereleases_and_junk_are_not_versions() {
-        for junk in [
-            "",
-            "1",
-            "1.2",
-            "1.2.3.4",
-            "1.2.",
-            ".1.2",
-            "1..2",
-            "1.2.3-beta.1",
-            "1.2.3+5",
-            "+1.2.3",
-            "-1.2.3",
-            " 1.2.3",
-            "v1.2.3",
-            "01.2.3",
-            "1.2.x",
-            "1.2.３",
-            "99999999999.0.0",
-            "1.2.3/../../evil",
-        ] {
-            assert_eq!(Version::parse(junk), None, "{junk}");
-        }
-    }
-
-    #[test]
-    fn the_running_version_is_one() {
-        assert!(Version::current().is_some());
-    }
-
-    #[test]
-    fn the_answer_names_a_version() {
-        let body = release("v0.2.0", "Hwyl-0.2.0.dmg");
-        assert_eq!(read("200", &body), Ok(Some(version("0.2.0"))));
-    }
-
-    #[test]
-    fn releases_to_ignore() {
-        let good = release("v0.2.0", "Hwyl-0.2.0.dmg");
-        for body in [
-            release("0.2.0", "Hwyl-0.2.0.dmg"),
-            release("v0.2.0-rc.1", "Hwyl-0.2.0-rc.1.dmg"),
-            release("nightly", "Hwyl-nightly.dmg"),
-            // Another app's, or one still being uploaded.
-            release("v0.2.0", "Other-0.2.0.dmg"),
-            release("v0.2.0", "Hwyl-0.1.0.dmg"),
-            r#"{"tag_name": "v0.2.0"}"#.to_owned(),
-            good.replace(r#""draft": false"#, r#""draft": true"#),
-            good.replace(r#""prerelease": false"#, r#""prerelease": true"#),
-        ] {
-            assert_eq!(read("200", &body), Ok(None), "{body}");
-        }
-    }
-
-    #[test]
-    fn no_repo_is_no_release_and_the_rest_are_failures() {
-        assert_eq!(read("404", r#"{"message": "Not Found"}"#), Ok(None));
-        for (status, body) in [
-            ("403", "{}"),
-            ("301", "{}"),
-            ("500", ""),
-            ("000", ""),
-            ("200", ""),
-            ("200", "<html>"),
-            ("200", "[]"),
-        ] {
-            assert!(read(status, body).is_err(), "{status} {body}");
-        }
-    }
-
-    #[test]
-    fn links_stay_in_the_repo() {
-        let releases = "https://github.com/ChristienGuy/hwyl/releases/";
-        assert_eq!(
-            version("0.2.0").release_url(),
-            format!("{releases}tag/v0.2.0")
-        );
-        assert_eq!(
-            latest_url(),
-            "https://api.github.com/repos/ChristienGuy/hwyl/releases/latest"
-        );
-    }
-
-    #[test]
-    fn only_a_newer_version_is_told() {
-        let current = Some(version("0.2.0"));
-        let mut updates = Updates::default();
-        assert_eq!(updates.newer_than(current), None);
-        for (latest, told) in [("0.1.9", false), ("0.2.0", false), ("0.10.0", true)] {
-            updates.answered(Some(version(latest)));
-            assert_eq!(updates.newer_than(current).is_some(), told, "{latest}");
-        }
-        // Taken back.
-        updates.answered(None);
-        assert_eq!(updates.newer_than(current), None);
-    }
-
-    #[test]
-    fn checks_daily_and_sooner_after_a_failure() {
-        let t0 = SystemTime::now();
-        let secs = Duration::from_secs(1);
-        let mut updates = Updates::default();
-        assert!(updates.due(t0));
-        updates.began(t0);
-        assert!(!updates.due(t0));
-        // No answer.
-        assert!(!updates.due(t0 + RETRY - secs));
-        assert!(updates.due(t0 + RETRY));
-        updates.answered(None);
-        assert!(!updates.due(t0 + RETRY));
-        assert!(updates.due(t0 + DAILY));
-        assert!(updates.due(t0 - secs));
-    }
-
-    /// Asks `url` itself, whatever proxy the environment names.
-    fn ask(url: &str) -> Result<Option<Version>, String> {
-        let mut request = request(url);
-        request.args(["--noproxy", "*"]);
-        send(request)
-    }
-
-    /// Answers one request at the returned URL; joining gives what was sent.
-    fn serve(answer: String) -> (String, std::thread::JoinHandle<String>) {
-        let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/latest", server.local_addr().unwrap());
-        let served = std::thread::spawn(move || {
-            let (mut stream, _) = server.accept().unwrap();
-            let mut request = Vec::new();
-            let mut chunk = [0; 1024];
-            while !request.ends_with(b"\r\n\r\n") {
-                let n = stream.read(&mut chunk).unwrap();
-                assert!(n > 0, "request cut short");
-                request.extend(&chunk[..n]);
-            }
-            stream.write_all(answer.as_bytes()).unwrap();
-            String::from_utf8(request).unwrap()
-        });
-        (url, served)
-    }
-
-    #[test]
-    fn a_request_says_nothing_about_this_mac() {
-        let body = release("v0.2.0", "Hwyl-0.2.0.dmg");
-        let (url, served) = serve(format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        ));
-        assert_eq!(ask(&url), Ok(Some(version("0.2.0"))));
-        let request = served.join().unwrap();
-        let host = url
-            .strip_prefix("http://")
-            .and_then(|u| u.strip_suffix("/latest"));
-        assert_eq!(
-            request,
-            format!(
-                "GET /latest HTTP/1.1\r\nHost: {}\r\nUser-Agent: update-check\r\n\
-                 Accept: application/vnd.github+json\r\n\r\n",
-                host.unwrap()
-            )
-        );
-    }
-
-    #[test]
-    fn a_redirect_is_not_followed_and_no_server_is_a_failure() {
-        let (url, served) = serve(
-            "HTTP/1.1 302 Found\r\nLocation: file:///etc/hosts\r\n\
-             Content-Length: 0\r\nConnection: close\r\n\r\n"
-                .to_owned(),
-        );
-        assert_eq!(ask(&url), Err("HTTP 302".to_owned()));
-        served.join().unwrap();
-        // Nothing listens there now.
-        let err = ask(&url).unwrap_err();
-        assert!(!err.is_empty());
-        assert!(ask("file:///etc/hosts").is_err());
-    }
-}
-
-#[cfg(test)]
-mod switch_tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui_kit::TestAppContext;
@@ -702,31 +238,11 @@ mod switch_tests {
     /// Newer than any real one.
     const NEW: &str = "999.0.0";
 
-    /// An `Ask` that finds [`NEW`], and how often it was asked.
-    fn ask() -> (Ask, Arc<AtomicUsize>) {
-        let count = Arc::new(AtomicUsize::new(0));
-        let counted = count.clone();
-        let ask = move || {
-            counted.fetch_add(1, Ordering::SeqCst);
-            Ok(Version::parse(NEW))
-        };
-        (Arc::new(ask), count)
-    }
-
     fn switch(on: bool, cx: &mut App) {
         cx.set_global(Config {
             check_for_updates: on,
             ..Config::default()
         });
-    }
-
-    fn known(cx: &mut TestAppContext) -> bool {
-        cx.update(|cx| available(cx).is_some())
-    }
-
-    fn pass(time: Duration, cx: &mut TestAppContext) {
-        cx.executor().advance_clock(time);
-        cx.run_until_parked();
     }
 
     const PAGE: &str = "https://github.com/ChristienGuy/hwyl/releases/tag/v999.0.0";
@@ -891,7 +407,6 @@ mod switch_tests {
     fn the_app_restarts_itself_with_no_update_ready(cx: &mut TestAppContext) {
         let restarts = restarts(cx);
         // Without the engine, and with one that only knows of an update.
-        cx.update(|cx| force(Some(NEW), cx));
         cx.update(restart);
         assert_eq!(restarts.load(Ordering::SeqCst), 1);
         found(cx);
@@ -925,10 +440,9 @@ mod switch_tests {
     }
 
     #[gpui_kit::test]
-    fn a_release_uses_the_engine_alone_as_the_config_says(cx: &mut TestAppContext) {
+    fn a_release_starts_the_engine_as_the_config_says(cx: &mut TestAppContext) {
         for (checks, automatic) in [(true, false), (false, true)] {
             let _hyper = running(cx);
-            let (ask, count) = ask();
             let given = Rc::new(RefCell::new(None));
             let keep = given.clone();
             cx.update(|cx| {
@@ -941,7 +455,7 @@ mod switch_tests {
                     keep.replace(Some((options.switches, options.not_now)));
                     Some(Updater::pretend(Status::None, options.on_change))
                 };
-                begin(engine, Some(ask), cx);
+                begin(engine, cx);
                 assert!(can_install(cx));
             });
             let (switches, not_now) = given.take().unwrap();
@@ -950,76 +464,25 @@ mod switch_tests {
             let row = cx.update(|cx| hyper::Recording::start(cx));
             assert!(not_now());
             drop(row);
-            // Nobody else is asked.
-            cx.update(|cx| cx.global_mut::<Config>().check_for_updates = true);
-            pass(AFTER_LAUNCH, cx);
-            pass(POLL * 3, cx);
-            assert_eq!(count.load(Ordering::SeqCst), 0);
         }
     }
 
     #[gpui_kit::test]
-    fn a_build_without_the_engine_asks(cx: &mut TestAppContext) {
-        let (ask, count) = ask();
+    fn a_build_without_the_engine_offers_nothing(cx: &mut TestAppContext) {
         cx.update(|cx| {
             switch(true, cx);
-            begin(|_| None, Some(ask), cx);
-            assert!(!can_install(cx));
+            begin(|_| None, cx);
+            assert!(!can_install(cx) && !automatic(cx));
+            assert_eq!(offer(cx), None);
+            update(cx);
         });
-        pass(AFTER_LAUNCH, cx);
-        assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 
-    #[gpui_kit::test]
-    fn off_asks_nobody_and_on_asks_at_once(cx: &mut TestAppContext) {
-        let (ask, count) = ask();
-        cx.update(|cx| {
-            switch(false, cx);
-            start(ask, cx);
-        });
-        pass(AFTER_LAUNCH, cx);
-        pass(POLL * 3, cx);
-        assert_eq!(count.load(Ordering::SeqCst), 0);
-        cx.update(|cx| switch(true, cx));
-        cx.run_until_parked();
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert!(known(cx));
-        // Off and on again: asked today already.
-        cx.update(|cx| switch(false, cx));
-        cx.update(|cx| switch(true, cx));
-        pass(POLL, cx);
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-    }
-
-    #[gpui_kit::test]
-    fn on_asks_after_launch_and_off_hides_the_answer(cx: &mut TestAppContext) {
-        let (ask, count) = ask();
-        cx.update(|cx| {
-            switch(true, cx);
-            start(ask, cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(count.load(Ordering::SeqCst), 0);
-        pass(AFTER_LAUNCH, cx);
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert!(known(cx));
-        cx.update(|cx| switch(false, cx));
-        assert!(!known(cx));
-    }
-
-    #[gpui_kit::test]
-    fn an_answer_after_switching_off_stays_hidden(cx: &mut TestAppContext) {
-        let (ask, count) = ask();
-        cx.update(|cx| {
-            switch(true, cx);
-            cx.set_global(Updates::default());
-            check(&ask, cx);
-            // The answer can't have arrived within this update.
-            switch(false, cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-        cx.update(|cx| assert!(cx.global::<Updates>().latest.is_some()));
-        assert!(!known(cx));
+    #[test]
+    fn only_numbers_become_a_link() {
+        assert_eq!(release_page("999.0.0"), PAGE);
+        for version in ["1.2.3-beta.1", "1.2.3/../../evil", "1.2.x", " 1.2.3"] {
+            assert_eq!(release_page(version), RELEASES, "{version}");
+        }
     }
 }
