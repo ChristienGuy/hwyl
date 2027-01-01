@@ -132,6 +132,13 @@ restore-caps:
 icon-menu-bar:
     swift scripts/make-icon.swift resources
 
+# Regenerate the background and layout of the DMG's window. Needs the network, for two Python libraries
+dmg-window:
+    python3 -m venv target/dmg-venv
+    target/dmg-venv/bin/pip install --quiet --disable-pip-version-check ds_store==1.3.1 mac_alias==2.2.2
+    swift scripts/make-dmg-background.swift resources/dmg/background.tiff
+    target/dmg-venv/bin/python scripts/dmg-layout.py "{{APP_NAME}}" background.tiff resources/dmg/layout
+
 # Regenerate the app icon from resources/AppIcon.icon (needs Xcode). Assets.car differs every time
 icon-app:
     @mkdir -p target

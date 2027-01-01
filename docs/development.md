@@ -30,6 +30,7 @@ Two empty files in `~/Library/Application Support/me.chrisguy.hwyl` remember whe
 The generated icons are committed, so `just bundle` doesn't rebuild them.
 
 - `just icon-menu-bar` makes `resources/tray*.png` from `scripts/make-icon.swift`.
+- `just dmg-window` makes `resources/dmg/`: the background and layout of the window people see when they open the DMG. Finder doesn't complain if it can't find the background, so open a DMG from `just release-dry-run` afterwards and look. Eject other Hwyl DMGs first: a second one is mounted as "Hwyl 1", and its background isn't found.
 - `just icon-app` makes `resources/Assets.car` and the fallback `AppIcon.icns` from `resources/AppIcon.icon`, which you can edit in Icon Composer. It needs Xcode. `Assets.car` is different on every run, even when the icon hasn't changed.
 
 ## Config file

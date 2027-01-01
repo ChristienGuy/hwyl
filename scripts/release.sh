@@ -37,6 +37,7 @@ given_id="${2:-}"
 #   submission-id     Apple's ID, once known to be for this DMG
 #   public-key        of the key for updates, as in the app
 #   notices/          the licence notices that went into the app
+#   window/           the background and layout of the DMG's window
 #   publish/          becomes $DIST/<name>-publish
 work="$DIST/unfinished"
 if [ $mode = dry-run ]; then work="$DIST/dry-run-work"; fi
@@ -373,6 +374,11 @@ build() {
 
     step "Disk image"
     ln -s /Applications "$stage/Applications"
+    # With the build, as a resumed release may find them changed.
+    mkdir "$work/window" "$stage/.background"
+    cp resources/dmg/background.tiff resources/dmg/layout "$work/window/"
+    cp "$work/window/background.tiff" "$stage/.background/"
+    cp "$work/window/layout" "$stage/.DS_Store"
     hdiutil create -volname "$APP_NAME" -srcfolder "$stage" -format UDZO -ov "$dmg"
     codesign --force "$timestamp" --sign "$identity" --identifier "$bundle_id.dmg" "$dmg"
     rm -rf "${stage:?}"
@@ -552,6 +558,8 @@ verify() {
     mounted=true
     codesign --verify --deep --strict --verbose=2 "$app"
     [ "$(readlink "$mount/Applications")" = /Applications ]
+    cmp "$work/window/background.tiff" "$mount/.background/background.tiff"
+    cmp "$work/window/layout" "$mount/.DS_Store"
     [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]
     check_icon "$app"
     check_min_macos "$app"
