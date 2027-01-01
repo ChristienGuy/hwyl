@@ -39,7 +39,7 @@ Accents say what kind of thing something is, the same everywhere: a gold drawing
 - `colors.green`: Working
 - `colors.red`: Not working
 
-The water and the boat in onboarding have colours of their own, from the app icon. They are a picture: nothing else uses them, and none of them means anything.
+The water and the boat in onboarding have colours of their own, from the app icon. They are a picture: only the DMG's window uses them too, and none of them means anything.
 
 - `sunset.water`: Three bands, back to front
 - `sunset.boat`: Sail, then hull, each in light and shade
@@ -131,6 +131,7 @@ Reopen one with a new reason, not by taste.
 - **Onboarding says only what to do next** (HELM-77). Lost: naming what was just seen ("Left half"), saying what comes next, explaining ✦: Caps Lock turns into it once it has worked.
 - **Onboarding drains, and Settings is there** (HELM-77). The same window, back at its first size. Lost: the water flooding it first (hides everything for a moment), the big keys shrinking into their row (busy), the boat pulling Settings in (slow).
 - **Onboarding shows once** (HELM-77). Finished or skipped, a permission that goes missing later is for Settings to say. Until then "Settings…" and a relaunch lead back to it, and it is in ⌘Tab (HELM-78), as is the settings it turns into, until that window closes (HELM-98). Lost: showing it whenever one is missing (teaches people what they know), closing it or "Settings…" as a way to skip (lost by accident, for good).
+- **The DMG's window: onboarding's calm sea, and an arrow to Applications** (HELM-100). Always light: a DMG has one background. Lost: the boat crossing between the icons in place of the arrow (which way is less obvious), onboarding's dark colours (dark for everyone).
 - **What Hyper is: first in the app settings' pop-over** (HELM-76). Its keycap's tooltip says so too. Lost: "Hyper = Caps Lock" above the list (always there, for something learned once).
 - **Hyper shown on every row** (HELM-14). Lost: said once above the list, which breaks when a shortcut doesn't use Hyper.
 - **Keycaps one size, one glyph, full name in a tooltip** (HELM-17). Lost: caps as wide as their words.
