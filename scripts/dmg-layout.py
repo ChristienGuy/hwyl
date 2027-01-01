@@ -30,7 +30,7 @@ from mac_alias.utils import utc
 
 # Points. The size and the icons' height agree with make-dmg-background.swift.
 WINDOW = (640, 400)
-# As on macOS 15. It is 32 on macOS 27, which hides the background's last 4.
+# It is 32 on macOS 27, which hides the background's last 4. Where it is less, 32 would leave a blank strip.
 TITLE_BAR = 28
 ICON = 128
 ICONS = {"app": (170, 130), "Applications": (470, 130)}
