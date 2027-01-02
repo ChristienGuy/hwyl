@@ -1,5 +1,3 @@
-//! The keyboard, the pointer, screen readers and motion.
-
 use std::time::Duration;
 
 use gpui_kit::base::Root;

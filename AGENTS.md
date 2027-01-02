@@ -13,7 +13,7 @@
 - `cargo test --workspace` runs every Rust test: none behind a feature. A fake that the pictures need too is `#[cfg(any(test, feature = "snapshot"))]`.
 - `pub` in a library crate means another crate uses it. Apple's types stay inside `platform`.
 - Modules of the app need each other one way. `app/tests/structure.rs` lists the exceptions.
-- Comments say why, and name no issues.
+- A comment says what the code can't: why, a contract, a unit, a limit. First try a better name or type. Delete it if it only restates the code. Name no issues.
 - Two fields that must agree are one field, or an enum.
 - Outside tests: `expect("why it can't fail")`, never `unwrap`. A lint that is wrong here: `#[expect(lint, reason = "…")]`.
 - Errors: an enum in `platform`, `anyhow` in `app`. Add a variant only if someone matches on it.

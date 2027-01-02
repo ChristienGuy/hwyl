@@ -137,7 +137,6 @@ impl Settings {
         cx.notify();
     }
 
-    /// What to show under the header.
     pub(super) fn strip(&self, cx: &App) -> Option<Strip> {
         Strip::of(readiness::now(cx), self.setup, self.back)
     }

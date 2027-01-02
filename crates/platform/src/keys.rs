@@ -64,7 +64,6 @@ pub enum Legend {
     },
 }
 
-/// One bindable key.
 #[derive(Debug)]
 pub struct KeyInfo {
     pub code: KeyCode,

@@ -18,11 +18,9 @@ use crate::{
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
 
-/// What the first press gives.
 const FIRST: Fraction = Fraction::ALL[0];
 
 const DOT: Pixels = px(4.);
-/// From the screen to the dots.
 const DOT_GAP: Pixels = px(4.);
 
 /// Before the first step, so a pointer on its way past starts nothing.
@@ -67,7 +65,6 @@ struct Round {
     _steps: Option<Task<()>>,
 }
 
-/// Which size to show.
 fn shown(id: ElementId, playing: bool, window: &mut Window, cx: &mut App) -> Fraction {
     let round = window.use_keyed_state((id, "round"), cx, |_, _| Round {
         playing: false,

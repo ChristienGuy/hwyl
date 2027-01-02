@@ -31,7 +31,6 @@ pub const BOTH: Modes = &[("-light", Mode::Light), ("-dark", Mode::Dark)];
 /// What a window finds when it opens.
 #[derive(Clone, Copy)]
 pub struct Mac {
-    /// The permissions missing.
     pub missing: &'static [Permission],
     pub off: Option<Off>,
     /// Someone came back after being asked for Input Monitoring.

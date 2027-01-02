@@ -74,7 +74,6 @@ pub fn in_front(cx: &App) -> bool {
         .is_some_and(|open| cx.active_window() == Some(open.window) && open.view.is_upgradable())
 }
 
-/// An action moved this window, to `state`.
 pub fn moved(action: Action, state: Option<SnapState>, cx: &mut App) {
     with_open(cx, |view, _, cx| view.moved(action, state, cx));
 }

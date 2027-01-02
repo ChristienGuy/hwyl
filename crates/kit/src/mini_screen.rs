@@ -22,7 +22,6 @@ pub struct Region {
 }
 
 impl Region {
-    /// The whole screen.
     pub const FULL: Region = Region::new(0., 0., 1., 1.);
 
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {

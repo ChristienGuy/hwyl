@@ -32,7 +32,6 @@ const HEADER: Pixels = px(54.);
 /// Kept clear for the traffic lights: three, 23pt apart, and a gap.
 const LIGHTS_W: Pixels = px(60. + 16.);
 
-/// The window's width. Its height is [`height`].
 pub const WIDTH: Pixels = px(580.);
 
 /// From the edge of the settings button to its icon.
@@ -62,13 +61,11 @@ pub struct Settings {
     pub(super) back: bool,
     pub(super) active: bool,
     pub(super) recorder: Recorder,
-    /// The shortcut the pointer is on.
     pub(super) hovered: Option<Action>,
     /// Of each row's keys, as in [`ACTIONS`].
     pub(super) shortcut_focus: [FocusHandle; ACTIONS.len()],
     /// What [`height`] was when the window last followed it.
     fitted: Pixels,
-    /// The pop-over with the app's own settings.
     pub(super) app_open: bool,
     pub(super) toasts: Toasts,
     pub(super) config_path: PathBuf,
@@ -403,7 +400,6 @@ pub(super) mod tests {
         });
     }
 
-    /// What macOS says of it from now on.
     pub fn set_login(view: &Entity<Settings>, login: LoginItem, cx: &mut VisualTestContext) {
         view.update(cx, |view, cx| {
             view.read_login = Box::new(move || login);
@@ -576,7 +572,6 @@ pub(super) mod tests {
         cx.update(|_, cx| updates::offer(Place::InSight, cx))
     }
 
-    /// The nodes with this label.
     pub fn labelled(label: &str, cx: &mut VisualTestContext) -> Vec<serde_json::Value> {
         let tree: serde_json::Value = serde_json::from_str(&read(cx)).unwrap();
         let nodes = tree["nodes"].as_object().unwrap();
@@ -629,7 +624,6 @@ pub(super) mod tests {
         offers("Download", cx)
     }
 
-    /// Whether the open toast has this action.
     fn offers(action: &str, cx: &mut VisualTestContext) -> bool {
         let shown = labelled(action, cx).len() == 1;
         assert!(!shown || cx.debug_bounds("toast").is_some());
@@ -743,7 +737,6 @@ pub(super) mod tests {
         cx.run_until_parked();
     }
 
-    /// The row that is.
     pub fn recording(view: &Entity<Settings>, cx: &mut VisualTestContext) -> Option<Action> {
         view.read_with(cx, |view, cx| {
             let mut actions = ACTIONS.iter().map(|info| info.action);

@@ -33,7 +33,6 @@ pub enum Off {
     Stuck,
 }
 
-/// The answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Readiness {
     /// The permissions still to grant, in the order to ask for them. Whatever

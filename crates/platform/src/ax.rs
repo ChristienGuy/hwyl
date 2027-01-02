@@ -52,12 +52,10 @@ unsafe extern "C" {
     fn _AXUIElementGetWindow(element: &CFType, window_id: *mut u32) -> AXError;
 }
 
-/// An AX call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// No focused window (e.g. Finder desktop, or an app with no windows).
     NoFocusedWindow,
-    /// An AX call returned an error code (`AXError`).
     Ax {
         /// What Hwyl was doing.
         op: &'static str,
@@ -86,7 +84,6 @@ pub struct WindowKey {
     pub id: u64,
 }
 
-/// An app's window, via AX.
 pub struct Window {
     element: CFRetained<CFType>,
     app: CFRetained<CFType>,

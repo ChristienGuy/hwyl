@@ -14,10 +14,8 @@ use std::ffi::{CStr, c_char, c_void};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_core_graphics::{CGPreflightListenEventAccess, CGRequestListenEventAccess};
 
-/// System Settings → Privacy & Security → Accessibility.
 pub const ACCESSIBILITY_PANE_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-/// System Settings → Privacy & Security → Input Monitoring.
 pub const INPUT_MONITORING_PANE_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent";
 

@@ -74,7 +74,6 @@ mod flags {
     pub const CONTROL: u64 = 0x4_0000;
     pub const ALTERNATE: u64 = 0x8_0000;
     pub const COMMAND: u64 = 0x10_0000;
-    /// ⌃⌥⇧⌘.
     pub const HYPER: u64 = SHIFT | CONTROL | ALTERNATE | COMMAND;
 }
 
@@ -94,7 +93,6 @@ pub struct KeyEvent {
     pub autorepeat: bool,
 }
 
-/// What the tap does with an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     /// Let it through untouched.
@@ -640,7 +638,6 @@ mod tests {
     const KVK_A: u16 = 0x00;
     const KVK_SHIFT: u16 = 0x38;
     const FN_NUMPAD: u64 = 0x80_0000 | 0x20_0000; // arrows carry these
-    /// The default bindings' keys.
     const DEFAULTS: [KeyCode; 7] = [
         KeyCode::LEFT,
         KeyCode::RIGHT,

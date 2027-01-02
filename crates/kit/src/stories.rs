@@ -67,7 +67,6 @@ pub fn pages() -> Vec<Page> {
 
 type Render = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
-/// One component's page: a usage line, then its stories.
 pub struct Page {
     group: &'static str,
     name: &'static str,

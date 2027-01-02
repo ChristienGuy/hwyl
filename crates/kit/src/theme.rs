@@ -14,7 +14,6 @@ use gpui_kit::{
     rgb, rgba,
 };
 
-/// Which palette a [`Theme`] carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Light,
@@ -151,7 +150,6 @@ impl Sunset {
     }
 }
 
-/// Font families.
 #[derive(Clone, Debug)]
 pub struct Fonts {
     pub ui: SharedString,
@@ -170,7 +168,6 @@ impl Default for Fonts {
     }
 }
 
-/// Text sizes, named by job.
 #[derive(Clone, Copy, Debug)]
 pub struct TextSizes {
     pub caption: Pixels,
@@ -224,7 +221,6 @@ impl Default for Spacing {
     }
 }
 
-/// Corner radii.
 #[derive(Clone, Copy, Debug)]
 pub struct Radii {
     pub sm: Pixels,

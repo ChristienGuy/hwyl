@@ -1,5 +1,3 @@
-//! Whether someone is using this Mac.
-
 use std::time::Duration;
 
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString};

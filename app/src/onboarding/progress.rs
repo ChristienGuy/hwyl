@@ -4,7 +4,6 @@ use std::collections::HashSet;
 
 use geometry::{Fraction, Side, SnapState};
 
-/// How to ask for the next key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
     /// The first: "Hold Caps Lock, press ←".
