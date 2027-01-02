@@ -69,7 +69,6 @@ impl Marker {
     }
 }
 
-/// What a launch shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Launch {
     /// Nothing but the menu bar item.

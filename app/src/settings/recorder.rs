@@ -37,7 +37,6 @@ pub(super) struct Recorder(Entity<Driver>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Row {
     Rest,
-    /// Waiting for a shortcut.
     Recording {
         /// A plain key was pressed: say that Hyper has to be held.
         hold_hyper: bool,
@@ -57,7 +56,6 @@ pub(super) enum Pretend {
 }
 
 impl Recorder {
-    /// Saves to `config_path`.
     pub fn new(config_path: PathBuf, toasts: Toasts, window: &mut Window, cx: &mut App) -> Self {
         Self(cx.new(|cx| Driver::new(config_path, toasts, window, cx)))
     }
@@ -534,7 +532,6 @@ mod tests {
             self.click_at(point(keys.right() - px(12.), keys.center().y));
         }
 
-        /// Clicked, and now recording.
         fn record(&mut self, action: &'static str) {
             self.click(action);
             assert_eq!(self.row(action), WAITING);
@@ -570,7 +567,6 @@ mod tests {
             !self.file.exists()
         }
 
-        /// Which toast is open.
         fn toast(&mut self) -> Option<&'static str> {
             let shown = read(self.cx);
             ["moved", "blocked", "not-saved"]

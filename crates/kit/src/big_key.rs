@@ -57,7 +57,6 @@ impl BigKey {
         Self::new(id, Key::HYPER)
     }
 
-    /// Someone is holding it down.
     pub fn pressed(mut self, pressed: bool) -> Self {
         self.pressed = pressed;
         self

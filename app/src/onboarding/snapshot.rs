@@ -18,11 +18,9 @@ const SCREEN: Size<f32> = Size {
     height: 890.,
 };
 
-/// Everything one picture shows.
 struct State {
     name: &'static str,
     mac: Mac,
-    /// Every snap so far.
     snaps: Vec<(Side, Fraction)>,
     /// Caps Lock is held, and the last key still down.
     pressing: bool,
@@ -140,7 +138,6 @@ impl Onboarding {
     }
 }
 
-/// Every state's pictures, by file name.
 pub fn shots() -> Result<Vec<Shot>> {
     let shots = |state: State| pictures::shots(state.name, BOTH, |mode| state.render(mode));
     let shots: Result<Vec<_>> = states().into_iter().map(shots).collect();

@@ -61,17 +61,14 @@ pub const POLL: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Start,
-    /// Stop the tap and give Caps Lock back.
     Stop,
     /// Try again to give Caps Lock back.
     Restore,
     /// Until the next try is due.
     Wait,
-    /// All as it should be.
     Nothing,
 }
 
-/// Attempts at something that keeps failing.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Retry {
     attempts: u32,
@@ -123,7 +120,6 @@ pub struct Hyper {
     /// Starting: a success counts until a check finds the tap live [`POLL`] on.
     starting: Retry,
     restoring: Retry,
-    /// When the tap was last checked.
     tap_checked: Option<Instant>,
 }
 

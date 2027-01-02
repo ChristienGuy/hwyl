@@ -56,7 +56,6 @@ const TICK: Duration = Duration::from_secs(60);
 /// What to tell people about a newer version.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Status {
-    /// None known.
     #[default]
     None,
     Available,
@@ -203,7 +202,6 @@ impl Updater {
         })
     }
 
-    /// Has a pretend one get to `next`.
     pub fn pretend_next(&self, next: Pretend) {
         let now = SystemTime::now();
         self.0.act(|state| match next {

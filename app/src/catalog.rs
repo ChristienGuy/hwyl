@@ -5,7 +5,6 @@ use geometry::Action;
 use kit::{Direction, Region};
 use platform::keys::KeyCode;
 
-/// How the shortcuts list groups actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     Snap,
@@ -120,7 +119,6 @@ pub const ACTIONS: [ActionInfo; 7] = [
     },
 ];
 
-/// `action`'s row in [`ACTIONS`].
 pub fn info(action: Action) -> &'static ActionInfo {
     ACTIONS
         .iter()
@@ -128,7 +126,6 @@ pub fn info(action: Action) -> &'static ActionInfo {
         .expect("every action is in ACTIONS")
 }
 
-/// The action with config name `name`.
 pub fn parse(name: &str) -> Option<Action> {
     ACTIONS.iter().find(|i| i.name == name).map(|i| i.action)
 }

@@ -77,7 +77,6 @@ pub fn chord_handler(cx: &mut App) -> impl Fn(Chord) + Send + Sync + 'static {
     }
 }
 
-/// What one action did.
 #[derive(Debug)]
 enum Outcome {
     Paused,
@@ -96,12 +95,10 @@ enum Outcome {
 
 #[cfg(test)]
 thread_local! {
-    /// What [`perform`] was asked to do.
     pub static PERFORMED: std::cell::RefCell<Vec<Action>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Runs `action` on the focused window and logs the result.
 pub fn perform(action: Action, cx: &mut AsyncApp) {
     #[cfg(test)]
     PERFORMED.with_borrow_mut(|performed| performed.push(action));

@@ -13,7 +13,6 @@ use platform::updater::{Options, Status, Switches, Updater};
 use crate::config::Config;
 use crate::{hyper, readiness};
 
-/// Where a release can be got by hand.
 const RELEASES: &str = "https://github.com/ChristienGuy/hwyl/releases";
 
 #[derive(Default)]
@@ -82,7 +81,6 @@ fn engine(cx: &App) -> Option<&Updater> {
     cx.try_global::<Updates>()?.engine.as_ref()
 }
 
-/// Whether this build can install updates itself.
 pub fn can_install(cx: &App) -> bool {
     engine(cx).is_some()
 }
@@ -409,7 +407,6 @@ mod tests {
         assert_eq!(untold(cx).as_deref(), Some(PAGE));
     }
 
-    /// How often GPUI restarted the app.
     fn restarts(cx: &mut TestAppContext) -> Arc<AtomicUsize> {
         let count = Arc::new(AtomicUsize::new(0));
         let counted = count.clone();

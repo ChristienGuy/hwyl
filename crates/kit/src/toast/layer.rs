@@ -35,7 +35,6 @@ struct Shown {
     gone: Option<Gone>,
     /// Tells one toast's motion from the one it replaced.
     serial: usize,
-    /// The pointer is over it.
     hovered: bool,
     /// Its action was clicked. It runs once: the button is still there as the
     /// toast fades.
@@ -54,7 +53,6 @@ enum Phase {
         ends: Instant,
         _end: Task<()>,
     },
-    /// Fading out.
     Leaving {
         _removal: Task<()>,
     },

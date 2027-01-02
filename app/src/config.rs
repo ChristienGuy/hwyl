@@ -63,7 +63,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// The action bound to `key`, if any.
     pub fn action_for(&self, key: KeyCode) -> Option<Action> {
         self.bindings
             .iter()
@@ -71,26 +70,20 @@ impl Config {
             .map(|(&action, _)| action)
     }
 
-    /// The key bound to `action`, if any.
     pub fn key_for(&self, action: Action) -> Option<KeyCode> {
         self.bindings.get(&action).copied()
     }
 
-    /// Every bound key, for the Hyper tap.
     pub fn bound_keys(&self) -> impl Iterator<Item = KeyCode> + '_ {
         self.bindings.values().copied()
     }
 }
 
-/// Config value that unbinds an action.
 const UNBOUND: &str = "none";
 
-/// A setting that is on or off.
 #[derive(Debug, Clone, Copy)]
 pub enum Switch {
-    /// [`Config::check_for_updates`].
     CheckForUpdates,
-    /// [`Config::update_automatically`].
     UpdateAutomatically,
 }
 
@@ -214,7 +207,6 @@ pub fn load(path: &Path) -> anyhow::Result<Config> {
     }
 }
 
-/// What [`save`] changes.
 #[derive(Debug, Clone, Copy)]
 pub enum Change<'a> {
     /// Binds each action to Hyper + its key (`None` unbinds it), in order and
@@ -284,7 +276,6 @@ fn write_replacing(path: &Path, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// [`edit_binding`] for each pair in order.
 pub fn edit_bindings(text: &str, bindings: &[(Action, Option<KeyCode>)]) -> anyhow::Result<String> {
     let mut text = text.to_owned();
     for &(action, key) in bindings {

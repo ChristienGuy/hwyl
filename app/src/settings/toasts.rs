@@ -135,7 +135,6 @@ fn update_failed(page: String) -> Toast {
 
 /// Whose turn it is. `T` is a toast.
 struct Turns<T> {
-    /// Someone is looking at the window.
     looking: bool,
     /// The last thing asked for since [`Turns::next`].
     asked: Option<Asked<T>>,
@@ -147,14 +146,12 @@ enum Asked<T> {
     Clear,
 }
 
-/// The toast that is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Open {
     Asked,
     FailedUpdate,
 }
 
-/// What to do with the toast.
 #[derive(Debug, PartialEq, Eq)]
 enum Step<T> {
     /// In place of any open one.

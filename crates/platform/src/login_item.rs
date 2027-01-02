@@ -6,11 +6,9 @@
 
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
-/// System Settings → General → Login Items.
 pub const LOGIN_ITEMS_PANE_URL: &str =
     "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
 
-/// Registration state of Hwyl's main-app login item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     NotRegistered,
@@ -49,19 +47,16 @@ pub fn status() -> Status {
     }
 }
 
-/// Register Hwyl to launch at login.
 fn register() -> Result<(), String> {
     // SAFETY: valid service object; error is returned, not thrown.
     unsafe { service().registerAndReturnError() }.map_err(|e| e.to_string())
 }
 
-/// Stop launching Hwyl at login.
 fn unregister() -> Result<(), String> {
     // SAFETY: valid service object; error is returned, not thrown.
     unsafe { service().unregisterAndReturnError() }.map_err(|e| e.to_string())
 }
 
-/// Set launch-at-login on or off.
 pub fn set_enabled(on: bool) -> Result<(), String> {
     if on { register() } else { unregister() }
 }

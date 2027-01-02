@@ -25,7 +25,6 @@ struct Mapping {
     dst: u64,
 }
 
-/// Hwyl's entry: Caps Lock → F18.
 const CAPS_TO_F18: Mapping = Mapping {
     src: CAPS_LOCK_USAGE,
     dst: F18_USAGE,
@@ -303,7 +302,6 @@ fn set_json(mappings: &[Mapping]) -> String {
     format!(r#"{{"UserKeyMapping":[{}]}}"#, entries.join(","))
 }
 
-/// Program and arguments for `hidutil property [--matching <m>] --set <json>`.
 fn command_args(write: &Write) -> (&'static str, Vec<String>) {
     let mut args = vec!["property".to_owned()];
     if let Some(matching) = &write.matching {
@@ -313,7 +311,6 @@ fn command_args(write: &Write) -> (&'static str, Vec<String>) {
     (HIDUTIL, args)
 }
 
-/// Program and arguments for `hidutil property --get UserKeyMapping`.
 fn get_command_args() -> (&'static str, Vec<String>) {
     (
         HIDUTIL,
@@ -321,7 +318,6 @@ fn get_command_args() -> (&'static str, Vec<String>) {
     )
 }
 
-/// Program and arguments for `hidutil list --ndjson`.
 fn list_command_args() -> (&'static str, Vec<String>) {
     (HIDUTIL, vec!["list".into(), "--ndjson".into()])
 }
@@ -361,7 +357,6 @@ pub fn reset() -> Result<(), Error> {
     }
 }
 
-/// Run each write in order, stopping at the first failure.
 fn run_all(writes: &[Write]) -> Result<(), Error> {
     writes
         .iter()

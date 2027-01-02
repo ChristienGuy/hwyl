@@ -26,7 +26,6 @@ const NO_CONFIG: &str = "/dev/null/config.toml";
 /// The version a state's check finds.
 const NEWER: &str = "0.10.0";
 
-/// Everything one picture shows.
 struct State {
     /// The file's name, up to the mode.
     name: &'static str,
@@ -35,7 +34,6 @@ struct State {
     mac: Mac,
     setup: Setup,
     updates: Updates,
-    /// The app settings' pop-over.
     app_open: bool,
     /// A toast has no field: one comes with a moved shortcut here, or with
     /// [`Updates::Failed`].
@@ -261,7 +259,6 @@ impl State {
     }
 }
 
-/// Every state's pictures, by file name.
 pub fn shots() -> Result<Vec<Shot>> {
     let shots = |state: State| pictures::shots(state.name, state.modes, |mode| state.render(mode));
     let shots: Result<Vec<_>> = states().into_iter().map(shots).collect();

@@ -18,13 +18,10 @@ use super::view::{column, muted};
 use crate::catalog::{ACTIONS, ActionInfo, Drawing, Group};
 use crate::config::Config;
 
-/// Row height of a shortcut.
 const ROW_H: Pixels = px(44.);
 /// Illustration slot at the start of a shortcut row.
 const ILLO_W: Pixels = px(40.);
-/// Space between the illustration and the label.
 const ILLO_GAP: Pixels = px(14.);
-/// The line between two rows.
 const HAIRLINE: Pixels = px(1.);
 /// A group's name, and the space under it.
 const NAME_H: Pixels = px(20.);
@@ -35,7 +32,6 @@ const SHORTCUT_W: Pixels = px(68.);
 /// The shortcut's inset and edge: pulled into the margin so its keycaps
 /// line up with the text above, as they did before they were clickable.
 const SHORTCUT_INSET: Pixels = px(4.);
-/// How faint an unbound action's drawing is.
 const UNBOUND_OPACITY: f32 = 0.4;
 
 /// Gold snaps, coral whole-window, plum display moves.
@@ -198,7 +194,6 @@ impl Settings {
             )
     }
 
-    /// Every action, grouped.
     pub(super) fn shortcuts(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme().clone();
         let mut groups = column()

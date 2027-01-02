@@ -16,7 +16,6 @@ use crate::{ActiveTheme as _, Theme, theme::Sunset};
 #[cfg(feature = "stories")]
 pub(crate) mod stories;
 
-/// One wave, drawn across the whole width.
 struct Band {
     /// Under the water's level.
     down: f32,
@@ -192,11 +191,9 @@ struct Goal {
     level: f32,
     /// From the box's left edge.
     boat: f32,
-    /// See [`Sea::carried`].
     carried: bool,
 }
 
-/// The water as it moves.
 struct Water {
     goal: Goal,
     level: SpringState,
@@ -207,7 +204,6 @@ struct Water {
     at: Instant,
     /// The level it drains from, and since when.
     draining: Option<(f32, Instant)>,
-    /// When it was last carried.
     carried: Option<Instant>,
     /// How far it was dragged that boat and tilt haven't felt yet.
     pull: f32,
@@ -519,7 +515,6 @@ mod tests {
         boat: 570.,
         carried: false,
     };
-    /// Then a third.
     const THIRD: Goal = Goal {
         left: 0.,
         width: 480.,

@@ -57,7 +57,6 @@ const AFLOAT_MIN: f32 = 170.;
 const AFLOAT_MAX: f32 = 300.;
 const ABOVE_WATER: f32 = 0.74;
 
-/// What there is to do.
 #[derive(Debug, Clone, PartialEq)]
 enum Stage {
     /// Turn on what is missing. Nothing is, for a moment, until Hyper runs.

@@ -63,7 +63,6 @@ impl Live {
         live
     }
 
-    /// Takes this frame's position and content.
     pub fn update(
         self: &Rc<Self>,
         bounds: Bounds<Pixels>,

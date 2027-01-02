@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
         NSBundle *sparkle = path ? [NSBundle bundleWithPath:path] : nil;
         NSError *error = nil;
         if (![sparkle loadAndReturnError:&error]) return fail(error.description ?: @"no Sparkle.framework");
-        // By name, in crates/platform/src/updater.rs.
+        // By name, in crates/platform/src/updater/sparkle.rs.
         NSString *binary = sparkle.executablePath;
         void *library = dlopen(binary.fileSystemRepresentation, RTLD_LAZY | RTLD_NOLOAD);
         if (!library || !dlsym(library, "SPUSystemNeedsAuthorizationAccessForBundlePath")) {

@@ -22,7 +22,6 @@ const TROUBLE_ROW: Pixels = px(46.);
 /// Around those rows, and the box's edge.
 const TROUBLE_PAD: Pixels = px(3.);
 const TROUBLE_EDGE: Pixels = px(1.);
-/// Height of the line that says shortcuts are on.
 const READY_ROW: Pixels = px(40.);
 /// What comes before the key to try.
 const TRY: &str = "hold Caps Lock and press";

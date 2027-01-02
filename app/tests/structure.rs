@@ -423,7 +423,6 @@ fn is_test(attr: &Attribute) -> bool {
         || condition(attr).is_some_and(|it| it == "test" || it.starts_with("all(test,"))
 }
 
-/// `#[test]` or `#[gpui_kit::test]`.
 fn is_test_function(attr: &Attribute) -> bool {
     let last = attr.path().segments.last();
     last.is_some_and(|last| last.ident == "test")
